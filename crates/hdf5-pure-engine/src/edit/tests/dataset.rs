@@ -276,7 +276,6 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
         NonZeroU64::new(1).unwrap(),
         Box::new(UnreadProvider),
     )
-    .unwrap()
     .with_shape(&[2]);
 }, FormatError::DatasetProducerSchemaMismatch)]
 #[case::empty_attribute(true, |b: &mut DatasetBuilder| { b.set_attr("", AttrValue::I32(1)); }, FormatError::InvalidAttributeName { name: String::new() })]
@@ -1030,14 +1029,12 @@ fn in_place_creation_rejects_provider_sources(
             Box::new(UnreadProvider),
         );
     } else {
-        builder
-            .with_data_producer(
-                Datatype::i32(),
-                &shape,
-                NonZeroU64::new(1).unwrap(),
-                Box::new(UnreadProvider),
-            )
-            .unwrap();
+        builder.with_data_producer(
+            Datatype::i32(),
+            &shape,
+            NonZeroU64::new(1).unwrap(),
+            Box::new(UnreadProvider),
+        );
     }
     let result = edit::dataset::flatten_dataset(
         crate::file_writer::WIDTHS,

@@ -90,18 +90,15 @@ fn mixed_reservations_stream_identically(
             .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0, 5.0])
             .with_chunks(&[2])
             .with_deflate(DeflateLevel::Six);
-        builder
-            .create_dataset("produced")
-            .with_data_producer(
-                Datatype::u8(),
-                &[67],
-                NonZeroU64::new(16).unwrap(),
-                Box::new(BlockProvider {
-                    calls: Arc::clone(produced_calls),
-                    short_block: None,
-                }),
-            )
-            .unwrap();
+        builder.create_dataset("produced").with_data_producer(
+            Datatype::u8(),
+            &[67],
+            NonZeroU64::new(16).unwrap(),
+            Box::new(BlockProvider {
+                calls: Arc::clone(produced_calls),
+                short_block: None,
+            }),
+        );
         stage_lazy(
             &mut builder,
             "verbatim",
@@ -392,18 +389,15 @@ fn aggregated_creation_reports_provider_errors(
         }));
     }
     let calls = Calls::default();
-    builder
-        .create_dataset("data")
-        .with_data_producer(
-            Datatype::u8(),
-            &[67],
-            NonZeroU64::new(16).unwrap(),
-            Box::new(BlockProvider {
-                calls: Arc::clone(&calls),
-                short_block: Some(short),
-            }),
-        )
-        .unwrap();
+    builder.create_dataset("data").with_data_producer(
+        Datatype::u8(),
+        &[67],
+        NonZeroU64::new(16).unwrap(),
+        Box::new(BlockProvider {
+            calls: Arc::clone(&calls),
+            short_block: Some(short),
+        }),
+    );
     let error = if streamed {
         builder.finish_to(NonseekableSink::default()).unwrap_err()
     } else {
@@ -977,17 +971,15 @@ fn a_produced_contiguous_dataset_matches_a_materialized_one() {
     };
     let produce = |calls: &Calls| {
         let mut b = FileBuilder::new();
-        b.create_dataset("d")
-            .with_data_producer(
-                Datatype::f64(),
-                &[1003],
-                NonZeroU64::new(256).unwrap(),
-                Box::new(BlockProvider {
-                    calls: Arc::clone(calls),
-                    short_block: None,
-                }),
-            )
-            .unwrap();
+        b.create_dataset("d").with_data_producer(
+            Datatype::f64(),
+            &[1003],
+            NonZeroU64::new(256).unwrap(),
+            Box::new(BlockProvider {
+                calls: Arc::clone(calls),
+                short_block: None,
+            }),
+        );
         b
     };
 
@@ -1040,8 +1032,7 @@ fn a_produced_dataset_is_placed_correctly_in_a_paged_file() {
                     calls: Calls::default(),
                     short_block: None,
                 }),
-            )
-            .unwrap();
+            );
         } else {
             ds.with_raw_data(Datatype::f64(), expected.clone(), 4096)
                 .with_shape(&[4096]);
@@ -1073,17 +1064,15 @@ fn a_produced_dataset_is_placed_correctly_in_a_paged_file() {
 fn a_produced_block_of_the_wrong_size_is_rejected_by_the_emitter(#[case] short: usize) {
     let calls = Calls::default();
     let mut b = FileBuilder::new();
-    b.create_dataset("d")
-        .with_data_producer(
-            Datatype::f64(),
-            &[1000],
-            NonZeroU64::new(256).unwrap(),
-            Box::new(BlockProvider {
-                calls: Arc::clone(&calls),
-                short_block: Some(short),
-            }),
-        )
-        .unwrap();
+    b.create_dataset("d").with_data_producer(
+        Datatype::f64(),
+        &[1000],
+        NonZeroU64::new(256).unwrap(),
+        Box::new(BlockProvider {
+            calls: Arc::clone(&calls),
+            short_block: Some(short),
+        }),
+    );
     let error = b.finish().unwrap_err();
     let Error::Format(error) = error else {
         panic!("expected Format, got {error:?}");

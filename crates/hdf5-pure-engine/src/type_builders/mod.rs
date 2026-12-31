@@ -2339,11 +2339,7 @@ impl DatasetBuilderExt for DatasetBuilder {
         producer: Box<dyn DatasetDataProducer>,
     ) -> Result<&mut Self, FormatError> {
         self.check_data_producer_compatible()?;
-        self.shape = Some(plan.shape().to_vec());
-        Ok(self.stage_contents(DatasetContents::Staged {
-            datatype: plan.datatype().clone(),
-            storage: PreparedStorage::Produced(ProducedPayload::new(plan, producer)),
-        }))
+        Ok(self.stage_planned_data_producer(plan, producer))
     }
 
     fn chunk_options(&self) -> &ChunkOptions {

@@ -645,7 +645,7 @@ impl MatBuilder {
             &storage,
             block_elements,
             Box::new(ProducerChunks { producer, error }),
-        )?;
+        );
         ds.set_attr(
             "MATLAB_class",
             AttrValue::AsciiString(String::from(T::CLASS.as_str())),

@@ -670,7 +670,7 @@ fn dataset_data_producer_types_and_builder_method_are_public() {
         shape: &[u64],
         block_elements: NonZeroU64,
         producer: Box<dyn DatasetDataProducer>,
-    ) -> Result<&'a mut DatasetBuilder, hdf5_pure::FormatError> {
+    ) -> &'a mut DatasetBuilder {
         builder.with_data_producer(datatype, shape, block_elements, producer)
     }
 
@@ -684,8 +684,7 @@ fn dataset_data_producer_types_and_builder_method_are_public() {
         Box::new(SingleElementProducer {
             observed: Arc::clone(&observed),
         }),
-    )
-    .unwrap();
+    );
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     assert_eq!(file.dataset("scalar").unwrap().read::<i32>().unwrap(), [42]);
     let block = observed.lock().unwrap().unwrap();
