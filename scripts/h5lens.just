@@ -1,4 +1,5 @@
 set lazy
+set positional-arguments
 set working-directory := ".."
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
@@ -19,50 +20,55 @@ default:
 
 # Clone or update the pinned upstream `HDFGroup/h5lens` checkout.
 fetch *ARGS: ensure-h5p-lens
-    {{ H5P_LENS }} fetch {{ ARGS }}
+    {{ H5P_LENS }} fetch "$@"
 
 # Show upstream `h5lens` expectation, case, and libhdf5 evidence records matching `QUERY`.
 info QUERY: ensure-h5p-lens
-    {{ H5P_LENS }} info {{ QUERY }}
+    {{ H5P_LENS }} info "$1"
 
 # Compare `h5lens-probe` output against the static libhdf5 oracle on `FILE`.
 compare FILE: ensure-h5p-lens build-probe
-    {{ H5P_LENS }} compare --probe {{ PROBE_BIN }} {{ FILE }}
+    {{ H5P_LENS }} compare --probe "{{ PROBE_BIN }}" "$1"
 
 # Scan `FILE` for HDF5 signatures and markers using upstream `h5markers`.
 markers FILE *ARGS: ensure-h5p-lens
-    {{ H5P_LENS }} markers {{ FILE }} -- {{ ARGS }}
+    {{ H5P_LENS }} markers "$1" -- "${@:2}"
 
-# Run upstream `h5policy` in GNU poke on `FILE`.
-policy FILE *ARGS="--profile untrusted-strict": ensure-h5p-lens
-    {{ H5P_LENS }} policy {{ FILE }} -- {{ ARGS }}
+# Run upstream `h5policy` in GNU poke on `FILE` (defaults to `--profile untrusted-strict`).
+policy FILE *ARGS: ensure-h5p-lens ensure-poke
+    {{ H5P_LENS }} policy "$1" -- "${@:2}"
 
 # Inspect `FILE` interactively or in batch mode with upstream `h5explain` in GNU poke.
-explain FILE *ARGS: ensure-h5p-lens
-    {{ H5P_LENS }} explain {{ FILE }} -- {{ ARGS }}
+explain FILE *ARGS: ensure-h5p-lens ensure-poke
+    {{ H5P_LENS }} explain "$1" -- "${@:2}"
 
 # Run upstream `h5policy-diff` with the pinned Python environment.
-diff *ARGS: ensure-h5p-lens
-    {{ H5P_LENS }} diff -- {{ ARGS }}
+diff *ARGS: ensure-h5p-lens ensure-poke
+    {{ H5P_LENS }} diff -- "$@"
 
 # Run upstream `h5mutate` with the pinned Python environment.
 mutate *ARGS: ensure-h5p-lens
-    {{ H5P_LENS }} mutate -- {{ ARGS }}
+    {{ H5P_LENS }} mutate -- "$@"
 
 # Generate the `h5policy` test corpus using libhdf5 `VERSION`.
 corpus VERSION=HDF5_LATEST *ARGS: ensure-h5p-lens
-    just interop::hdf5-install {{ VERSION }}
-    eval "$(just interop::hdf5-env {{ VERSION }})" && {{ H5P_LENS }} corpus --hdf5-bindir "$HDF5_DIR/bin" {{ ARGS }}
+    just interop::hdf5-install "$1"
+    eval "$(just interop::hdf5-env "$1")" && {{ H5P_LENS }} corpus --hdf5-bindir "$HDF5_DIR/bin" "${@:2}"
 
 # Run the bounded corpus sweep and static libhdf5 differential check against `VERSION`.
 sweep VERSION=HDF5_LATEST *ARGS: ensure-h5p-lens build-probe
-    just interop::hdf5-install {{ VERSION }}
-    eval "$(just interop::hdf5-env {{ VERSION }})" && {{ H5P_LENS }} sweep --probe {{ PROBE_BIN }} --hdf5-bindir "$HDF5_DIR/bin" {{ ARGS }}
+    just interop::hdf5-install "$1"
+    eval "$(just interop::hdf5-env "$1")" && {{ H5P_LENS }} sweep --probe "{{ PROBE_BIN }}" --hdf5-bindir "$HDF5_DIR/bin" "${@:2}"
 
 # Run upstream `h5policy-probe` on `FILE` against libhdf5 `VERSION`.
 libhdf5-probe FILE VERSION=HDF5_LATEST *ARGS: ensure-h5p-lens
-    just interop::hdf5-install {{ VERSION }}
-    eval "$(just interop::hdf5-env {{ VERSION }})" && {{ H5P_LENS }} libhdf5-probe {{ FILE }} --hdf5-bindir "$HDF5_DIR/bin" -- {{ ARGS }}
+    just interop::hdf5-install "$2"
+    eval "$(just interop::hdf5-env "$2")" && {{ H5P_LENS }} libhdf5-probe "$1" --hdf5-bindir "$HDF5_DIR/bin" -- "${@:3}"
+
+# Verify GNU `poke` is available on `PATH`.
+[private]
+ensure-poke:
+    @command -v poke >/dev/null 2>&1 || { echo "requires GNU 'poke' on PATH" >&2; exit 1; }
 
 # Download and verify the pinned `h5p-lens` binary on Linux when absent.
 [private]
