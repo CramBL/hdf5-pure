@@ -80,8 +80,78 @@ impl Header {
     }
 
     #[must_use]
+    pub fn flags(mut self, flags: u8) -> Self {
+        self.flags = flags;
+        self
+    }
+
+    #[must_use]
+    pub fn direct_blocks_checksummed(mut self, checksummed: bool) -> Self {
+        if checksummed {
+            self.flags |= DIRECT_BLOCKS_CHECKSUMMED;
+        } else {
+            self.flags &= !DIRECT_BLOCKS_CHECKSUMMED;
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn max_managed_object_size(mut self, size: u32) -> Self {
+        self.max_managed_object_size = size;
+        self
+    }
+
+    #[must_use]
+    pub fn managed_space(mut self, bytes: u64) -> Self {
+        self.managed_space = bytes;
+        self
+    }
+
+    #[must_use]
+    pub fn allocated_managed_space(mut self, bytes: u64) -> Self {
+        self.allocated_managed_space = bytes;
+        self
+    }
+
+    #[must_use]
     pub fn managed_object_count(mut self, count: u64) -> Self {
         self.managed_object_count = count;
+        self
+    }
+
+    #[must_use]
+    pub fn table_width(mut self, width: u16) -> Self {
+        self.table_width = width;
+        self
+    }
+
+    #[must_use]
+    pub fn starting_block_size(mut self, size: u64) -> Self {
+        self.starting_block_size = size;
+        self
+    }
+
+    #[must_use]
+    pub fn max_direct_block_size(mut self, size: u64) -> Self {
+        self.max_direct_block_size = size;
+        self
+    }
+
+    #[must_use]
+    pub fn max_heap_size(mut self, bits: u16) -> Self {
+        self.max_heap_size = bits;
+        self
+    }
+
+    #[must_use]
+    pub fn starting_root_rows(mut self, rows: u16) -> Self {
+        self.starting_root_rows = rows;
+        self
+    }
+
+    #[must_use]
+    pub fn root_indirect_rows(mut self, rows: u16) -> Self {
+        self.root_indirect_rows = rows;
         self
     }
 
@@ -152,12 +222,17 @@ impl Header {
         header
     }
 
-    /// The bytes of a managed direct block of this heap: its prefix, then
-    /// `objects` laid out back to back from the block's start.
-    ///
-    /// The block carries a checksum only where the heap's flags request one,
-    /// and these fixtures leave that bit clear.
+    /// Returns a direct block with `objects` immediately after its prefix, when the direct-block
+    /// checksum flag is clear.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "this unpublished test helper is called only by workspace tests"
+    )]
     pub fn direct_block(&self, heap_address: u64, objects: &[u8], widths: Widths) -> Vec<u8> {
+        assert!(
+            !self.has_direct_block_checksums(),
+            "checksummed direct blocks require a full block size; use DirectBlock"
+        );
         let mut block = Vec::with_capacity(self.direct_block_prefix_len(widths) + objects.len());
         block.extend_from_slice(DIRECT_BLOCK_SIGNATURE);
         block.push(VERSION);
@@ -167,29 +242,58 @@ impl Header {
         block
     }
 
-    /// Returns the length of a [`direct_block`](Self::direct_block) before its objects, the
-    /// offset of the first object from the start of the block.
+    /// Returns the length in bytes of a direct block's prefix before its objects, including the
+    /// checksum when enabled.
     pub fn direct_block_prefix_len(&self, widths: Widths) -> usize {
-        DIRECT_BLOCK_SIGNATURE.len()
-            + size_of_val(&VERSION)
-            + widths.offset
-            + self.block_offset_width()
+        self.direct_block_header_len(widths)
+            + if self.has_direct_block_checksums() {
+                checksum::CHECKSUM
+            } else {
+                0
+            }
     }
 
-    /// Encodes a managed heap ID with a two-byte offset and one-byte length.
-    ///
-    /// Pads the ID to this header's configured heap-ID length.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `length` exceeds the maximum managed-object size or the heap-ID length is less
-    /// than four bytes.
+    /// Encodes a managed heap ID from a `u16` offset and `u8` length using this header's field and
+    /// ID widths.
     pub fn managed_id(&self, offset: u16, length: u8) -> Vec<u8> {
-        assert!(u32::from(length) <= self.max_managed_object_size);
-        let mut id = vec![MANAGED_ID];
-        id.extend_from_slice(&offset.to_le_bytes());
-        id.push(length);
-        assert!(id.len() <= usize::from(self.heap_id_len));
+        self.encode_managed_id(u64::from(offset), u64::from(length))
+    }
+
+    /// Encodes a managed heap ID using this header's field and ID widths.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "this unpublished test helper is called only by workspace tests"
+    )]
+    pub fn encode_managed_id(&self, heap_offset: u64, length: u64) -> Vec<u8> {
+        assert!(
+            (1..=64).contains(&self.max_heap_size),
+            "max_heap_size must be in 1..=64, got {}",
+            self.max_heap_size
+        );
+        let offset_bits = u32::from(self.max_heap_size);
+        assert!(
+            heap_offset
+                .checked_shr(offset_bits)
+                .is_none_or(|high| high == 0),
+            "heap offset {heap_offset} does not fit {offset_bits}-bit max_heap_size"
+        );
+        assert!(
+            length <= u64::from(self.max_managed_object_size),
+            "managed object length {length} exceeds max_managed_object_size {}",
+            self.max_managed_object_size
+        );
+        let offset_width = self.block_offset_width();
+        let length_width = self.managed_id_length_width();
+        let mut id = Vec::with_capacity(usize::from(self.heap_id_len));
+        id.push(MANAGED_ID);
+        bytes::push_uint(&mut id, heap_offset, offset_width);
+        bytes::push_uint(&mut id, length, length_width);
+        assert!(
+            id.len() <= usize::from(self.heap_id_len),
+            "managed ID requires {} bytes but heap_id_len is {}",
+            id.len(),
+            self.heap_id_len
+        );
         id.resize(usize::from(self.heap_id_len), 0);
         id
     }
@@ -199,8 +303,234 @@ impl Header {
         self.starting_block_size
     }
 
+    fn has_direct_block_checksums(&self) -> bool {
+        self.flags & DIRECT_BLOCKS_CHECKSUMMED != 0
+    }
+
+    fn direct_block_header_len(&self, widths: Widths) -> usize {
+        DIRECT_BLOCK_SIGNATURE.len()
+            + size_of_val(&VERSION)
+            + widths.offset
+            + self.block_offset_width()
+    }
+
     fn block_offset_width(&self) -> usize {
         usize::from(self.max_heap_size).div_ceil(8)
+    }
+
+    // `H5HF_hdr_finish_init_phase1` in `H5HFhdr.c`, HDF5 1.10.11, bounds the managed-ID length
+    // field width by the smaller of the direct-block offset width and the encoded width of
+    // `max_managed_object_size`.
+    fn managed_id_length_width(&self) -> usize {
+        assert!(
+            self.max_direct_block_size.is_power_of_two(),
+            "max_direct_block_size must be a power of two, got {}",
+            self.max_direct_block_size
+        );
+        assert!(
+            self.max_managed_object_size > 0,
+            "max_managed_object_size must be non-zero"
+        );
+        let direct_bits = self.max_direct_block_size.trailing_zeros();
+        let managed_bits = u32::BITS - self.max_managed_object_size.leading_zeros();
+        let width = usize::try_from(direct_bits.div_ceil(8).min(managed_bits.div_ceil(8))).unwrap();
+        assert!(
+            width > 0,
+            "managed ID length width must be at least one byte"
+        );
+        width
+    }
+}
+
+/// A builder for a full-size fractal-heap direct block, zero-padded and optionally checksummed.
+#[derive(Clone, Debug)]
+pub struct DirectBlock<'a> {
+    header: &'a Header,
+    heap_address: u64,
+    block_offset: u64,
+    block_size: usize,
+    objects: Vec<&'a [u8]>,
+    placed: Vec<(usize, &'a [u8])>,
+}
+
+impl<'a> DirectBlock<'a> {
+    pub fn new(header: &'a Header, heap_address: u64, block_size: usize) -> Self {
+        Self {
+            header,
+            heap_address,
+            block_offset: 0,
+            block_size,
+            objects: Vec::new(),
+            placed: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn block_offset(mut self, offset: u64) -> Self {
+        self.block_offset = offset;
+        self
+    }
+
+    /// Appends `bytes` after the prefix and any earlier sequential objects.
+    #[must_use]
+    pub fn object(mut self, bytes: &'a [u8]) -> Self {
+        self.objects.push(bytes);
+        self
+    }
+
+    /// Writes `bytes` at `local_offset` from the start of the block.
+    #[must_use]
+    pub fn object_at(mut self, local_offset: usize, bytes: &'a [u8]) -> Self {
+        self.placed.push((local_offset, bytes));
+        self
+    }
+
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "this unpublished test helper is called only by workspace tests"
+    )]
+    pub fn build(&self, widths: Widths) -> Vec<u8> {
+        let header_len = self.header.direct_block_header_len(widths);
+        let prefix_len = self.header.direct_block_prefix_len(widths);
+        let sequential_len = self
+            .objects
+            .iter()
+            .try_fold(0usize, |total, object| total.checked_add(object.len()))
+            .expect("direct block objects length fits usize");
+        let sequential_end = prefix_len
+            .checked_add(sequential_len)
+            .expect("direct block content length fits usize");
+        assert!(
+            sequential_end <= self.block_size,
+            "direct block prefix ({prefix_len}) and objects ({sequential_len}) exceed block size {}",
+            self.block_size
+        );
+        let mut block = Vec::with_capacity(self.block_size);
+        block.extend_from_slice(DIRECT_BLOCK_SIGNATURE);
+        block.push(VERSION);
+        bytes::push_uint(&mut block, self.heap_address, widths.offset);
+        bytes::push_uint(
+            &mut block,
+            self.block_offset,
+            self.header.block_offset_width(),
+        );
+        if self.header.has_direct_block_checksums() {
+            block.extend_from_slice(&[0; checksum::CHECKSUM]);
+        }
+        for object in &self.objects {
+            block.extend_from_slice(object);
+        }
+        block.resize(self.block_size, 0);
+        for &(local_offset, object) in &self.placed {
+            assert!(
+                local_offset >= prefix_len,
+                "object at local offset {local_offset} overlaps the {prefix_len}-byte direct-block prefix"
+            );
+            assert!(
+                local_offset
+                    .checked_add(object.len())
+                    .is_some_and(|end| end <= self.block_size),
+                "object of {} bytes at local offset {local_offset} exceeds direct block size {}",
+                object.len(),
+                self.block_size
+            );
+            bytes::set_slice_at(&mut block, local_offset, object);
+        }
+        if self.header.has_direct_block_checksums() {
+            let sum = checksum::lookup3(&block);
+            bytes::set_slice_at(&mut block, header_len, &sum.to_le_bytes());
+        }
+        block
+    }
+}
+
+/// A builder for an unfiltered fractal-heap indirect block.
+#[derive(Clone, Debug)]
+pub struct IndirectBlock<'a> {
+    header: &'a Header,
+    heap_address: u64,
+    block_offset: u64,
+    rows: Option<u16>,
+    children: Vec<Option<u64>>,
+}
+
+impl<'a> IndirectBlock<'a> {
+    pub fn new(header: &'a Header, heap_address: u64) -> Self {
+        Self {
+            header,
+            heap_address,
+            block_offset: 0,
+            rows: None,
+            children: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn block_offset(mut self, offset: u64) -> Self {
+        self.block_offset = offset;
+        self
+    }
+
+    /// Sets the number of doubling-table rows, padding remaining slots with undefined addresses.
+    #[must_use]
+    pub fn rows(mut self, rows: u16) -> Self {
+        self.rows = Some(rows);
+        self
+    }
+
+    #[must_use]
+    pub fn children(mut self, addresses: impl IntoIterator<Item = Option<u64>>) -> Self {
+        self.children.extend(addresses);
+        self
+    }
+
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "this unpublished test helper is called only by workspace tests"
+    )]
+    pub fn build(&self, widths: Widths) -> Vec<u8> {
+        assert!(
+            self.header.filter_pipeline.is_empty(),
+            "IndirectBlock builds unfiltered indirect blocks; header has a filter pipeline"
+        );
+        let slot_count = match self.rows {
+            Some(rows) => {
+                let expected = usize::from(rows) * usize::from(self.header.table_width);
+                assert!(
+                    self.children.len() <= expected,
+                    "indirect block has {} children for {} slots ({rows} rows * width {})",
+                    self.children.len(),
+                    expected,
+                    self.header.table_width
+                );
+                expected
+            }
+            None => self.children.len(),
+        };
+        let mut block = Vec::with_capacity(
+            INDIRECT_BLOCK_SIGNATURE.len()
+                + size_of_val(&VERSION)
+                + widths.offset
+                + self.header.block_offset_width()
+                + slot_count * widths.offset
+                + checksum::CHECKSUM,
+        );
+        block.extend_from_slice(INDIRECT_BLOCK_SIGNATURE);
+        block.push(VERSION);
+        bytes::push_uint(&mut block, self.heap_address, widths.offset);
+        bytes::push_uint(
+            &mut block,
+            self.block_offset,
+            self.header.block_offset_width(),
+        );
+        for &child in &self.children {
+            bytes::push_address(&mut block, child, widths.offset);
+        }
+        for _ in self.children.len()..slot_count {
+            bytes::push_undefined_address(&mut block, widths.offset);
+        }
+        checksum::append(&mut block);
+        block
     }
 }
 
@@ -508,6 +838,10 @@ pub const DIRECT_BLOCK_SIGNATURE: &[u8; 4] = b"FHDB";
 
 pub const INDIRECT_BLOCK_SIGNATURE: &[u8; 4] = b"FHIB";
 
+pub const HUGE_OBJECT_IDS_WRAPPED: u8 = 0x01;
+
+pub const DIRECT_BLOCKS_CHECKSUMMED: u8 = 0x02;
+
 const VERSION: u8 = 0;
 
 /// The version of a fractal heap direct block, as defined in "Fractal Heap" of the format
@@ -551,3 +885,209 @@ const NORMAL_TINY_ID_MAX_LEN: usize = 18;
 const NORMAL_TINY_LENGTH_VALUES: usize = 16;
 const EXTENDED_TINY_LOW_BYTE_VALUES: usize = 256;
 const TINY_ID_TAG: u8 = 0x20;
+
+#[cfg(test)]
+mod tests {
+    use crate::bytes;
+    use crate::checksum;
+    use crate::fractal_heap::{
+        self, BLOCK_VERSION, DIRECT_BLOCK_SIGNATURE, DIRECT_BLOCKS_CHECKSUMMED, DirectBlock,
+        HUGE_OBJECT_IDS_WRAPPED, Header, INDIRECT_BLOCK_SIGNATURE, IndirectBlock, SIGNATURE,
+    };
+    use crate::widths::Widths;
+
+    #[test]
+    fn header_encodes_configured_doubling_table_and_flags() {
+        let encoded = Header::new(0x100)
+            .flags(HUGE_OBJECT_IDS_WRAPPED)
+            .direct_blocks_checksummed(true)
+            .max_managed_object_size(65_536)
+            .managed_space(65_536 * 8)
+            .allocated_managed_space(65_536 * 5)
+            .table_width(4)
+            .starting_block_size(65_536)
+            .max_direct_block_size(65_536)
+            .max_heap_size(19)
+            .starting_root_rows(2)
+            .root_indirect_rows(2)
+            .build(Widths::EIGHT);
+
+        assert_eq!(&encoded[..4], SIGNATURE);
+        assert_eq!(
+            bytes::u8_at(&encoded, 9),
+            HUGE_OBJECT_IDS_WRAPPED | DIRECT_BLOCKS_CHECKSUMMED
+        );
+        assert_eq!(bytes::u32_at(&encoded, 10), 65_536);
+        assert_eq!(bytes::u64_at(&encoded, 14 + 4 * 8), 65_536 * 8);
+        assert_eq!(bytes::u64_at(&encoded, 14 + 5 * 8), 65_536 * 5);
+        let table_at = 14 + 12 * 8;
+        assert_eq!(bytes::u16_at(&encoded, table_at), 4);
+        assert_eq!(bytes::u64_at(&encoded, table_at + 2), 65_536);
+        assert_eq!(bytes::u64_at(&encoded, table_at + 10), 65_536);
+        assert_eq!(bytes::u16_at(&encoded, table_at + 18), 19);
+        assert_eq!(bytes::u16_at(&encoded, table_at + 20), 2);
+        assert_eq!(bytes::u64_at(&encoded, table_at + 22), 0x100);
+        assert_eq!(fractal_heap::root_indirect_rows(&encoded), 2);
+        assert_eq!(
+            bytes::u32_at(&encoded, encoded.len() - checksum::CHECKSUM),
+            checksum::lookup3(&encoded[..encoded.len() - checksum::CHECKSUM])
+        );
+
+        let cleared = Header::new(0x100)
+            .flags(HUGE_OBJECT_IDS_WRAPPED | DIRECT_BLOCKS_CHECKSUMMED)
+            .direct_blocks_checksummed(false)
+            .build(Widths::EIGHT);
+        assert_eq!(bytes::u8_at(&cleared, 9), HUGE_OBJECT_IDS_WRAPPED);
+    }
+
+    #[test]
+    fn direct_block_pads_and_checksums_according_to_header_flags() {
+        let checksummed_header = Header::new(0x200)
+            .direct_blocks_checksummed(true)
+            .max_heap_size(19);
+        assert_eq!(
+            checksummed_header.direct_block_prefix_len(Widths::EIGHT),
+            20
+        );
+
+        let block = DirectBlock::new(&checksummed_header, 0x40, 128)
+            .block_offset(0x01_0000)
+            .object(b"aaa")
+            .object(b"bbbb")
+            .object_at(124, b"tail")
+            .build(Widths::EIGHT);
+        assert_eq!(block.len(), 128);
+        assert_eq!(&block[..4], DIRECT_BLOCK_SIGNATURE);
+        assert_eq!(block[4], BLOCK_VERSION);
+        assert_eq!(bytes::u64_at(&block, 5), 0x40);
+        assert_eq!(bytes::uint_at(&block, 13, 3), 0x01_0000);
+        assert_eq!(&block[20..27], b"aaabbbb");
+        assert_eq!(&block[27..124], &[0u8; 97]);
+        assert_eq!(&block[124..128], b"tail");
+
+        let stored_checksum = bytes::u32_at(&block, 16);
+        let mut zeroed = block.clone();
+        zeroed[16..20].fill(0);
+        assert_eq!(stored_checksum, checksum::lookup3(&zeroed));
+
+        let unchecksummed_header = Header::new(0x200).max_heap_size(16);
+        assert_eq!(
+            unchecksummed_header.direct_block_prefix_len(Widths::EIGHT),
+            15
+        );
+        let unchecksummed = DirectBlock::new(&unchecksummed_header, 0, 64)
+            .block_offset(128)
+            .object(b"xyz")
+            .build(Widths::EIGHT);
+        assert_eq!(unchecksummed.len(), 64);
+        assert_eq!(bytes::u16_at(&unchecksummed, 13), 128);
+        assert_eq!(&unchecksummed[15..18], b"xyz");
+        assert_eq!(&unchecksummed[18..], &[0u8; 46]);
+    }
+
+    #[test]
+    fn indirect_block_encodes_children_undefined_padding_and_checksum() {
+        let header = Header::new(0x100)
+            .table_width(4)
+            .max_heap_size(19)
+            .root_indirect_rows(2);
+        let block = IndirectBlock::new(&header, 0x20)
+            .block_offset(0x02_0000)
+            .rows(2)
+            .children([Some(0x400), None, Some(0x800)])
+            .build(Widths::EIGHT);
+
+        assert_eq!(block.len(), 4 + 1 + 8 + 3 + 8 * 8 + checksum::CHECKSUM);
+        assert_eq!(&block[..4], INDIRECT_BLOCK_SIGNATURE);
+        assert_eq!(block[4], BLOCK_VERSION);
+        assert_eq!(bytes::u64_at(&block, 5), 0x20);
+        assert_eq!(bytes::uint_at(&block, 13, 3), 0x02_0000);
+        assert_eq!(bytes::u64_at(&block, 16), 0x400);
+        assert_eq!(bytes::u64_at(&block, 24), u64::MAX);
+        assert_eq!(bytes::u64_at(&block, 32), 0x800);
+        for slot in 3..8 {
+            assert_eq!(bytes::u64_at(&block, 16 + slot * 8), u64::MAX);
+        }
+        assert_eq!(
+            bytes::u32_at(&block, block.len() - checksum::CHECKSUM),
+            checksum::lookup3(&block[..block.len() - checksum::CHECKSUM])
+        );
+    }
+
+    #[test]
+    fn encode_managed_id_uses_header_offset_and_length_widths() {
+        let wide = Header::new(0x100)
+            .max_heap_size(19)
+            .max_direct_block_size(65_536)
+            .max_managed_object_size(65_536);
+        assert_eq!(
+            wide.encode_managed_id(0x04_0014, 0x0103),
+            vec![0, 0x14, 0x00, 0x04, 0x03, 0x01, 0]
+        );
+
+        let three_byte_length = Header::new(0x200)
+            .max_heap_size(20)
+            .max_direct_block_size(512 * 1024)
+            .max_managed_object_size(512 * 1024);
+        assert_eq!(
+            three_byte_length.encode_managed_id(0x08_0014, 0x01_0203),
+            vec![0, 0x14, 0x00, 0x08, 0x03, 0x02, 0x01]
+        );
+
+        let default_header = Header::new(0x200);
+        assert_eq!(
+            default_header.managed_id(15, 3),
+            default_header.encode_managed_id(15, 3)
+        );
+        assert_eq!(default_header.managed_id(15, 3), vec![0, 15, 0, 3, 0, 0, 0]);
+    }
+
+    #[test]
+    #[should_panic(expected = "checksummed direct blocks require a full block size")]
+    fn direct_block_rejects_checksummed_header() {
+        let header = Header::new(0x200).direct_blocks_checksummed(true);
+        header.direct_block(0, b"abc", Widths::EIGHT);
+    }
+
+    #[test]
+    #[should_panic(expected = "overlaps the 20-byte direct-block prefix")]
+    fn direct_block_rejects_object_overlapping_prefix() {
+        let header = Header::new(0x200)
+            .direct_blocks_checksummed(true)
+            .max_heap_size(19);
+        DirectBlock::new(&header, 0, 128)
+            .object_at(19, b"a")
+            .build(Widths::EIGHT);
+    }
+
+    #[test]
+    #[should_panic(expected = "IndirectBlock builds unfiltered indirect blocks")]
+    fn indirect_block_rejects_filtered_header() {
+        let header = Header::new(0x100).filtering(64, 0, vec![2, 0]);
+        IndirectBlock::new(&header, 0).build(Widths::EIGHT);
+    }
+
+    #[test]
+    #[should_panic(expected = "indirect block has 5 children for 4 slots")]
+    fn indirect_block_rejects_children_exceeding_row_slots() {
+        let header = Header::new(0x100).table_width(4);
+        IndirectBlock::new(&header, 0)
+            .rows(1)
+            .children([Some(0x100); 5])
+            .build(Widths::EIGHT);
+    }
+
+    #[test]
+    #[should_panic(expected = "does not fit 14-bit max_heap_size")]
+    fn encode_managed_id_rejects_offset_above_max_heap_size() {
+        let header = Header::new(0x100).max_heap_size(14);
+        header.encode_managed_id(1 << 14, 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "exceeds max_managed_object_size 64")]
+    fn encode_managed_id_rejects_length_above_max_managed_object_size() {
+        let header = Header::new(0x100);
+        header.encode_managed_id(15, 65);
+    }
+}
