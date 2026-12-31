@@ -82,6 +82,7 @@ fn bounded_object_refs_retain_unvalidated_checksum_metadata(
 
 #[rstest]
 #[case::prefix(0, 3)]
+#[case::zero_length_at_block_end(128, 0)]
 #[case::overrun(127, 2)]
 #[case::overflow(u64::MAX, 1)]
 fn bounded_object_refs_reject_invalid_object_bounds(#[case] offset: u64, #[case] length: u64) {
@@ -159,6 +160,12 @@ fn direct_blocks_parse_from_their_decoded_bytes(#[case] filtered: bool) {
     assert_eq!(
         reference
             .parse_decoded_object(&decoded, data_at.to_u64() + 2, 3)
+            .unwrap(),
+        &[0x5A; 3]
+    );
+    assert_eq!(
+        reference
+            .parse_decoded_object(&decoded, decoded.len().to_u64() - 3, 3)
             .unwrap(),
         &[0x5A; 3]
     );
@@ -253,6 +260,7 @@ fn a_decoded_block_checksum_is_validated_by_the_checked_parse_alone() {
 
 #[rstest]
 #[case::checksum_field(ObjectBounds::ChecksumField)]
+#[case::zero_length_at_block_end(ObjectBounds::ZeroLengthAtBlockEnd)]
 #[case::past_the_block(ObjectBounds::PastTheBlock)]
 #[case::overflow(ObjectBounds::Overflow)]
 fn decoded_objects_reject_invalid_bounds(#[case] bounds: ObjectBounds) {
@@ -265,6 +273,7 @@ fn decoded_objects_reject_invalid_bounds(#[case] bounds: ObjectBounds) {
         ObjectBounds::ChecksumField => (heap.prefix_len().to_u64(), 3),
         ObjectBounds::Overflow => (u64::MAX, 1),
         ObjectBounds::PastTheBlock => (decoded.len().to_u64() - 2, 3),
+        ObjectBounds::ZeroLengthAtBlockEnd => (decoded.len().to_u64(), 0),
     };
     assert_eq!(
         reference
@@ -279,6 +288,7 @@ enum ObjectBounds {
     ChecksumField,
     Overflow,
     PastTheBlock,
+    ZeroLengthAtBlockEnd,
 }
 #[test]
 fn supplied_larger_regions_are_borrowed_at_the_required_range() {
