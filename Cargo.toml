@@ -416,6 +416,12 @@ name = "concurrent_contention"
 harness = false
 required-features = ["std"]
 
+# Measure group link lookups and listings across compact, dense, and symbol-table groups.
+[[bench]]
+name = "group_links"
+harness = false
+required-features = ["std"]
+
 # Style-preference clippy lints muted crate-wide. The remaining clippy
 # surface is still on (`-D warnings` in CI), so genuinely problematic
 # patterns continue to fail the build.
