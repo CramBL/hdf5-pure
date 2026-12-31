@@ -5,7 +5,7 @@ use core::num::NonZeroU16;
 
 use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
 use hdf5_pure_core::{
-    FormatError, MessageType, OffsetWidth, PhysicalAddress, RelativeAddress, Superblock,
+    FormatError, Link, MessageType, OffsetWidth, PhysicalAddress, RelativeAddress, Superblock,
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
@@ -765,9 +765,23 @@ pub(super) fn find_indexed_dense_link(
     index: &BTreeV2LinkNameIndex,
     offset_width: OffsetWidth,
     name: PathComponent<'_>,
-    mut read_heap: impl FnMut(&[u8]) -> Result<Vec<u8>, FormatError>,
+    read_heap: impl FnMut(&[u8]) -> Result<Vec<u8>, FormatError>,
 ) -> Result<Option<NamedLinkTarget>, FormatError> {
-    let wanted_hash = format::jenkins_lookup3(name.as_str().as_bytes());
+    let Some(data) =
+        find_indexed_dense_link_bytes(reader, index, name.as_str().as_bytes(), read_heap)?
+    else {
+        return Ok(None);
+    };
+    read_named_target(&data, offset_width, name)
+}
+
+fn find_indexed_dense_link_bytes(
+    reader: &(impl ReadAt<RelativeAddress> + ?Sized),
+    index: &BTreeV2LinkNameIndex,
+    name: &[u8],
+    mut read_heap: impl FnMut(&[u8]) -> Result<Vec<u8>, FormatError>,
+) -> Result<Option<Vec<u8>>, FormatError> {
+    let wanted_hash = format::jenkins_lookup3(name);
     let mut matched = None;
     let record = btree_v2::search_btree_v2(reader, index.nodes(), |record| {
         let (hash, id) = index.record(record)?;
@@ -775,7 +789,7 @@ pub(super) fn find_indexed_dense_link(
             return Ok(hash.cmp(&wanted_hash));
         }
         let data = read_heap(id)?;
-        let order = LinkMessage::name_bytes(&data)?.cmp(name.as_str().as_bytes());
+        let order = LinkMessage::name_bytes(&data)?.cmp(name);
         if order == Ordering::Equal {
             matched = Some(data);
         }
@@ -784,10 +798,11 @@ pub(super) fn find_indexed_dense_link(
     if record.is_none() {
         return Ok(None);
     }
-    let data = matched.ok_or_else(|| {
-        FormatError::Internal(String::from("a matching B-tree record has no link message"))
-    })?;
-    read_named_target(&data, offset_width, name)
+    matched
+        .ok_or_else(|| {
+            FormatError::Internal(String::from("a matching B-tree record has no link message"))
+        })
+        .map(Some)
 }
 
 fn read_named_target(
@@ -1119,4 +1134,143 @@ pub fn resolve_dense_entries_from_source(
     }
 
     Ok(entries)
+}
+
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "workspace-private group link lookup behind #[doc(hidden)] __private"
+)]
+pub fn find_group_link_from_bytes(
+    physical: PhysicalBytes<'_>,
+    access_mode: AccessMode,
+    object_header: &ObjectHeader,
+    widths: FormatWidths,
+    group_leaf_node_k: Option<NonZeroU16>,
+    name: &[u8],
+) -> Result<Option<Link>, FormatError> {
+    if let Some((_, body)) = object_header
+        .message_bodies()
+        .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
+    {
+        let table = body
+            .decode::<SymbolTableMessage>(widths.offsets)?
+            .into_value();
+        group_v1::find_v1_group_link_from_bytes(physical, &table, widths, group_leaf_node_k, name)
+    } else if object_header.is_v2_group() {
+        find_v2_group_link_from_bytes(physical, access_mode, object_header, widths, name)
+    } else {
+        Err(FormatError::ObjectHeaderNotAGroup)
+    }
+}
+
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "workspace-private group link lookup behind #[doc(hidden)] __private"
+)]
+pub fn find_group_link(
+    source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
+    access_mode: AccessMode,
+    object_header: &ObjectHeader,
+    group_leaf_node_k: Option<NonZeroU16>,
+    name: &[u8],
+) -> Result<Option<Link>, FormatError> {
+    let widths = source.widths();
+    if let Some((_, body)) = object_header
+        .message_bodies()
+        .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
+    {
+        let table = body
+            .decode::<SymbolTableMessage>(widths.offsets)?
+            .into_value();
+        group_v1::find_v1_group_link(source, &table, group_leaf_node_k, name)
+    } else if object_header.is_v2_group() {
+        find_v2_group_link(source, access_mode, object_header, name)
+    } else {
+        Err(FormatError::ObjectHeaderNotAGroup)
+    }
+}
+
+fn find_v2_group_link_from_bytes(
+    physical: PhysicalBytes<'_>,
+    access_mode: AccessMode,
+    object_header: &ObjectHeader,
+    widths: FormatWidths,
+    name: &[u8],
+) -> Result<Option<Link>, FormatError> {
+    let link_info = find_link_info(object_header, widths.offsets)?;
+    let Some(heap_address) = link_info.fractal_heap_address() else {
+        return scan_compact_group_link(object_header, widths.offsets, name);
+    };
+    let stored = physical.stored()?;
+    let file_data = stored.metadata_frame().bytes();
+    let heap_source = HeapSource::resident(stored);
+    let (heap_header, _) =
+        fractal_heap::read_header_and_range_from_source(&heap_source, heap_address, widths)?;
+    let index_address = link_info
+        .btree_name_index_address()
+        .ok_or(FormatError::MissingDenseLinkNameIndex)?;
+    let btree = BTreeV2Header::parse_at(file_data, index_address.get().to_usize()?, widths)?;
+    let index = BTreeV2LinkNameIndex::new(&btree, widths.offsets, heap_header.heap_id_length)?;
+    let layout = FractalHeapIdLayout::new(&heap_header, widths.offsets, widths.lengths);
+    let mut heap =
+        HeapObjectReader::new(heap_source, heap_header, heap_address, access_mode, widths);
+    let Some(data) =
+        find_indexed_dense_link_bytes(&stored, &index, name, |id| heap.read(layout.parse(id)?))?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(
+        LinkMessageView::parse_prefix(&data, widths.offsets)?.to_link(),
+    ))
+}
+
+fn find_v2_group_link(
+    source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
+    access_mode: AccessMode,
+    object_header: &ObjectHeader,
+    name: &[u8],
+) -> Result<Option<Link>, FormatError> {
+    let widths = source.widths();
+    let link_info = find_link_info(object_header, widths.offsets)?;
+    let Some(heap_address) = link_info.fractal_heap_address() else {
+        return scan_compact_group_link(object_header, widths.offsets, name);
+    };
+    let stored = source.stored();
+    let heap_source = HeapSource::new(&stored);
+    let (heap_header, _) =
+        fractal_heap::read_header_and_range_from_source(&heap_source, heap_address, widths)?;
+    let index_address = link_info
+        .btree_name_index_address()
+        .ok_or(FormatError::MissingDenseLinkNameIndex)?;
+    let btree =
+        BTreeV2Header::parse_from_source(&BTreeV2Source::new(&stored), index_address, widths)?;
+    let index = BTreeV2LinkNameIndex::new(&btree, widths.offsets, heap_header.heap_id_length)?;
+    let layout = FractalHeapIdLayout::new(&heap_header, widths.offsets, widths.lengths);
+    let mut heap =
+        HeapObjectReader::new(heap_source, heap_header, heap_address, access_mode, widths);
+    let Some(data) =
+        find_indexed_dense_link_bytes(&stored, &index, name, |id| heap.read(layout.parse(id)?))?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(
+        LinkMessageView::parse_prefix(&data, widths.offsets)?.to_link(),
+    ))
+}
+
+fn scan_compact_group_link(
+    object_header: &ObjectHeader,
+    offset_width: OffsetWidth,
+    name: &[u8],
+) -> Result<Option<Link>, FormatError> {
+    let mut found = None;
+    for msg in &object_header.messages {
+        if msg.msg_type != MessageType::LINK {
+            continue;
+        }
+        if LinkMessage::name_bytes(&msg.data)? == name && found.is_none() {
+            found = Some(LinkMessageView::parse_prefix(&msg.data, offset_width)?.to_link());
+        }
+    }
+    Ok(found)
 }
