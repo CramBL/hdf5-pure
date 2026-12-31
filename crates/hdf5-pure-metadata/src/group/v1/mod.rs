@@ -3,8 +3,10 @@
 //! Readers resolve stored addresses using the address map captured in the physical view or
 //! resident image. Local heaps and symbol table nodes are parsed in physical coordinates.
 
+mod cursor;
 mod read;
 
+pub use self::cursor::V1GroupLinkCursor;
 pub use self::read::GroupEntry;
 pub use self::read::LocatedSymbolTableEntry;
 pub use self::read::SymbolTableEntryLocation;

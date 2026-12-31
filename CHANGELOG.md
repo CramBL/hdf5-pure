@@ -23,6 +23,10 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Performance
 
+- `File::dataset` and related path-taking operations descend one path in a symbol-table group's
+  version 1 B-tree and use binary search on the matching symbol table node, avoiding full-group
+  B-tree and symbol-table scans during link lookup
+  ([#1812](https://github.com/hdf5-pure/hdf5-pure/pull/1812)).
 - `Group::datasets` and related dense-group and dense-attribute operations cache unfiltered
   fractal-heap direct blocks across multi-object scans, avoiding repeated block-header reads and
   indirect-block traversals within a bounded cache budget
