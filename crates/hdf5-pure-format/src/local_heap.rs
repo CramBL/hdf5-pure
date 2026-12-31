@@ -260,6 +260,17 @@ impl<'a> LocalHeapDataSegment<'a> {
     /// the data segment, [`FormatError::UnterminatedLocalHeapName`] if the data segment ends before
     /// a NUL byte, and [`FormatError::InvalidLocalHeapName`] if the name is not UTF-8.
     pub fn name(&self, offset: u64) -> Result<&'a str, FormatError> {
+        let name = self.name_bytes(offset)?;
+        core::str::from_utf8(name)
+            .map_err(|source| FormatError::InvalidLocalHeapName { offset, source })
+    }
+
+    /// Returns the raw name bytes at `offset` in the data segment, up to the first NUL byte.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private local-heap helper behind #[doc(hidden)] __private"
+    )]
+    pub fn name_bytes(&self, offset: u64) -> Result<&'a [u8], FormatError> {
         let rest = offset
             .to_usize()
             .ok()
@@ -269,13 +280,10 @@ impl<'a> LocalHeapDataSegment<'a> {
                 offset,
                 data_segment_size: self.bytes.len().to_u64(),
             })?;
-        let name = rest
-            .iter()
+        rest.iter()
             .position(|&byte| byte == 0)
             .and_then(|end| rest.get(..end))
-            .ok_or(FormatError::UnterminatedLocalHeapName { offset })?;
-        core::str::from_utf8(name)
-            .map_err(|source| FormatError::InvalidLocalHeapName { offset, source })
+            .ok_or(FormatError::UnterminatedLocalHeapName { offset })
     }
 }
 
@@ -543,5 +551,62 @@ mod tests {
             panic!("expected InvalidLocalHeapName, got {err:?}");
         };
         assert_eq!((offset, source.valid_up_to()), (0, 2));
+    }
+
+    #[rstest]
+    #[case::ascii(0, b"alpha".as_slice())]
+    #[case::utf8(6, "café".as_bytes())]
+    #[case::non_utf8(12, b"he\xfflo".as_slice())]
+    #[case::empty(5, b"".as_slice())]
+    #[case::suffix(14, b"\xfflo".as_slice())]
+    fn name_bytes_returns_raw_bytes_before_the_first_nul(
+        #[case] offset: u64,
+        #[case] expected: &[u8],
+    ) {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"alpha\0");
+        bytes.extend_from_slice("café\0".as_bytes());
+        bytes.extend_from_slice(b"he\xfflo\0");
+        let heap = LocalHeap {
+            data_segment: FileRange::new(PhysicalAddress::new(0), bytes.len().to_u64()).unwrap(),
+        };
+        let segment = heap.data_segment(fixture::region(0, &bytes)).unwrap();
+        assert_eq!(segment.name_bytes(offset).unwrap(), expected);
+    }
+
+    #[rstest]
+    #[case::at_the_end(6)]
+    #[case::past_the_end(7)]
+    #[case::past_usize_max(u64::MAX)]
+    fn name_bytes_rejects_an_offset_outside_the_data_segment(#[case] offset: u64) {
+        let bytes = b"alpha\0";
+        let heap = LocalHeap {
+            data_segment: FileRange::new(PhysicalAddress::new(0), 6).unwrap(),
+        };
+        assert_eq!(
+            heap.data_segment(fixture::region(0, bytes))
+                .unwrap()
+                .name_bytes(offset)
+                .unwrap_err(),
+            FormatError::InvalidLocalHeapNameOffset {
+                offset,
+                data_segment_size: 6,
+            }
+        );
+    }
+
+    #[rstest]
+    #[case::whole(0)]
+    #[case::inside(3)]
+    fn name_bytes_rejects_an_unterminated_entry(#[case] offset: u64) {
+        let bytes = b"alpha\0be\xffta";
+        let heap = LocalHeap {
+            data_segment: FileRange::new(PhysicalAddress::new(0), 11).unwrap(),
+        };
+        let segment = heap.data_segment(fixture::region(0, bytes)).unwrap();
+        assert_eq!(
+            segment.name_bytes(6 + offset).unwrap_err(),
+            FormatError::UnterminatedLocalHeapName { offset: 6 + offset }
+        );
     }
 }
