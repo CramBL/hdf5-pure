@@ -34,9 +34,14 @@ use crate::link_phase_change::LinkPhaseChange;
 /// `H5Pset_*` it models are doc aliases, so a search for either lands here.
 ///
 /// The root group's link thresholds and creation-order policy correspond to the group-creation
-/// properties `H5Pset_link_phase_change` and `H5Pset_link_creation_order`. Configure them with
+/// properties `H5Pset_link_phase_change` and `H5Pset_link_creation_order`. Configure them on
+/// [`FileCreateProperties`](Self) with
 /// [`with_root_group_link_phase_change`](Self::with_root_group_link_phase_change) and
-/// [`with_root_group_link_creation_order`](Self::with_root_group_link_creation_order).
+/// [`with_root_group_link_creation_order`](Self::with_root_group_link_creation_order), or on
+/// [`FileBuilder`](crate::FileBuilder) with
+/// [`FileBuilder::with_root_group_link_phase_change`](crate::FileBuilder::with_root_group_link_phase_change)
+/// and
+/// [`FileBuilder::with_root_group_link_creation_order`](crate::FileBuilder::with_root_group_link_creation_order).
 ///
 /// `H5Pset_libver_bounds` is officially a
 /// *file access* property, but this crate checks the bound as the file is
@@ -154,8 +159,8 @@ use crate::link_phase_change::LinkPhaseChange;
 /// | `H5Pset_fill_value` / `H5Pset_fill_time` (`dcpl`) | `DatasetBuilder::with_fill_value`, `DatasetBuilder::with_fill_time` | **Genuine** (per dataset) | Encodes the fill value and fill time in a v3 Fill Value message, and `Dataset::fill_value` and `Dataset::fill_time` read them back, from this crate's files and the C library's. |
 /// | `H5Pset_obj_track_times` (`ocpl`) | none | **Unsupported** | Every object is written with times untracked, which is equivalent to `false`, and tracking cannot be enabled. |
 /// | `H5Pset_sym_k` / `H5Pset_istore_k` | none | **N/A** | The v3 superblock omits these fields, and every group is new-style, with link messages and a v2 object header. |
-/// | `H5Pset_link_phase_change` (`gcpl`) | [`with_root_group_link_phase_change`](Self::with_root_group_link_phase_change) | **Genuine** | Sets root link thresholds. `GroupBuilder::with_link_phase_change` sets each nested group's thresholds. |
-/// | `H5Pset_link_creation_order` (`gcpl`) | [`with_root_group_link_creation_order`](Self::with_root_group_link_creation_order) | **Genuine** | Sets root link creation-order tracking and indexing. [`GroupBuilder::with_link_creation_order`](crate::GroupBuilder::with_link_creation_order) sets each nested group's policy. |
+/// | `H5Pset_link_phase_change` (`gcpl`) | [`with_root_group_link_phase_change`](Self::with_root_group_link_phase_change) | **Genuine** | Sets root link thresholds. [`FileBuilder::with_root_group_link_phase_change`](crate::FileBuilder::with_root_group_link_phase_change) sets the same root policy on the builder, and [`GroupBuilder::with_link_phase_change`](crate::GroupBuilder::with_link_phase_change) sets each nested group's thresholds. |
+/// | `H5Pset_link_creation_order` (`gcpl`) | [`with_root_group_link_creation_order`](Self::with_root_group_link_creation_order) | **Genuine** | Sets root link creation-order tracking and indexing. [`FileBuilder::with_root_group_link_creation_order`](crate::FileBuilder::with_root_group_link_creation_order) sets the same root policy on the builder, and [`GroupBuilder::with_link_creation_order`](crate::GroupBuilder::with_link_creation_order) sets each nested group's policy. |
 /// | `H5Pset_est_link_info` (`gcpl`) | none | **Unsupported** | New groups use default entry estimates. |
 ///
 /// [space-fsm]: FileSpaceSettings::fsm_aggr

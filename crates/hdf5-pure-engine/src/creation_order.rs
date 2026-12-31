@@ -19,8 +19,9 @@ use hdf5_pure_format::__private::Narrow as _;
 /// Message" of the [format specification, version 4.0][link].
 ///
 /// Configure the root group with
-/// [`FileCreateProperties::with_root_group_link_creation_order`][root] and each nested group with
-/// [`GroupBuilder::with_link_creation_order`][nested]. libhdf5 configures this property with
+/// [`FileBuilder::with_root_group_link_creation_order`](crate::FileBuilder::with_root_group_link_creation_order)
+/// or [`FileCreateProperties::with_root_group_link_creation_order`][root], and each nested group
+/// with [`GroupBuilder::with_link_creation_order`][nested]. libhdf5 configures this property with
 /// `H5Pset_link_creation_order` and reads it with `H5Pget_link_creation_order`.
 ///
 /// # Examples
