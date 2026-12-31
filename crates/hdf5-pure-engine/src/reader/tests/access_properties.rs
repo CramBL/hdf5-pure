@@ -87,7 +87,7 @@ fn every_read_write_open_carries_the_fapl_sync_policy() {
 
     let created = File::create_with_options(
         dir.path().join("created.h5"),
-        crate::FileCreateProperties::new(),
+        FileCreateProperties::new(),
         props(),
     )
     .unwrap();
@@ -343,12 +343,12 @@ fn default_access_properties_open_without_a_page_buffer(#[case] mode: DefaultOpe
     "the page buffer is smaller than the file-space page size, so the file could be created but not opened\nHINT: use a larger page buffer",
 )]
 #[case::v18(
-    crate::FileCreateProperties::new().with_libver_bounds(LibVer::Earliest, LibVer::V18),
+    FileCreateProperties::new().with_libver_bounds(LibVer::Earliest, LibVer::V18),
     1 << 20, SyncPolicy::OnClose,
     "a page buffer requires a version 3 superblock, and the library-version bounds select the 1.8 format, so the file could be created but not opened\nHINT: raise the lower version bound to HDF5 1.10, or turn off the page buffer",
 )]
 #[case::v18_to_latest(
-    crate::FileCreateProperties::new().with_libver_bounds(LibVer::V18, LibVer::LATEST),
+    FileCreateProperties::new().with_libver_bounds(LibVer::V18, LibVer::LATEST),
     1 << 20, SyncPolicy::OnClose,
     "a page buffer requires a version 3 superblock, and the library-version bounds select the 1.8 format, so the file could be created but not opened\nHINT: raise the lower version bound to HDF5 1.10, or turn off the page buffer",
 )]
@@ -358,7 +358,7 @@ fn default_access_properties_open_without_a_page_buffer(#[case] mode: DefaultOpe
     "the page buffer is smaller than the file-space page size, so the file could be created but not opened\nHINT: use a larger page buffer",
 )]
 #[case::unpaged_budget_under_default_page(
-    crate::FileCreateProperties::new(),
+    FileCreateProperties::new(),
     2048,
     SyncPolicy::OnClose,
     "the page buffer is smaller than the file-space page size, so the file could be created but not opened\nHINT: use a larger page buffer"
@@ -369,14 +369,14 @@ fn default_access_properties_open_without_a_page_buffer(#[case] mode: DefaultOpe
     "a page buffer has no effect under the default sync policy, which flushes it at every step, so the file could be created but not opened\nHINT: sync only on close, or turn off the page buffer",
 )]
 #[case::nonpersistent_page(
-    crate::FileCreateProperties::new().with_file_space_settings(
+    FileCreateProperties::new().with_file_space_settings(
         FileSpaceSettings::page().with_persistence(false).build(),
     ),
     1 << 20, SyncPolicy::OnClose,
     "a page buffer on a paged file requires persisted free space, so the file could be created but not opened\nHINT: persist the free space, or turn off the page buffer",
 )]
 fn create_with_options_rejects_a_page_buffer_it_could_not_reopen_with(
-    #[case] create: crate::FileCreateProperties,
+    #[case] create: FileCreateProperties,
     #[case] budget: usize,
     #[case] policy: SyncPolicy,
     #[case] reason: &str,
@@ -400,10 +400,10 @@ fn create_with_options_rejects_a_page_buffer_it_could_not_reopen_with(
 
 #[rstest]
 #[case::paged(paged_create_properties(FileSpacePageSize::try_from(16 * 1024).unwrap()), 1 << 20)]
-#[case::unpaged(crate::FileCreateProperties::new(), 1 << 20)]
+#[case::unpaged(FileCreateProperties::new(), 1 << 20)]
 #[case::paged_small_budget(paged_create_properties(FileSpacePageSize::try_from(16 * 1024).unwrap()), 256 * 1024)]
 fn create_with_options_accepts_a_supported_page_buffer(
-    #[case] create: crate::FileCreateProperties,
+    #[case] create: FileCreateProperties,
     #[case] budget: usize,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -424,8 +424,8 @@ fn create_with_options_accepts_a_supported_page_buffer(
     assert_eq!(reopened.root().groups().unwrap(), Vec::<String>::new());
 }
 
-fn paged_create_properties(page_size: FileSpacePageSize) -> crate::FileCreateProperties {
-    crate::FileCreateProperties::new().with_file_space_settings(
+fn paged_create_properties(page_size: FileSpacePageSize) -> FileCreateProperties {
+    FileCreateProperties::new().with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(page_size)

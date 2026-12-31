@@ -29,6 +29,11 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Added
 
+- `File::create_properties` reads an open file's stored widths, effective userblock size,
+  file-space settings, and root-group link policies into `FileCreateProperties`, and
+  `FileBuilder` configures the root group's link policies directly. The method leaves
+  library-version bounds unset, and editing handles report published metadata without staged
+  edits ([#1829](https://github.com/hdf5-pure/hdf5-pure/pull/1829)).
 - `Group::links` and the matching single-link, ordered, creation-order, and object-opening
   methods lazily iterate a group's links without opening targets, inspect link creation-order
   policies, and open groups, datasets, and committed datatypes through `Object`. Creation-order
