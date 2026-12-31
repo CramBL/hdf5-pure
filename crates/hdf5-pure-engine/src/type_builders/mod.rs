@@ -56,6 +56,7 @@ use crate::object_path::PathComponent;
 use crate::object_path::PathComponentBuf;
 
 mod contents;
+mod group_contents;
 mod link_order;
 #[cfg(feature = "ndarray")]
 mod ndarray;
@@ -65,6 +66,7 @@ pub(crate) mod test_util;
 mod zfp;
 
 pub(crate) use self::contents::{DatasetContents, ReplaceableKind};
+pub(crate) use self::group_contents::GroupContents;
 pub(crate) use self::link_order::{ChildLink, ChildLinkCounts, ChildLinkOrder};
 pub use self::producer::ContiguousProductionPlan;
 pub(crate) use self::producer::ProducedPayload;
@@ -2431,13 +2433,7 @@ impl fmt::Debug for DatasetBuilder {
 pub struct GroupBuilder {
     /// The parsed link name, or the error to return when writing a detached group.
     name: Result<PathComponentBuf, FormatError>,
-    link_phase_change: LinkPhaseChange,
-    link_creation_order: CreationOrder,
-    datasets: Vec<DatasetBuilder>,
-    sub_groups: Vec<FinishedGroup>,
-    attrs: AttributeSpecs,
-    committed: Vec<CommittedDatatype>,
-    link_order: ChildLinkOrder,
+    contents: GroupContents,
 }
 
 impl GroupBuilder {
@@ -2445,13 +2441,7 @@ impl GroupBuilder {
     fn from_name(name: Result<PathComponentBuf, FormatError>) -> Self {
         Self {
             name,
-            link_phase_change: LinkPhaseChange::default(),
-            link_creation_order: CreationOrder::Untracked,
-            datasets: Vec::new(),
-            sub_groups: Vec::new(),
-            attrs: AttributeSpecs::default(),
-            committed: Vec::new(),
-            link_order: ChildLinkOrder::default(),
+            contents: GroupContents::default(),
         }
     }
 
@@ -2482,7 +2472,7 @@ impl GroupBuilder {
     /// ```
     #[doc(alias = "H5Pset_link_phase_change")]
     pub fn with_link_phase_change(&mut self, policy: LinkPhaseChange) -> &mut Self {
-        self.link_phase_change = policy;
+        self.contents.set_link_phase_change(policy);
         self
     }
 
@@ -2516,7 +2506,7 @@ impl GroupBuilder {
     /// ```
     #[doc(alias = "H5Pset_link_creation_order")]
     pub fn with_link_creation_order(&mut self, order: CreationOrder) -> &mut Self {
-        self.link_creation_order = order;
+        self.contents.set_link_creation_order(order);
         self
     }
 
@@ -2527,19 +2517,8 @@ impl GroupBuilder {
     /// The write reports
     /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
     /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
-    #[expect(
-        clippy::missing_panics_doc,
-        clippy::unwrap_used,
-        reason = "the vector holds the dataset just pushed"
-    )]
     pub fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {
-        self.link_order.record_dataset(ChildLinkCounts {
-            datasets: self.datasets.len(),
-            committed: self.committed.len(),
-            groups: self.sub_groups.len(),
-        });
-        self.datasets.push(DatasetBuilder::new(name));
-        self.datasets.last_mut().unwrap()
+        self.contents.create_dataset(name)
     }
 
     /// Returns a builder for a group in this group under `name`. Call
@@ -2593,10 +2572,7 @@ impl GroupBuilder {
         name: &str,
         configure: impl FnOnce(&mut Self) -> Result<(), FormatError>,
     ) -> Result<(), FormatError> {
-        let group = Self::build_with(name, configure)?;
-        self.link_order.record_group(self.sub_groups.len());
-        self.sub_groups.push(group);
-        Ok(())
+        self.contents.create_group_with(name, configure)
     }
 
     /// Attaches a finished subgroup to this group.
@@ -2604,8 +2580,7 @@ impl GroupBuilder {
     /// When producing output, the writer returns [`FormatError::DuplicateLinkName`] if another
     /// child in this group has the same name.
     pub fn add_group(&mut self, group: FinishedGroup) {
-        self.link_order.record_group(self.sub_groups.len());
-        self.sub_groups.push(group);
+        self.contents.add_group(group);
     }
 
     /// Stages an attribute for this group.
@@ -2613,7 +2588,7 @@ impl GroupBuilder {
     /// The writer replaces a staged attribute with the same name and preserves its first insertion
     /// position. The replacement includes its value and datatype information.
     pub fn set_attr(&mut self, name: &str, value: AttrValue) {
-        self.attrs.insert(name.to_owned(), AttrSpec::Value(value));
+        self.contents.set_attr(name, value);
     }
 
     /// Stages an attribute using the committed datatype at `path`.
@@ -2623,8 +2598,7 @@ impl GroupBuilder {
     /// component of `path` contains a NUL byte.
     /// See [`Self::set_attr`] for replacement and ordering.
     pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) {
-        self.attrs
-            .insert(name.to_owned(), committed_attr_spec(value, path));
+        self.contents.set_attr_committed(name, value, path);
     }
 
     /// Commits `datatype` in this group under `name`, the way `H5Tcommit` does.
@@ -2638,40 +2612,14 @@ impl GroupBuilder {
     /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
     /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
     pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
-        self.link_order.record_committed(ChildLinkCounts {
-            datasets: self.datasets.len(),
-            committed: self.committed.len(),
-            groups: self.sub_groups.len(),
-        });
-        self.committed.push(CommittedDatatype {
-            name: name.to_owned(),
-            datatype,
-        });
+        self.contents.commit_datatype(name, datatype);
     }
 
     /// Consumes this builder and returns a [`FinishedGroup`] to attach to a parent group or
     /// [`FileBuilder`](crate::FileBuilder).
     pub fn finish(self) -> FinishedGroup {
-        let Self {
-            name,
-            link_phase_change,
-            link_creation_order,
-            datasets,
-            sub_groups,
-            attrs,
-            committed,
-            link_order,
-        } = self;
-        FinishedGroup {
-            name,
-            link_phase_change,
-            link_creation_order,
-            datasets,
-            sub_groups,
-            attrs,
-            committed,
-            link_order,
-        }
+        let Self { name, contents } = self;
+        FinishedGroup { name, contents }
     }
 
     /// Configures a detached group with a parsed name and finishes it after `configure` succeeds.
@@ -2755,43 +2703,27 @@ impl GroupBuilderExt for GroupBuilder {
         message: AttributeMessage,
         committed_datatype_target: Option<ObjectTarget>,
     ) {
-        self.attrs.insert(
-            message.name.clone(),
-            AttrSpec::Verbatim {
-                message,
-                committed_datatype_target,
-            },
-        );
+        self.contents
+            .set_attr_verbatim(message, committed_datatype_target);
     }
 
     fn set_attr_var_len_verbatim(
         &mut self,
-        mut message: AttributeMessage,
+        message: AttributeMessage,
         strings: Vec<String>,
         committed_datatype_target: Option<ObjectTarget>,
     ) -> Result<(), FormatError> {
-        message.raw_data = data::vl_string_reference_bytes(&strings)?;
-        self.attrs.insert(
-            message.name.clone(),
-            AttrSpec::VerbatimVarLen {
-                message,
-                strings,
-                committed_datatype_target,
-            },
-        );
-        Ok(())
+        self.contents
+            .set_attr_var_len_verbatim(message, strings, committed_datatype_target)
     }
 }
 
 impl fmt::Debug for GroupBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("GroupBuilder")
-            .field("name", &self.name)
-            .field("datasets", &self.datasets.len())
-            .field("groups", &self.sub_groups.len())
-            .field("named_datatypes", &self.committed.len())
-            .field("attributes", &self.attrs.len())
-            .finish_non_exhaustive()
+        let mut debug = f.debug_struct("GroupBuilder");
+        debug.field("name", &self.name);
+        self.contents.format_debug_fields(&mut debug);
+        debug.finish_non_exhaustive()
     }
 }
 
@@ -2799,27 +2731,8 @@ impl fmt::Debug for GroupBuilder {
 #[must_use = "add the finished group to its parent"]
 pub struct FinishedGroup {
     /// The parsed link name, or the error to return when writing a detached group.
-    pub(crate) name: Result<PathComponentBuf, FormatError>,
-    pub(crate) link_phase_change: LinkPhaseChange,
-    pub(crate) link_creation_order: CreationOrder,
-    pub(crate) datasets: Vec<DatasetBuilder>,
-    pub(crate) sub_groups: Vec<Self>,
-    pub(crate) attrs: AttributeSpecs,
-    pub(crate) committed: Vec<CommittedDatatype>,
-    pub(crate) link_order: ChildLinkOrder,
-}
-
-/// The owned fields extracted from a [`FinishedGroup`] through [`FinishedGroupExt::into_parts`].
-pub(crate) struct FinishedGroupParts {
-    /// The parsed link name, or the error to return when writing a detached group.
-    pub name: Result<PathComponentBuf, FormatError>,
-    pub link_phase_change: LinkPhaseChange,
-    pub link_creation_order: CreationOrder,
-    pub datasets: Vec<DatasetBuilder>,
-    pub sub_groups: Vec<FinishedGroup>,
-    pub attrs: AttributeSpecs,
-    pub committed: Vec<CommittedDatatype>,
-    pub(crate) link_order: ChildLinkOrder,
+    name: Result<PathComponentBuf, FormatError>,
+    contents: GroupContents,
 }
 
 /// Crate-internal inspection and destructuring operations for [`FinishedGroup`].
@@ -2828,47 +2741,26 @@ pub(crate) trait FinishedGroupExt: Sized {
     fn attrs(&self) -> &AttributeSpecs;
 
     /// Consumes this group and returns its owned fields.
-    fn into_parts(self) -> FinishedGroupParts;
+    fn into_parts(self) -> (Result<PathComponentBuf, FormatError>, GroupContents);
 }
 
 impl FinishedGroupExt for FinishedGroup {
     fn attrs(&self) -> &AttributeSpecs {
-        &self.attrs
+        &self.contents.attrs
     }
 
-    fn into_parts(self) -> FinishedGroupParts {
-        let Self {
-            name,
-            link_phase_change,
-            link_creation_order,
-            datasets,
-            sub_groups,
-            attrs,
-            committed,
-            link_order,
-        } = self;
-        FinishedGroupParts {
-            name,
-            link_phase_change,
-            link_creation_order,
-            datasets,
-            sub_groups,
-            attrs,
-            committed,
-            link_order,
-        }
+    fn into_parts(self) -> (Result<PathComponentBuf, FormatError>, GroupContents) {
+        let Self { name, contents } = self;
+        (name, contents)
     }
 }
 
 impl fmt::Debug for FinishedGroup {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FinishedGroup")
-            .field("name", &self.name)
-            .field("datasets", &self.datasets.len())
-            .field("groups", &self.sub_groups.len())
-            .field("named_datatypes", &self.committed.len())
-            .field("attributes", &self.attrs.len())
-            .finish_non_exhaustive()
+        let mut debug = f.debug_struct("FinishedGroup");
+        debug.field("name", &self.name);
+        self.contents.format_debug_fields(&mut debug);
+        debug.finish_non_exhaustive()
     }
 }
 

@@ -177,7 +177,9 @@ fn dense_link_addresses_exceed_four_gibibytes(#[case] nested: bool) {
     writer
         .with_file_space_settings(FileSpaceSettings::page().with_page_size(FileSpacePageSize::MAX));
     for name in ["first", "second", "third"] {
-        writer.set_root_attr(name, support::unshared_string(name));
+        writer
+            .root_mut()
+            .set_attr(name, support::unshared_string(name));
     }
     let mut output = SparseWriter {
         position: 0,
@@ -227,7 +229,7 @@ fn link_creation_order_writes_link_info_and_indexes_for_compact_and_dense_groups
             &FileCreateProperties::new().with_root_group_link_creation_order(order),
         );
     }
-    let mut group = writer.create_group("group");
+    let mut group = GroupBuilder::new("group");
     if nested {
         group.with_link_creation_order(order);
     }
@@ -237,11 +239,14 @@ fn link_creation_order_writes_link_info_and_indexes_for_compact_and_dense_groups
         if nested {
             group.create_dataset(&link_name).with_data::<i32>(&data);
         } else {
-            writer.create_dataset(&link_name).with_data::<i32>(&data);
+            writer
+                .root_mut()
+                .create_dataset(&link_name)
+                .with_data::<i32>(&data);
         }
     }
     if nested {
-        writer.add_group(group.finish());
+        writer.root_mut().add_group(group.finish());
     }
     let bytes = writer.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
@@ -340,8 +345,8 @@ fn default_untracked_policy_matches_explicit_untracked_bytes(#[case] count: usiz
                     .with_root_group_link_creation_order(CreationOrder::Untracked),
             );
         }
-        writer.commit_datatype("z_type", Datatype::i32());
-        let mut nested = writer.create_group("a_group");
+        writer.root_mut().commit_datatype("z_type", Datatype::i32());
+        let mut nested = GroupBuilder::new("a_group");
         if explicit {
             nested.with_link_creation_order(CreationOrder::Untracked);
         }
@@ -351,9 +356,10 @@ fn default_untracked_policy_matches_explicit_untracked_bytes(#[case] count: usiz
                 .create_dataset(&format!("child_{index}"))
                 .with_data::<i32>(&[i32::try_from(index).unwrap()]);
         }
-        writer.add_group(nested.finish());
+        writer.root_mut().add_group(nested.finish());
         for index in 0..count {
             writer
+                .root_mut()
                 .create_dataset(&format!("root_{index}"))
                 .with_data::<i32>(&[i32::try_from(index).unwrap()]);
         }
@@ -377,20 +383,23 @@ fn link_writer(
     if userblock != 0 {
         writer.with_userblock(UserblockSize::try_from(userblock).unwrap());
     }
-    let mut group = writer.create_group("group");
+    let mut group = GroupBuilder::new("group");
     for index in 0..count {
         let link_name = format!("data_{index:04}_λ");
         let data = [i32::try_from(index).unwrap(), 17];
         if nested {
             group.create_dataset(&link_name).with_data::<i32>(&data);
         } else {
-            writer.create_dataset(&link_name).with_data::<i32>(&data);
+            writer
+                .root_mut()
+                .create_dataset(&link_name)
+                .with_data::<i32>(&data);
         }
     }
     if nested {
-        let mut parent = writer.create_group("parent");
+        let mut parent = GroupBuilder::new("parent");
         parent.add_group(group.finish());
-        writer.add_group(parent.finish());
+        writer.root_mut().add_group(parent.finish());
     }
     writer
 }

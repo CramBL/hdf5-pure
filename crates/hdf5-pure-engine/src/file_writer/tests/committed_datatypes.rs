@@ -28,9 +28,10 @@ fn committed_datatype_header_matches_independent_bytes(#[case] references: u32) 
 #[test]
 fn the_reference_count_is_the_link_plus_every_user() {
     let mut w = FileWriter::new();
-    w.commit_datatype("mytype", Datatype::i32());
-    w.set_root_attr_committed("root_attr", AttrValue::I32(1), "mytype");
-    let ds = w.create_dataset("typed");
+    w.root_mut().commit_datatype("mytype", Datatype::i32());
+    w.root_mut()
+        .set_attr_committed("root_attr", AttrValue::I32(1), "mytype");
+    let ds = w.root_mut().create_dataset("typed");
     ds.with_data::<i32>(&[1, 2]);
     ds.with_committed_datatype("mytype");
     ds.set_attr_committed("shared_attr", AttrValue::I32(2), "mytype");
@@ -63,12 +64,16 @@ fn writer_places_committed_attribute_bodies_with_resolved_addresses(
     writer
         .with_offset_width(widths.offsets)
         .with_length_width(widths.lengths);
-    writer.commit_datatype("schema", Datatype::i32());
+    writer.root_mut().commit_datatype("schema", Datatype::i32());
     for index in 0..fillers {
-        writer.set_root_attr(&format!("a{index}"), AttrValue::I32(i32::from(index)));
+        writer
+            .root_mut()
+            .set_attr(&format!("a{index}"), AttrValue::I32(i32::from(index)));
     }
     let value = 17_i32;
-    writer.set_root_attr_committed("label", AttrValue::I32(value), "schema");
+    writer
+        .root_mut()
+        .set_attr_committed("label", AttrValue::I32(value), "schema");
     let image = writer.finish().unwrap();
 
     let (superblock, root) = support::parse_file(&image);
@@ -104,7 +109,7 @@ fn writer_places_committed_attribute_bodies_with_resolved_addresses(
 #[test]
 fn an_unreferenced_committed_type_stores_no_count() {
     let mut w = FileWriter::new();
-    w.commit_datatype("mytype", Datatype::i32());
+    w.root_mut().commit_datatype("mytype", Datatype::i32());
     let bytes = w.finish().unwrap();
 
     assert_eq!(committed_reference_count(&bytes, "mytype"), None);
@@ -114,8 +119,8 @@ fn an_unreferenced_committed_type_stores_no_count() {
 #[test]
 fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
     let mut w = FileWriter::new();
-    w.commit_datatype("mytype", Datatype::i32());
-    let ds = w.create_dataset("typed");
+    w.root_mut().commit_datatype("mytype", Datatype::i32());
+    let ds = w.root_mut().create_dataset("typed");
     ds.with_data::<i32>(&[1, 2]);
     ds.with_committed_datatype("mytype");
     let bytes = w.finish().unwrap();

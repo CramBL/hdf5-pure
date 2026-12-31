@@ -29,6 +29,7 @@ use crate::libver::LibVer;
 use crate::object_path::ObjectTarget;
 use crate::type_builders::{
     DatasetBuilder as FormatDatasetBuilder, FinishedGroup, GroupBuilder as FormatGroupBuilder,
+    GroupBuilderExt as _,
 };
 
 /// Builder for creating a new HDF5 file.
@@ -77,7 +78,7 @@ impl FileBuilder {
     /// of an object path, and [`FormatError::DuplicateLinkName`] if another child in the root
     /// group has the same name.
     pub fn create_dataset(&mut self, name: &str) -> &mut FormatDatasetBuilder {
-        self.writer.create_dataset(name)
+        self.writer.root_mut().create_dataset(name)
     }
 
     /// Returns a builder for a group in the root group under `name`. Call
@@ -89,7 +90,7 @@ impl FileBuilder {
     /// of an object path, and [`FormatError::DuplicateLinkName`] if another child in the root
     /// group has the same name.
     pub fn create_group(&mut self, name: &str) -> FormatGroupBuilder {
-        self.writer.create_group(name)
+        FormatGroupBuilder::new(name)
     }
 
     /// Configures and attaches a group in the root group under `name`.
@@ -132,7 +133,7 @@ impl FileBuilder {
         name: &str,
         configure: impl FnOnce(&mut FormatGroupBuilder) -> Result<(), FormatError>,
     ) -> Result<(), Error> {
-        self.writer.create_group_with(name, configure)?;
+        self.writer.root_mut().create_group_with(name, configure)?;
         Ok(())
     }
 
@@ -141,7 +142,7 @@ impl FileBuilder {
     /// When producing output, the writer returns [`FormatError::DuplicateLinkName`] if another
     /// child in the root group has the same name.
     pub fn add_group(&mut self, group: FinishedGroup) {
-        self.writer.add_group(group);
+        self.writer.root_mut().add_group(group);
     }
 
     /// Stages a named datatype in the root group for datasets and attributes to share.
@@ -172,7 +173,7 @@ impl FileBuilder {
     /// assert_eq!(&bytes[..4], b"\x89HDF");
     /// ```
     pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
-        self.writer.commit_datatype(name, datatype);
+        self.writer.root_mut().commit_datatype(name, datatype);
     }
 
     /// Stages a root-group attribute using the committed datatype at `path`.
@@ -183,7 +184,7 @@ impl FileBuilder {
     /// See [`Self::commit_datatype`] for committed types and [`Self::set_attr`] for replacement
     /// and ordering.
     pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) {
-        self.writer.set_root_attr_committed(name, value, path);
+        self.writer.root_mut().set_attr_committed(name, value, path);
     }
 
     /// Replaces every file-creation property, including the root group's link policy.
@@ -417,7 +418,7 @@ impl FileBuilder {
     /// The writer replaces a staged attribute with the same name and preserves its first insertion
     /// position. The replacement includes its value and datatype information.
     pub fn set_attr(&mut self, name: &str, value: AttrValue) {
-        self.writer.set_root_attr(name, value);
+        self.writer.root_mut().set_attr(name, value);
     }
 
     /// Serializes the staged file into memory.
@@ -581,7 +582,8 @@ impl FileBuilderExt for FileBuilder {
         committed_datatype_target: Option<ObjectTarget>,
     ) {
         self.writer
-            .set_root_attr_verbatim(message, committed_datatype_target);
+            .root_mut()
+            .set_attr_verbatim(message, committed_datatype_target);
     }
 
     fn set_attr_var_len_verbatim(
@@ -590,8 +592,11 @@ impl FileBuilderExt for FileBuilder {
         strings: Vec<String>,
         committed_datatype_target: Option<ObjectTarget>,
     ) -> Result<(), FormatError> {
-        self.writer
-            .set_root_attr_var_len_verbatim(message, strings, committed_datatype_target)
+        self.writer.root_mut().set_attr_var_len_verbatim(
+            message,
+            strings,
+            committed_datatype_target,
+        )
     }
 
     fn finish_to_writer<W: ByteWriter>(

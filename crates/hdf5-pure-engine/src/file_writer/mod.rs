@@ -15,6 +15,7 @@ use hdf5_pure_core::__private::DataspaceExt as _;
 use hdf5_pure_core::__private::FileSpaceSettingsExt as _;
 use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::__private::SuperblockStatus;
+#[cfg(test)]
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
@@ -96,10 +97,11 @@ use crate::link_phase_change::LinkStorage;
 use crate::object_path::ObjectTarget;
 use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::type_builders::{
-    self, AttrSpec, AttributeSpecs, ChildLink, ChildLinkCounts, ChildLinkOrder, CommittedDatatype,
-    DatasetBuilder, DatasetBuilderExt as _, FinishedGroup, FinishedGroupExt as _,
-    FinishedGroupParts, GroupBuilder, GroupBuilderExt as _, SharedHeapCollections,
+    self, ChildLink, ChildLinkOrder, CommittedDatatype, DatasetBuilder, FinishedGroup,
+    FinishedGroupExt as _, GroupContents, SharedHeapCollections,
 };
+#[cfg(test)]
+use crate::type_builders::{DatasetBuilderExt as _, GroupBuilder, GroupBuilderExt as _};
 
 mod layout;
 
@@ -1102,13 +1104,7 @@ pub(crate) const UNDEF_ADDRESS: RelativeAddress = RelativeAddress::undefined(Off
 /// (untracked by default).
 pub(crate) struct FileWriter {
     widths: FormatWidths,
-    root_datasets: Vec<DatasetBuilder>,
-    root_attrs: AttributeSpecs,
-    root_committed: Vec<CommittedDatatype>,
-    root_link_phase_change: LinkPhaseChange,
-    root_link_creation_order: CreationOrder,
-    root_link_order: ChildLinkOrder,
-    groups: Vec<FinishedGroup>,
+    root: GroupContents,
     userblock_size: UserblockSize,
     /// Bytes written at the start of the prefix, from
     /// [`with_userblock_content`](FileWriter::with_userblock_content). The writer fills the
@@ -1131,13 +1127,7 @@ impl FileWriter {
     pub(crate) fn new() -> Self {
         Self {
             widths: WIDTHS,
-            root_datasets: Vec::new(),
-            root_attrs: AttributeSpecs::default(),
-            root_committed: Vec::new(),
-            root_link_phase_change: LinkPhaseChange::default(),
-            root_link_creation_order: CreationOrder::Untracked,
-            root_link_order: ChildLinkOrder::default(),
-            groups: Vec::new(),
+            root: GroupContents::default(),
             userblock_size: UserblockSize::NONE,
             userblock_content: Vec::new(),
             libver_bounds: None,
@@ -1162,8 +1152,10 @@ impl FileWriter {
         self.userblock_size = properties.userblock();
         self.libver_bounds = properties.libver_bounds();
         self.file_space_settings = properties.file_space_settings();
-        self.root_link_phase_change = properties.root_group_link_phase_change();
-        self.root_link_creation_order = properties.root_group_link_creation_order();
+        self.root
+            .set_link_phase_change(properties.root_group_link_phase_change());
+        self.root
+            .set_link_creation_order(properties.root_group_link_creation_order());
     }
 
     /// Sets the address width independently of length fields.
@@ -1231,137 +1223,8 @@ impl FileWriter {
         self
     }
 
-    /// Returns a builder for a root-level group named `name`.
-    pub(crate) fn create_group(&mut self, name: &str) -> GroupBuilder {
-        GroupBuilder::new(name)
-    }
-
-    /// Configures and attaches a group in the root group after the callback succeeds.
-    ///
-    /// See [`FileBuilder::create_group_with`](crate::FileBuilder::create_group_with) for the
-    /// callback and attachment behavior.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidLinkName`] if `name` is empty, is `.`, or contains `/` or a
-    /// NUL byte, before calling `configure`. Returns the callback's error if `configure` fails.
-    pub(crate) fn create_group_with(
-        &mut self,
-        name: &str,
-        configure: impl FnOnce(&mut GroupBuilder) -> Result<(), FormatError>,
-    ) -> Result<(), FormatError> {
-        let group = GroupBuilder::build_with(name, configure)?;
-        self.root_link_order.record_group(self.groups.len());
-        self.groups.push(group);
-        Ok(())
-    }
-
-    /// Attaches a finished group to the root group.
-    pub(crate) fn add_group(&mut self, group: FinishedGroup) {
-        self.root_link_order.record_group(self.groups.len());
-        self.groups.push(group);
-    }
-
-    /// Stages a dataset in the root group under `name` and returns its builder.
-    #[expect(
-        clippy::unwrap_used,
-        reason = "the vector holds the dataset just pushed"
-    )]
-    pub(crate) fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {
-        self.root_link_order.record_dataset(ChildLinkCounts {
-            datasets: self.root_datasets.len(),
-            committed: self.root_committed.len(),
-            groups: self.groups.len(),
-        });
-        self.root_datasets.push(DatasetBuilder::new(name));
-        self.root_datasets.last_mut().unwrap()
-    }
-
-    /// Commit `datatype` in the root group under `name`.
-    ///
-    /// See [`FileBuilder::commit_datatype`](crate::FileBuilder::commit_datatype).
-    pub(crate) fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
-        self.root_link_order.record_committed(ChildLinkCounts {
-            datasets: self.root_datasets.len(),
-            committed: self.root_committed.len(),
-            groups: self.groups.len(),
-        });
-        self.root_committed.push(CommittedDatatype {
-            name: name.to_owned(),
-            datatype,
-        });
-    }
-
-    /// Stages a root-group attribute using the committed datatype at `path`.
-    ///
-    /// The datatype implied by `value` must match the datatype committed at `path`.
-    /// See [`Self::set_root_attr`] for replacement and ordering.
-    pub(crate) fn set_root_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) {
-        self.root_attrs.insert(
-            name.to_owned(),
-            type_builders::committed_attr_spec(value, path),
-        );
-    }
-
-    /// Stages an attribute for the root group.
-    ///
-    /// The writer replaces a staged attribute with the same name and preserves its first insertion
-    /// position. The replacement includes its value and datatype information.
-    pub(crate) fn set_root_attr(&mut self, name: &str, value: AttrValue) {
-        self.root_attrs
-            .insert(name.to_owned(), AttrSpec::Value(value));
-    }
-
-    /// Attaches an already-encoded attribute message to the root group, written as given except
-    /// for its datatype location.
-    ///
-    /// See [`Self::set_root_attr`] for replacement and ordering.
-    ///
-    /// When `committed_datatype_target` is set, the writer resolves the committed datatype target
-    /// to its destination address. See [`AttrSpec::Verbatim`] for what this preserves that
-    /// `set_root_attr` cannot, and for the datatypes it must not be used with.
-    pub(crate) fn set_root_attr_verbatim(
-        &mut self,
-        message: AttributeMessage,
-        committed_datatype_target: Option<ObjectTarget>,
-    ) {
-        self.root_attrs.insert(
-            message.name.clone(),
-            AttrSpec::Verbatim {
-                message,
-                committed_datatype_target,
-            },
-        );
-    }
-
-    /// Attaches a variable-length string attribute to the root group with the datatype and
-    /// dataspace of `message`, staging `strings` into a heap of this file's own.
-    ///
-    /// See [`Self::set_root_attr`] for replacement and ordering.
-    ///
-    /// When `committed_datatype_target` is set, the writer resolves the committed datatype target
-    /// to its destination address. See [`AttrSpec::VerbatimVarLen`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds
-    /// [`u32::MAX`] bytes.
-    pub(crate) fn set_root_attr_var_len_verbatim(
-        &mut self,
-        mut message: AttributeMessage,
-        strings: Vec<String>,
-        committed_datatype_target: Option<ObjectTarget>,
-    ) -> Result<(), FormatError> {
-        message.raw_data = hdf5_pure_data::__private::vl_string_reference_bytes(&strings)?;
-        self.root_attrs.insert(
-            message.name.clone(),
-            AttrSpec::VerbatimVarLen {
-                message,
-                strings,
-                committed_datatype_target,
-            },
-        );
-        Ok(())
+    pub(crate) fn root_mut(&mut self) -> &mut GroupContents {
+        &mut self.root
     }
 
     /// Serializes the staged file into memory at its configured widths.
@@ -1481,10 +1344,20 @@ impl FileWriter {
         // share collections, as libhdf5 shares them across objects.
         let mut attr_heap = SharedHeapCollections::new();
 
-        let root_committed_indices =
-            flatten_committed(widths.offsets, self.root_committed, &mut committed)?;
+        let GroupContents {
+            link_phase_change: root_link_phase_change,
+            link_creation_order: root_link_creation_order,
+            datasets: root_datasets,
+            sub_groups: root_sub_groups,
+            attrs: root_attr_specs,
+            committed: root_committed,
+            link_order: root_link_order,
+        } = self.root;
 
-        for db in self.root_datasets {
+        let root_committed_indices =
+            flatten_committed(widths.offsets, root_committed, &mut committed)?;
+
+        for db in root_datasets {
             root_ds_indices.push(flatten_dataset(
                 widths,
                 db,
@@ -1494,7 +1367,7 @@ impl FileWriter {
             )?);
         }
 
-        for g in self.groups.into_iter() {
+        for g in root_sub_groups {
             root_group_indices.push(flatten_group(
                 widths,
                 g,
@@ -1507,8 +1380,8 @@ impl FileWriter {
             )?);
         }
 
-        let root_link_order = self.root_link_order.resolve(
-            self.root_link_creation_order,
+        let root_link_order = root_link_order.resolve(
+            root_link_creation_order,
             &root_ds_indices,
             &root_committed_indices,
             &root_group_indices,
@@ -1534,7 +1407,7 @@ impl FileWriter {
             messages: mut root_attrs,
             committed_datatype_targets: root_attr_committed_datatype_targets,
             heaps: vl_root,
-        } = PreparedAttributes::with_widths(widths, &self.root_attrs, &mut attr_heap)?;
+        } = PreparedAttributes::with_widths(widths, &root_attr_specs, &mut attr_heap)?;
         let attr_collections = attr_heap.finish()?;
         attribute_request::validate_collections(widths, &attr_collections)?;
 
@@ -1865,20 +1738,20 @@ impl FileWriter {
             &root_committed_indices,
             &root_group_indices,
             &root_link_order,
-            self.root_link_creation_order,
+            root_link_creation_order,
         );
         let root_link_plan = dense_links_plan(
             widths,
             &root_dummy_links,
-            self.root_link_phase_change.group_phase_change(),
-            self.root_link_creation_order,
+            root_link_phase_change.group_phase_change(),
+            root_link_creation_order,
         )?;
         let root_dense_link_info = root_link_plan
             .as_ref()
             .map(|plan| plan.link_info(DUMMY_DENSE_BASE))
             .transpose()
             .map_err(dense_link_error)?;
-        let root_link_info = self.root_link_creation_order.group_link_info(
+        let root_link_info = root_link_creation_order.group_link_info(
             widths.offsets,
             root_dummy_links.len(),
             root_dense_link_info.as_ref(),
@@ -1897,7 +1770,7 @@ impl FileWriter {
             &root_attrs,
             root_attr_info.as_ref(),
             Some(&root_link_info),
-            self.root_link_phase_change.group_info(),
+            root_link_phase_change.group_info(),
         )?
         .len();
 
@@ -2214,11 +2087,11 @@ impl FileWriter {
                         &root_committed_indices,
                         &root_group_indices,
                         &root_link_order,
-                        self.root_link_creation_order,
+                        root_link_creation_order,
                     ),
                     span,
-                    self.root_link_phase_change.group_phase_change(),
-                    self.root_link_creation_order,
+                    root_link_phase_change.group_phase_change(),
+                    root_link_creation_order,
                 )
             })
             .transpose()?;
@@ -2413,9 +2286,9 @@ impl FileWriter {
                 &root_committed_indices,
                 &root_group_indices,
                 &root_link_order,
-                self.root_link_creation_order,
+                root_link_creation_order,
             );
-            let root_link_info = self.root_link_creation_order.group_link_info(
+            let root_link_info = root_link_creation_order.group_link_info(
                 widths.offsets,
                 root_links.len(),
                 root_link_image.as_ref().map(|image| &image.info),
@@ -2426,7 +2299,7 @@ impl FileWriter {
                 &root_attrs,
                 root_dense_blob.as_ref().map(|b| &b.attribute_info),
                 Some(&root_link_info),
-                self.root_link_phase_change.group_info(),
+                root_link_phase_change.group_info(),
             )?;
             if root_oh.len() != root_oh_size {
                 return Err(FormatError::Internal(
@@ -2794,9 +2667,9 @@ impl FileWriter {
             &root_committed_indices,
             &root_group_indices,
             &root_link_order,
-            self.root_link_creation_order,
+            root_link_creation_order,
         );
-        let root_link_info = self.root_link_creation_order.group_link_info(
+        let root_link_info = root_link_creation_order.group_link_info(
             widths.offsets,
             root_links.len(),
             root_link_image.as_ref().map(|image| &image.info),
@@ -2807,7 +2680,7 @@ impl FileWriter {
             &root_attrs,
             root_dense_blob.as_ref().map(|b| &b.attribute_info),
             Some(&root_link_info),
-            self.root_link_phase_change.group_info(),
+            root_link_phase_change.group_info(),
         )?;
         if root_oh.len() != root_oh_size {
             return Err(FormatError::Internal(
@@ -3044,11 +2917,9 @@ impl FileWriter {
 
 impl fmt::Debug for FileWriter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FileBuilder")
-            .field("datasets", &self.root_datasets.len())
-            .field("groups", &self.groups.len())
-            .field("named_datatypes", &self.root_committed.len())
-            .field("attributes", &self.root_attrs.len())
+        let mut debug = f.debug_struct("FileBuilder");
+        self.root.format_debug_fields(&mut debug);
+        debug
             .field("userblock_size", &self.userblock_size)
             .field("libver_bounds", &self.libver_bounds)
             .field("file_space_settings", &self.file_space_settings)
@@ -3132,16 +3003,18 @@ fn flatten_group(
     ds_vl: &mut Vec<Vec<VlPatch>>,
     attr_heap: &mut SharedHeapCollections,
 ) -> Result<usize, FormatError> {
-    let FinishedGroupParts {
+    let (
         name,
-        link_phase_change,
-        link_creation_order,
-        datasets,
-        sub_groups,
-        attrs,
-        committed: group_committed,
-        link_order,
-    } = g.into_parts();
+        GroupContents {
+            link_phase_change,
+            link_creation_order,
+            datasets,
+            sub_groups,
+            attrs,
+            committed: group_committed,
+            link_order,
+        },
+    ) = g.into_parts();
     let name = name?;
     let PreparedAttributes {
         messages: gattrs,
