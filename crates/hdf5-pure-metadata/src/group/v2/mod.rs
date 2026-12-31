@@ -16,6 +16,8 @@ pub use self::resolve::ResolveError;
 pub use self::resolve::collect_dense_group_index_storage_extents;
 pub use self::resolve::find_child_target;
 pub use self::resolve::find_child_target_from_bytes;
+pub use self::resolve::find_group_link;
+pub use self::resolve::find_group_link_from_bytes;
 pub use self::resolve::resolve_dense_entries_from_source;
 pub use self::resolve::resolve_group_entries;
 pub use self::resolve::resolve_group_entries_from_bytes;
