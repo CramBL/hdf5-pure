@@ -183,7 +183,36 @@ fn dereference_rejects_null_undefined_and_out_of_range_addresses(
 #[case::two_byte(OffsetWidth::Two, 2)]
 #[case::four_byte(OffsetWidth::Four, 4)]
 #[case::eight_byte(OffsetWidth::Eight, 8)]
-fn dereference_rejects_committed_datatype_target(
+fn dereference_resolves_committed_datatype_target(
+    #[case] offsets: OffsetWidth,
+    #[case] ref_width: u32,
+) {
+    let (file_bytes, _) = build_reference_fixture(
+        offsets,
+        LengthWidth::Eight,
+        0,
+        &datatype::object_reference(ref_width),
+        |addresses| {
+            (
+                encode_references(&[addresses.committed], ref_width as usize),
+                Some(1),
+            )
+        },
+    );
+    let file = File::from_bytes(file_bytes).unwrap();
+    let resolved = file.dataset("references").unwrap().dereference().unwrap();
+    assert_eq!(resolved.len(), 1);
+    let Object::NamedDatatype(datatype) = &resolved[0] else {
+        panic!("expected NamedDatatype, got {:?}", resolved[0]);
+    };
+    assert_eq!(*datatype, Datatype::f64());
+}
+
+#[rstest]
+#[case::two_byte(OffsetWidth::Two, 2)]
+#[case::four_byte(OffsetWidth::Four, 4)]
+#[case::eight_byte(OffsetWidth::Eight, 8)]
+fn dereference_rejects_unknown_object_header_target(
     #[case] offsets: OffsetWidth,
     #[case] ref_width: u32,
 ) {
@@ -194,7 +223,7 @@ fn dereference_rejects_committed_datatype_target(
         &datatype::object_reference(ref_width),
         |addresses| {
             (
-                encode_references(&[addresses.committed], ref_width as usize),
+                encode_references(&[addresses.unknown], ref_width as usize),
                 Some(1),
             )
         },
@@ -210,7 +239,7 @@ fn dereference_rejects_committed_datatype_target(
     };
     assert_eq!(
         error,
-        FormatError::InvalidObjectReference(addresses.committed)
+        FormatError::InvalidObjectReference(addresses.unknown)
     );
 }
 
@@ -355,10 +384,13 @@ fn build_reference_fixture(
             .build(),
     ) as u64;
 
+    let unknown = image.append(&ObjectHeaderV2::new().message(Message::nil(0)).build()) as u64;
+
     let addresses = ReferenceFixtureAddresses {
         target,
         subgroup,
         committed,
+        unknown,
     };
     let (raw_payload, count) = build_payload(&addresses);
     let dataspace = match count {
@@ -421,6 +453,7 @@ struct ReferenceFixtureAddresses {
     target: u64,
     subgroup: u64,
     committed: u64,
+    unknown: u64,
 }
 
 const TARGET_VALUES: [f64; 3] = [10.0, 20.0, 30.0];

@@ -1673,7 +1673,7 @@ impl FileInner {
         self.try_with_read_section(|section| Ok(section.parse_header(address)?))
     }
 
-    /// Resolves a base-relative object-header address to a [`Dataset`] or [`Group`].
+    /// Resolves a base-relative object-header address to an [`Object`].
     fn object_at_relative(
         file: &Shared<Self>,
         section: &ReadSection<'_>,
@@ -1687,20 +1687,71 @@ impl FileInner {
         let abs = file.address_map().to_physical(rel_addr)?.get();
         let at = section.revisions().at(abs);
         let hdr = section.parse_header(abs)?;
-        if hdr.has_message(MessageType::DATA_LAYOUT) {
-            let chunk_cache = DatasetAccessProperties::new()
-                .resolved_chunk_cache(file.access_properties.chunk_cache);
-            Ok(Object::Dataset(Box::new(Dataset::new(
-                file.clone(),
-                at,
-                hdr,
-                chunk_cache,
-                None,
-            ))))
-        } else if hdr.is_group() {
-            Ok(Object::Group(Group::new(file.clone(), at, None)))
-        } else {
-            Err(FormatError::InvalidObjectReference(rel_addr.get()).into())
+        Self::open_stored_object(file, section, at, hdr, None, || {
+            FormatError::InvalidObjectReference(rel_addr.get()).into()
+        })
+    }
+
+    fn open_found_object(
+        file: &Shared<Self>,
+        section: &ReadSection<'_>,
+        found: FoundObject,
+        path: Option<&ObjectPathBuf>,
+        reported: impl FnOnce() -> String,
+    ) -> Result<Object, Error> {
+        match found {
+            FoundObject::Staged {
+                kind: StagedKind::Group,
+                creation,
+                path,
+            } => Ok(Object::Group(Group::pending(file.clone(), path, creation))),
+            FoundObject::Staged {
+                kind: StagedKind::Dataset,
+                creation,
+                path,
+            } => {
+                let chunk_cache = DatasetAccessProperties::new()
+                    .resolved_chunk_cache(file.access_properties.chunk_cache);
+                Ok(Object::Dataset(Box::new(Dataset::pending(
+                    file.clone(),
+                    chunk_cache,
+                    path,
+                    creation,
+                ))))
+            }
+            FoundObject::Stored { at, header } => {
+                Self::open_stored_object(file, section, at, header, path.cloned(), || {
+                    Error::UnknownObjectKind(reported())
+                })
+            }
+        }
+    }
+
+    fn open_stored_object(
+        file: &Shared<Self>,
+        section: &ReadSection<'_>,
+        at: Resolution,
+        header: ObjectHeader,
+        path: Option<ObjectPathBuf>,
+        on_unknown: impl FnOnce() -> Error,
+    ) -> Result<Object, Error> {
+        match ObjectClass::from(&header) {
+            ObjectClass::Group => Ok(Object::Group(Group::new(file.clone(), at, path))),
+            ObjectClass::Dataset => {
+                let chunk_cache = DatasetAccessProperties::new()
+                    .resolved_chunk_cache(file.access_properties.chunk_cache);
+                Ok(Object::Dataset(Box::new(Dataset::new(
+                    file.clone(),
+                    at,
+                    header,
+                    chunk_cache,
+                    path,
+                ))))
+            }
+            ObjectClass::NamedDatatype => Ok(Object::NamedDatatype(
+                section.messages(&header).datatype()?.into_datatype(),
+            )),
+            ObjectClass::Unknown => Err(on_unknown()),
         }
     }
 
@@ -2603,6 +2654,61 @@ impl File {
         }
     }
 
+    /// Resolves `path` and opens the target as an [`Object`].
+    ///
+    /// Returns [`Object::Group`] for a group, [`Object::Dataset`] for a dataset with the
+    /// file-wide chunk-cache default, or [`Object::NamedDatatype`] for a committed (`H5Tcommit`)
+    /// datatype. Paths `"/"`, `""`, and `"."` identify the root group.
+    ///
+    /// Hard and soft links are followed. Relative soft targets start at their containing group,
+    /// and absolute targets start at the file root. External links are unsupported, and
+    /// user-defined links are reported as missing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte,
+    /// and [`FormatError::PathNotFound`] if a component is missing or identifies a user-defined
+    /// link.
+    ///
+    /// Returns [`Error::NotAGroup`] if an intermediate component is not a group, and
+    /// [`Error::UnknownObjectKind`] if the target object header is not a group, dataset, or
+    /// committed datatype.
+    ///
+    /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
+    /// [`FormatError::SoftLinkTraversalLimit`] if resolution follows more than 64 soft links,
+    /// and [`FormatError::ExternalLinkUnsupported`] for an external target. Returns
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], and propagates
+    /// [`Error::Format`] from reading or parsing object headers and messages.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::Datatype;
+    /// use hdf5_pure_engine::{File, FileBuilder, Object};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.create_dataset("values").with_data(&[1_i32, 2, 3]);
+    /// builder.commit_datatype("sample_type", Datatype::i32());
+    /// let file = File::from_bytes(builder.finish()?)?;
+    ///
+    /// match file.object("values")? {
+    ///     Object::Dataset(dataset) => assert_eq!(dataset.read::<i32>()?, [1, 2, 3]),
+    ///     _ => unreachable!(),
+    /// }
+    /// assert!(matches!(file.object("sample_type")?, Object::NamedDatatype(_)));
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn object(&self, path: &str) -> Result<Object, Error> {
+        let path = ObjectPathBuf::parse(path)?;
+        self.inner.try_with_read_section(|section| {
+            let found =
+                section.find_object(Some(&path), || section.resolve_path(&path.as_path()))?;
+            FileInner::open_found_object(&self.inner, section, found, Some(&path), || {
+                path.to_string()
+            })
+        })
+    }
+
     /// Refreshes the file's length, superblock, and metadata cache to observe data appended by a
     /// concurrent writer.
     ///
@@ -3384,31 +3490,24 @@ impl File {
 // Object reference target
 // ---------------------------------------------------------------------------
 
-/// The resolved target of an HDF5 object reference (`H5R_OBJECT`): either a
-/// group or a dataset.
+/// An HDF5 object opened by path or by dereferencing an object reference.
 ///
-/// Produced by [`Dataset::dereference`]. MATLAB `.mat` files use object
-/// references pervasively — a cell array stores one reference per element, and
-/// the `#subsystem#` machinery references its payloads — so resolving a
-/// reference to the group or dataset it names is the foundation for reading
-/// those structures.
+/// Returned by [`File::object`], [`Group::object`], and [`Dataset::dereference`].
 ///
-/// The [`Dataset`](Object::Dataset) handle is boxed: it carries a parsed object
-/// header and is much larger than a [`Group`](Object::Group) handle, so boxing
-/// keeps `Object` (and a `Vec<Object>`) compact without a size disparity. The
-/// `Box` derefs transparently, so `&obj_dataset` is usable wherever a
-/// `&Dataset` is expected.
+/// [`Object::Dataset`] boxes its [`Dataset`] handle because that handle stores a parsed object
+/// header and is much larger than a [`Group`] handle or a [`Datatype`]. Boxing keeps `Object` and
+/// `Vec<Object>` compact without a size disparity, and `Box<Dataset>` derefs to `&Dataset`.
 ///
-/// Non-exhaustive: a reference can name an object kind this crate does not yet
-/// resolve — a committed (named) datatype is refused with
-/// [`FormatError::InvalidObjectReference`]
-/// today — so match with a `_` arm.
+/// This enum is marked `#[non_exhaustive]` so future HDF5 object kinds can be added without a
+/// breaking change. Match with a wildcard `_` arm.
 #[non_exhaustive]
 pub enum Object {
-    /// The reference points at a group's object header.
+    /// An opened group handle.
     Group(Group),
-    /// The reference points at a dataset's object header.
+    /// An opened dataset handle, boxed to keep `Object` compact.
     Dataset(Box<Dataset>),
+    /// A decoded committed (`H5Tcommit`) datatype.
+    NamedDatatype(Datatype),
 }
 
 impl fmt::Debug for Object {
@@ -3416,6 +3515,10 @@ impl fmt::Debug for Object {
         match self {
             Self::Group(_) => f.write_str("Object::Group"),
             Self::Dataset(_) => f.write_str("Object::Dataset"),
+            Self::NamedDatatype(datatype) => f
+                .debug_tuple("Object::NamedDatatype")
+                .field(datatype)
+                .finish(),
         }
     }
 }
@@ -4371,6 +4474,68 @@ impl Group {
                 Err(Error::NotAGroup(self.root_relative(&relative)))
             }
         }
+    }
+
+    /// Resolves `path` relative to this group and opens the target as an [`Object`].
+    ///
+    /// Returns [`Object::Group`] for a group, [`Object::Dataset`] for a dataset with the
+    /// file-wide chunk-cache default, or [`Object::NamedDatatype`] for a committed (`H5Tcommit`)
+    /// datatype. `path` resolves as it does for [`dataset`](Self::dataset): a relative `path` of
+    /// `""` or `"."` identifies this group, and `"/"` identifies the root group.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte,
+    /// and [`FormatError::PathNotFound`] if a component is missing or identifies a user-defined
+    /// link.
+    ///
+    /// Returns [`Error::NotAGroup`] if an intermediate component is not a group, and
+    /// [`Error::UnknownObjectKind`] if the target object header is not a group, dataset, or
+    /// committed datatype.
+    ///
+    /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
+    /// [`FormatError::SoftLinkTraversalLimit`] if resolution follows more than 64 soft links,
+    /// and [`FormatError::ExternalLinkUnsupported`] for an external target.
+    ///
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded, also
+    /// for an absolute `path`. Returns [`Error::StaleHandle`] if this handle was reached by
+    /// reference and invalidated, [`Error::FileClosed`] if the file was closed with
+    /// [`File::close`], and propagates [`Error::Format`] from reading or parsing object headers
+    /// and messages.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::Datatype;
+    /// use hdf5_pure_engine::{File, FileBuilder, Object};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.create_group_with("nested", |group| {
+    ///     group.create_dataset("values").with_data(&[1_i32, 2, 3]);
+    ///     group.commit_datatype("sample_type", Datatype::i32());
+    ///     Ok(())
+    /// })?;
+    /// let file = File::from_bytes(builder.finish()?)?;
+    /// let nested = file.group("nested")?;
+    ///
+    /// match nested.object("values")? {
+    ///     Object::Dataset(dataset) => assert_eq!(dataset.read::<i32>()?, [1, 2, 3]),
+    ///     _ => unreachable!(),
+    /// }
+    /// assert!(matches!(nested.object("sample_type")?, Object::NamedDatatype(_)));
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn object(&self, path: &str) -> Result<Object, Error> {
+        let relative = ObjectPath::parse(path)?;
+        let child = self.child_path(&relative);
+        self.file.try_with_read_section(|section| {
+            self.require_creation_in(section)?;
+            let found =
+                section.find_object(child.as_ref(), || self.resolve_path_in(section, &relative))?;
+            FileInner::open_found_object(&self.file, section, found, child.as_ref(), || {
+                self.root_relative(&relative)
+            })
+        })
     }
 
     /// Looks up `relative` after checking this handle's creation in the same [`ReadSection`].
@@ -8247,8 +8412,8 @@ impl Dataset {
     /// 8 bytes. Returns [`FormatError::DataSizeMismatch`] if the raw data length is not a
     /// multiple of the element width. Returns [`FormatError::InvalidObjectReference`] if an
     /// element is zero, at or above the file's undefined address (`HADDR_UNDEF`), or if the
-    /// object header at that address is neither a [`Group`] nor a [`Dataset`]. Propagates errors
-    /// from reading the dataset's metadata, raw data, or target object headers.
+    /// object header at that address is not a [`Group`], [`Dataset`], or committed [`Datatype`].
+    /// Propagates errors from reading the dataset's metadata, raw data, or target object headers.
     ///
     /// # Examples
     ///
@@ -8265,7 +8430,7 @@ impl Dataset {
     /// let objects = file.dataset("refs")?.dereference()?;
     /// match &objects[0] {
     ///     Object::Dataset(dataset) => assert_eq!(dataset.read::<i32>()?, [1, 2, 3]),
-    ///     Object::Group(_) => unreachable!(),
+    ///     Object::Group(_) | Object::NamedDatatype(_) => unreachable!(),
     ///     _ => unreachable!(),
     /// }
     /// # drop(objects);

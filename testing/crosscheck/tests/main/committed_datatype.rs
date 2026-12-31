@@ -27,6 +27,7 @@ use hdf5_pure::CompoundMember;
 use hdf5_pure::CompoundType;
 #[cfg(target_endian = "little")]
 use hdf5_pure::CompoundTypeBuilder;
+use hdf5_pure::DatatypeByteOrder;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FixedPointType;
@@ -35,7 +36,7 @@ use hdf5_pure::StringType;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::VariableLengthStringType;
 use hdf5_pure::VariableLengthType;
-use hdf5_pure::{AttrValue, Datatype, Error, File, FormatError, RepackOptions};
+use hdf5_pure::{AttrValue, Datatype, Error, File, FormatError, Object, RepackOptions};
 #[cfg(target_endian = "little")]
 use libhdf5::File as NativeFile;
 use libhdf5::Location;
@@ -63,7 +64,7 @@ const USERBLOCK_SIZE: u64 = 512;
 /// reference must produce is exactly the answer an inline `H5T_STD_I32LE` gives.
 fn committed_i32() -> Datatype {
     Datatype::FixedPoint(
-        FixedPointType::new(4, hdf5_pure::DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),
+        FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),
     )
 }
 
@@ -1533,6 +1534,78 @@ fn nested_committed_datatype_mismatch_reports_the_dataset() {
             user: "dataset \"typed\"".into(),
         }
     );
+}
+
+#[test]
+fn libhdf5_committed_datatype_object_reference_and_object_open_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("committed-ref-open.h5");
+    write_committed_fixture(&path, EVERYTHING);
+
+    {
+        let file = libhdf5::File::open_rw(&path).unwrap();
+        file.create_group("sub").unwrap();
+        let group_ref: ObjectReference1 = file.reference("sub").unwrap();
+        let dataset_ref: ObjectReference1 = file.reference("typed").unwrap();
+        let type_ref: ObjectReference1 = file.reference("mytype").unwrap();
+        file.new_dataset::<ObjectReference1>()
+            .shape([3])
+            .create("all_refs")
+            .unwrap()
+            .write(&[group_ref, dataset_ref, type_ref])
+            .unwrap();
+        file.close().unwrap();
+    }
+
+    let pure = File::open(&path).unwrap();
+    let expected_type = Datatype::FixedPoint(
+        FixedPointType::new(
+            4,
+            if cfg!(target_endian = "big") {
+                DatatypeByteOrder::BigEndian
+            } else {
+                DatatypeByteOrder::LittleEndian
+            },
+            true,
+            0,
+            32,
+        )
+        .unwrap(),
+    );
+
+    let dereferenced = pure.dataset("all_refs").unwrap().dereference().unwrap();
+    assert_eq!(dereferenced.len(), 3);
+    assert!(matches!(dereferenced[0], Object::Group(_)));
+    let Object::Dataset(deref_ds) = &dereferenced[1] else {
+        panic!("expected Dataset at index 1, got {:?}", dereferenced[1]);
+    };
+    assert_eq!(deref_ds.read::<i32>().unwrap(), DATASET_VALUES);
+    let Object::NamedDatatype(deref_type) = &dereferenced[2] else {
+        panic!(
+            "expected NamedDatatype at index 2, got {:?}",
+            dereferenced[2]
+        );
+    };
+    assert_eq!(*deref_type, expected_type);
+
+    assert!(matches!(pure.object("sub").unwrap(), Object::Group(_)));
+    let Object::Dataset(opened_ds) = pure.object("typed").unwrap() else {
+        panic!("expected Dataset from File::object");
+    };
+    assert_eq!(opened_ds.read::<i32>().unwrap(), DATASET_VALUES);
+    let Object::NamedDatatype(opened_type) = pure.object("mytype").unwrap() else {
+        panic!("expected NamedDatatype from File::object");
+    };
+    assert_eq!(opened_type, expected_type);
+    let Object::NamedDatatype(from_root) = pure.root().object("mytype").unwrap() else {
+        panic!("expected NamedDatatype from Group::object");
+    };
+    assert_eq!(from_root, expected_type);
+
+    drop(opened_ds);
+    drop(dereferenced);
+    pure.close().unwrap();
+    dir.close().unwrap();
 }
 
 #[derive(libhdf5::H5Type, Clone, Copy, Debug, PartialEq)]

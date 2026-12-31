@@ -98,6 +98,7 @@ mod modern;
 mod named_datatypes;
 mod native_complex;
 mod object_header_continuation;
+mod object_open;
 mod object_path;
 mod object_references;
 mod opaque_tags;

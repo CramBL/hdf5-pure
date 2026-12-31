@@ -154,7 +154,7 @@ fn sealed_enums_still_require_a_wildcard_arm() {
 
     fn object(o: &Object) {
         match o {
-            Object::Group(_) | Object::Dataset(_) => {}
+            Object::Group(_) | Object::Dataset(_) | Object::NamedDatatype(_) => {}
             _ => panic!("unlisted variant"),
         }
     }
