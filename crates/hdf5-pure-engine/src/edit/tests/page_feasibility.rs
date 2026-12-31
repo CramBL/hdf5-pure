@@ -36,7 +36,7 @@ use crate::edit::WriteEngine;
 use crate::error::{Error, FormatError};
 use crate::file_space_info::FileSpacePageSize;
 use crate::file_writer;
-use crate::object_path::{LinkNameBuf, ObjectPathBuf};
+use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::reader::File;
 use crate::source::MetadataCacheConfig;
 use crate::source::OriginalSource as _;
@@ -216,7 +216,7 @@ impl WriteEngine {
         let dataset = edit::dataset::flatten_dataset(
             file_writer::WIDTHS,
             builder,
-            LinkNameBuf::new("added").unwrap(),
+            PathComponentBuf::new("added").unwrap(),
         )
         .unwrap();
         let raw = self

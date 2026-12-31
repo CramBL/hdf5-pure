@@ -22,7 +22,7 @@ use hdf5_pure_format::__private::SymbolTableNodeLocator;
 
 use crate::address::AddressMap;
 use crate::btree_v1::{self, SymbolTableTree};
-use crate::object_path::LinkName;
+use crate::object_path::PathComponent;
 use crate::view::{PhysicalBytes, PhysicalView, RangeReader};
 
 /// A resolved group entry (child name + object header address).
@@ -158,7 +158,7 @@ pub fn find_link_from_bytes(
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
-    name: LinkName<'_>,
+    name: PathComponent<'_>,
 ) -> Result<Option<LinkTarget>, FormatError> {
     let mut found = None;
     visit_v1_group_links_from_bytes(physical, sym_table_msg, widths, group_leaf_node_k, |link| {
@@ -184,7 +184,7 @@ pub fn find_link(
     source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     sym_table_msg: &SymbolTableMessage,
     group_leaf_node_k: Option<NonZeroU16>,
-    name: LinkName<'_>,
+    name: PathComponent<'_>,
 ) -> Result<Option<LinkTarget>, FormatError> {
     let mut found = None;
     visit_v1_group_links(source, sym_table_msg, group_leaf_node_k, |link| {
@@ -329,7 +329,7 @@ pub fn locate_v1_group_entry_from_bytes(
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
-    name: LinkName<'_>,
+    name: PathComponent<'_>,
 ) -> Result<Option<LocatedSymbolTableEntry>, FormatError> {
     locate_entry(
         physical.bytes(),
@@ -350,7 +350,7 @@ pub fn locate_v1_group_entry(
     source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     sym_table_msg: &SymbolTableMessage,
     group_leaf_node_k: Option<NonZeroU16>,
-    name: LinkName<'_>,
+    name: PathComponent<'_>,
 ) -> Result<Option<LocatedSymbolTableEntry>, FormatError> {
     let widths = source.widths();
     locate_entry(
@@ -523,7 +523,7 @@ fn locate_entry(
     addresses: AddressMap,
     group_leaf_node_k: Option<NonZeroU16>,
     symbol_table_nodes: impl FnOnce() -> Result<Vec<RelativeAddress>, FormatError>,
-    name: LinkName<'_>,
+    name: PathComponent<'_>,
 ) -> Result<Option<LocatedSymbolTableEntry>, FormatError> {
     let (_, heap) = read_local_heap(file, sym_table_msg, widths, addresses)?;
     let range = heap.data_segment_range();

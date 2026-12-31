@@ -36,7 +36,7 @@ use crate::error::Error;
 use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
 use crate::link_phase_change::{LinkPhaseChange, LinkPhaseChangeExt as _, LinkStorage};
-use crate::object_path::LinkNameBuf;
+use crate::object_path::PathComponentBuf;
 use crate::source::OriginalSource as _;
 
 mod hard_link;
@@ -575,7 +575,7 @@ pub(super) fn find_link_info(
 /// absent. Propagates errors from reading encoded Link names.
 pub(super) fn remove_links_from_region<'name>(
     region: &OhRegion,
-    names: impl IntoIterator<Item = &'name LinkNameBuf>,
+    names: impl IntoIterator<Item = &'name PathComponentBuf>,
 ) -> Result<OhRegion, Error> {
     let mut remaining: BTreeSet<&[u8]> = names
         .into_iter()
@@ -617,8 +617,8 @@ impl OhRegion {
         addr: RelativeAddress,
         creation_order: Option<u64>,
     ) -> Result<(), Error> {
-        let name =
-            LinkNameBuf::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_owned()))?;
+        let name = PathComponentBuf::new(name)
+            .ok_or_else(|| FormatError::InvalidLinkName(name.to_owned()))?;
         let mut record = PreparedHardLinkRecord::new(
             self.widths().offsets,
             self.record_format(),
@@ -676,7 +676,7 @@ mod tests {
     use crate::edit::test_util as edit_test_util;
     use crate::file_writer;
     use crate::link_phase_change::LinkPhaseChangeExt as _;
-    use crate::object_path::LinkNameBuf;
+    use crate::object_path::PathComponentBuf;
 
     #[test]
     fn link_creation_order_rejects_reserved_link_info_flags() {
@@ -763,7 +763,7 @@ mod tests {
         expected.push_bytes(&[0, 0, 0]);
         let deleted = deleted
             .iter()
-            .map(|name| LinkNameBuf::new(name).unwrap())
+            .map(|name| PathComponentBuf::new(name).unwrap())
             .collect::<Vec<_>>();
         let after = super::remove_links_from_region(&before, &deleted).unwrap();
         assert_eq!(*after, *expected);
@@ -774,7 +774,7 @@ mod tests {
     fn bulk_link_deletion_rejects_an_absent_name() {
         let region = super::fresh_group_region(file_writer::WIDTHS).unwrap();
         let error =
-            super::remove_links_from_region(&region, &[LinkNameBuf::new("absent").unwrap()])
+            super::remove_links_from_region(&region, &[PathComponentBuf::new("absent").unwrap()])
                 .unwrap_err();
         assert!(
             matches!(

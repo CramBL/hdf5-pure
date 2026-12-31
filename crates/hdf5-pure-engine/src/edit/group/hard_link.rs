@@ -16,7 +16,7 @@ use hdf5_pure_format::__private::{Encode as _, MessageFlags};
 use crate::edit::object_header::HeaderRecordFormat;
 use crate::error::Error;
 use crate::error::FormatError;
-use crate::object_path::LinkNameBuf;
+use crate::object_path::PathComponentBuf;
 
 /// An encoded hard Link record whose body fits the object-header message limit.
 ///
@@ -48,7 +48,7 @@ impl PreparedHardLinkRecord {
     pub(in crate::edit) fn new(
         offsets: OffsetWidth,
         format: HeaderRecordFormat,
-        name: &LinkNameBuf,
+        name: &PathComponentBuf,
         creation_order: Option<u64>,
     ) -> Result<Self, Error> {
         let link = write::Link::hard(
@@ -161,7 +161,7 @@ mod tests {
     use super::PreparedHardLinkRecord;
     use crate::edit::object_header::HeaderRecordFormat;
     use crate::error::Error;
-    use crate::object_path::LinkNameBuf;
+    use crate::object_path::PathComponentBuf;
 
     #[rstest]
     #[case::two(OffsetWidth::Two, 65_534)]
@@ -175,7 +175,7 @@ mod tests {
         let mut record = PreparedHardLinkRecord::new(
             offsets,
             HeaderRecordFormat::V2(MessageRecordLayout::from_header_flags(flags.0)),
-            &LinkNameBuf::new("target").unwrap(),
+            &PathComponentBuf::new("target").unwrap(),
             Some(17),
         )
         .unwrap();
@@ -203,7 +203,7 @@ mod tests {
         let mut record = PreparedHardLinkRecord::new(
             offsets,
             HeaderRecordFormat::V2(MessageRecordLayout::CREATION_ORDER_UNTRACKED),
-            &LinkNameBuf::new("target").unwrap(),
+            &PathComponentBuf::new("target").unwrap(),
             None,
         )
         .unwrap();
@@ -233,7 +233,7 @@ mod tests {
         let record = PreparedHardLinkRecord::new(
             OffsetWidth::Eight,
             HeaderRecordFormat::V2(layout),
-            &LinkNameBuf::new(&name).unwrap(),
+            &PathComponentBuf::new(&name).unwrap(),
             creation_order,
         )
         .unwrap();
@@ -271,7 +271,7 @@ mod tests {
         let error = PreparedHardLinkRecord::new(
             OffsetWidth::Eight,
             HeaderRecordFormat::V2(MessageRecordLayout::from_header_flags(flags.0)),
-            &LinkNameBuf::new(&name).unwrap(),
+            &PathComponentBuf::new(&name).unwrap(),
             creation_order,
         )
         .unwrap_err();
@@ -304,7 +304,7 @@ mod tests {
         let mut record = PreparedHardLinkRecord::new(
             OffsetWidth::Eight,
             HeaderRecordFormat::V2(MessageRecordLayout::from_header_flags(flags.0)),
-            &LinkNameBuf::new(&name).unwrap(),
+            &PathComponentBuf::new(&name).unwrap(),
             creation_order,
         )
         .unwrap();

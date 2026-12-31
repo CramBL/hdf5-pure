@@ -36,9 +36,9 @@ use super::headers::HeaderCache;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::file_writer::source::SourceLink;
-use crate::object_path::LinkName;
-use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectPathBuf;
+use crate::object_path::PathComponent;
+use crate::object_path::PathComponentBuf;
 use crate::reader::File;
 use crate::reader::ParsedHeader;
 
@@ -177,7 +177,7 @@ impl SourceObjects {
                 .get(object.links.clone())
                 .ok_or_else(missing_path)?
             {
-                if LinkName::new(&link.record.name()).is_none() {
+                if PathComponent::new(&link.record.name()).is_none() {
                     super::link_name_in(&objects.path(link.parent)?, &link.record.name())?;
                 }
             }
@@ -371,7 +371,7 @@ impl SourceObjects {
         let mut names = Vec::new();
         while let Some(parent) = self.objects.get(index).ok_or_else(missing_path)?.parent {
             let link = self.links.get(parent).ok_or_else(missing_path)?;
-            names.push(LinkNameBuf::new(&link.record.name()).ok_or_else(missing_path)?);
+            names.push(PathComponentBuf::new(&link.record.name()).ok_or_else(missing_path)?);
             index = link.parent;
         }
         Ok(names.into_iter().rev().collect())
@@ -488,7 +488,7 @@ enum LastStep {
     /// The object is the target of the link `link_name` of the dropped object `parent`.
     Link {
         parent: ObjectId,
-        link_name: LinkNameBuf,
+        link_name: PathComponentBuf,
     },
 }
 
@@ -636,7 +636,7 @@ fn dropped_last_steps(
             continue;
         }
         pending.extend(object.links.iter().filter_map(|link| {
-            LinkNameBuf::new(&link.label.name()).map(|link_name| {
+            PathComponentBuf::new(&link.label.name()).map(|link_name| {
                 (
                     link.target,
                     LastStep::Link {

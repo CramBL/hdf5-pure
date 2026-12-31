@@ -88,9 +88,9 @@ use crate::file_lock::FileLocking;
 use crate::file_writer;
 use crate::file_writer::DenseAttrCreationOrder;
 use crate::file_writer::OFFSET_WIDTH;
-use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
+use crate::object_path::PathComponentBuf;
 use crate::reader::File;
 use crate::source::BytesSource;
 use crate::source::OpenedSource;
@@ -794,9 +794,10 @@ fn links_added_to_a_tracked_group_take_consecutive_creation_indexes() {
 fn a_tracked_group_resumes_past_a_gap_a_deletion_left() {
     let region = link_tracked_region(3, false, &["a", "b", "c"]);
     let mut region =
-        edit::group::remove_links_from_region(&region, &[LinkNameBuf::new("a").unwrap()]).unwrap();
-    region =
-        edit::group::remove_links_from_region(&region, &[LinkNameBuf::new("c").unwrap()]).unwrap();
+        edit::group::remove_links_from_region(&region, &[PathComponentBuf::new("a").unwrap()])
+            .unwrap();
+    region = edit::group::remove_links_from_region(&region, &[PathComponentBuf::new("c").unwrap()])
+        .unwrap();
     let mut order = LinkCreationOrder::for_region(&region).unwrap();
     region
         .push_link("d", RelativeAddress::new(0x200), order.take().unwrap())
@@ -850,7 +851,8 @@ fn an_untracked_group_numbers_none_of_its_links() {
 fn a_tracked_group_that_gains_no_link_keeps_its_maximum_byte_for_byte() {
     let region = link_tracked_region(3, false, &["a", "b", "c"]);
     let mut after =
-        edit::group::remove_links_from_region(&region, &[LinkNameBuf::new("b").unwrap()]).unwrap();
+        edit::group::remove_links_from_region(&region, &[PathComponentBuf::new("b").unwrap()])
+            .unwrap();
     let order = LinkCreationOrder::for_region(&after).unwrap();
     let before = after.clone();
     order.record(&mut after).unwrap();

@@ -18,7 +18,7 @@ use super::LinkPatches;
 use crate::edit::group;
 use crate::edit::object_header::OhRegion;
 use crate::error::{Error, FormatError};
-use crate::object_path::LinkNameBuf;
+use crate::object_path::PathComponentBuf;
 
 #[rstest]
 #[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
@@ -141,11 +141,12 @@ fn link_batches_defer_later_framing_errors_until_the_requested_operation() {
 #[test]
 fn link_batches_resolve_after_deletion() {
     let mut region = mixed_region(HeaderFlags::default(), 11);
-    region = group::remove_links_from_region(&region, [&LinkNameBuf::new("untouched").unwrap()])
-        .unwrap();
+    region =
+        group::remove_links_from_region(&region, [&PathComponentBuf::new("untouched").unwrap()])
+            .unwrap();
     let mut expected = mixed_region(HeaderFlags::default(), 31);
     expected =
-        group::remove_links_from_region(&expected, [&LinkNameBuf::new("untouched").unwrap()])
+        group::remove_links_from_region(&expected, [&PathComponentBuf::new("untouched").unwrap()])
             .unwrap();
     let mut patches = LinkPatches::new(&mut region, ["changed", "changed"]);
     patches.patch_next(RelativeAddress::new(23)).unwrap();

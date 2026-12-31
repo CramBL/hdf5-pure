@@ -41,7 +41,7 @@ fn group_builder_debug_counts_children() {
     let mut builder = FileBuilder::new();
     let mut group = builder.create_group("g");
     group.create_dataset("a").with_data(&[1_i32; 64]);
-    let fields = "name: Ok(LinkNameBuf(\"g\")), datasets: 1, groups: 0, named_datatypes: 0, \
+    let fields = "name: Ok(PathComponentBuf(\"g\")), datasets: 1, groups: 0, named_datatypes: 0, \
                   attributes: 0, ..";
 
     assert_eq!(format!("{group:?}"), format!("GroupBuilder {{ {fields} }}"));
@@ -95,7 +95,7 @@ fn staged_group_debug_shows_path() {
 
     assert_eq!(
         output,
-        "StagedGroup { path: ObjectPathBuf { components: [LinkNameBuf(\"g\")] }, .. }"
+        "StagedGroup { path: ObjectPathBuf { components: [PathComponentBuf(\"g\")] }, .. }"
     );
 }
 
@@ -127,7 +127,7 @@ fn committed_handle_debug_excludes_element_data() {
     );
     assert_eq!(
         format!("{:?}", file.group("g").unwrap()),
-        "Group { path: Some(ObjectPathBuf { components: [LinkNameBuf(\"g\")] }), \
+        "Group { path: Some(ObjectPathBuf { components: [PathComponentBuf(\"g\")] }), \
          staged: false, .. }"
     );
     assert_eq!(format!("{dataset:?}"), "Dataset { messages: 6, .. }");
@@ -157,7 +157,7 @@ fn staged_handle_debug_shows_staged() {
 
     assert_eq!(
         format!("{group:?}"),
-        "Group { path: Some(ObjectPathBuf { components: [LinkNameBuf(\"g\")] }), \
+        "Group { path: Some(ObjectPathBuf { components: [PathComponentBuf(\"g\")] }), \
          staged: true, .. }"
     );
     assert_eq!(format!("{dataset:?}"), "Dataset { staged: true, .. }");

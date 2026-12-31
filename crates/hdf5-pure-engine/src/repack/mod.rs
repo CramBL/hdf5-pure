@@ -177,7 +177,7 @@ use crate::filter_pipeline::{
 };
 use crate::libver::LibVer;
 use crate::object_path::ObjectTarget;
-use crate::object_path::{LinkNameBuf, ObjectPathBuf};
+use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::reader::Dataset;
 use crate::reader::File;
 use crate::reader::RawChunkSource;
@@ -642,7 +642,7 @@ impl ObjectSource for RepackSource {
                 group_owner(&objects.parent_path(index)?),
                 path.components()
                     .last()
-                    .map(LinkNameBuf::as_str)
+                    .map(PathComponentBuf::as_str)
                     .unwrap_or("")
             ))),
         }
@@ -1656,8 +1656,8 @@ fn is_object_reference(dt: &Datatype) -> bool {
 /// Returns [`Error::RepackUnsupported`] if `name` is not a component of an object path: the empty
 /// name, `.`, or a name holding `/`. The error reports the group and `name`. A source can hold
 /// such a link, and the object under it has no path in the output.
-fn link_name_in(parent: &ObjectPathBuf, name: &str) -> Result<LinkNameBuf, Error> {
-    LinkNameBuf::new(name).ok_or_else(|| {
+fn link_name_in(parent: &ObjectPathBuf, name: &str) -> Result<PathComponentBuf, Error> {
+    PathComponentBuf::new(name).ok_or_else(|| {
         Error::RepackUnsupported(format!(
             "{}: the link {name:?} has a name that is not a component of an object path, \
              so the object it identifies has no path in the output",

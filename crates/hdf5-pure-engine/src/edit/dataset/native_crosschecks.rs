@@ -41,7 +41,7 @@ use crate::edit::context;
 use crate::edit::object_header;
 use crate::error::Error;
 use crate::file_writer;
-use crate::object_path::LinkNameBuf;
+use crate::object_path::PathComponentBuf;
 use crate::source::OpenedSource;
 use crate::source::{BytesSource, OriginalSource as _, SourceReader};
 use crate::type_builders::{self, DatasetBuilderExt as _};
@@ -523,7 +523,7 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
     builder.with_vlen_strings(&["alpha", "", "ζ"]);
     builder.set_attr("label", AttrValue::VarLenString("payload".into()));
     let mut dataset =
-        super::flatten_dataset(widths, builder, LinkNameBuf::new("values").unwrap()).unwrap();
+        super::flatten_dataset(widths, builder, PathComponentBuf::new("values").unwrap()).unwrap();
     let heaps = dataset
         .storage
         .staged_vl_collections()

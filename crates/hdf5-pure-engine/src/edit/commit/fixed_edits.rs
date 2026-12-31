@@ -56,7 +56,7 @@ use crate::edit::{
     AppendBuilder, REFERENCE_INTO_RECLAIMED_SPACE, REFERENCE_TO_A_MOVED_OBJECT, UNDEF, WriteEngine,
 };
 use crate::error::{Error, FormatError};
-use crate::object_path::{LinkNameBuf, ObjectPathBuf};
+use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::source::{OpenedSource, OriginalSource as _, Source as _};
 
 #[cfg(test)]
@@ -222,12 +222,12 @@ struct StagedObjectOps<'a> {
 struct StagedGroupOps<'a> {
     paths: BTreeSet<ObjectPathBuf>,
     attr_ops: Vec<&'a AttrOp>,
-    deleted_leaves: Vec<(ObjectPathBuf, LinkNameBuf)>,
+    deleted_leaves: Vec<(ObjectPathBuf, PathComponentBuf)>,
     has_unreplaced_deletes: bool,
-    added_copies: Vec<(ObjectPathBuf, LinkNameBuf)>,
-    added_datasets: Vec<(ObjectPathBuf, LinkNameBuf, bool)>,
-    added_groups: Vec<(ObjectPathBuf, LinkNameBuf)>,
-    repoints: Vec<(LinkNameBuf, ObjectPathBuf)>,
+    added_copies: Vec<(ObjectPathBuf, PathComponentBuf)>,
+    added_datasets: Vec<(ObjectPathBuf, PathComponentBuf, bool)>,
+    added_groups: Vec<(ObjectPathBuf, PathComponentBuf)>,
+    repoints: Vec<(PathComponentBuf, ObjectPathBuf)>,
     increment: u32,
     decrement: u32,
     cached_chunks: Option<ObjectHeaderChunks>,
@@ -575,7 +575,7 @@ struct ExistingGroupPlacement {
     region: OhRegion,
     switch_stage: SwitchStage,
     additions: Vec<(ObjectPathBuf, PreparedHardLinkRecord)>,
-    repoints: Vec<(LinkNameBuf, ObjectPathBuf)>,
+    repoints: Vec<(PathComponentBuf, ObjectPathBuf)>,
     link_order: Option<LinkCreationOrder>,
     dense_links: bool,
     attrs: Option<EditedAttrs>,
@@ -1695,7 +1695,7 @@ impl WriteEngine {
                 .sort_by_key(|(_, _, has_refs)| *has_refs);
             group_ops.added_groups.sort_by(|a, b| a.0.cmp(&b.0));
 
-            let mut adding: Vec<(ObjectPathBuf, LinkNameBuf)> = Vec::with_capacity(
+            let mut adding: Vec<(ObjectPathBuf, PathComponentBuf)> = Vec::with_capacity(
                 group_ops.added_copies.len()
                     + group_ops.added_datasets.len()
                     + group_ops.added_groups.len(),
@@ -1933,9 +1933,9 @@ impl WriteEngine {
                 &sym_table,
                 widths,
                 k,
-                leaf.as_link_name(),
+                leaf.as_component(),
             )?,
-            None => group_v1::locate_v1_group_entry(physical, &sym_table, k, leaf.as_link_name())?,
+            None => group_v1::locate_v1_group_entry(physical, &sym_table, k, leaf.as_component())?,
         };
         let Some(LocatedSymbolTableEntry::Hard(location)) = located else {
             return Err(FormatError::Internal(

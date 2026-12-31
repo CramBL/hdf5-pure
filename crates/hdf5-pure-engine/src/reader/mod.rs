@@ -128,7 +128,7 @@ use crate::layout_info::{
 };
 use crate::libver::LibVer;
 use crate::link_phase_change::LinkPhaseChangeExt as _;
-use crate::object_path::{LinkName, LinkNameBuf, ObjectPath, ObjectPathBuf};
+use crate::object_path::{ObjectPath, ObjectPathBuf, PathComponent, PathComponentBuf};
 #[cfg(not(feature = "std"))]
 use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
@@ -3908,8 +3908,8 @@ impl Group {
         Ok(members.into_iter().map(move |(name, member)| {
             let dataset = match member {
                 Member::Stored((at, header)) => {
-                    let path =
-                        LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
+                    let path = PathComponent::new(&name)
+                        .and_then(|leaf| child_path_of(parent.as_ref(), leaf));
                     Dataset::new(Shared::clone(&file), at, header, chunk_cache, path)
                 }
                 Member::Staged(staged) => Dataset::pending(
@@ -4080,8 +4080,8 @@ impl Group {
         Ok(members.into_iter().map(move |(name, member)| {
             let group = match member {
                 Member::Stored(at) => {
-                    let path =
-                        LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
+                    let path = PathComponent::new(&name)
+                        .and_then(|leaf| child_path_of(parent.as_ref(), leaf));
                     Self::new(Shared::clone(&file), at, path)
                 }
                 Member::Staged(staged) => {
@@ -8411,10 +8411,10 @@ fn find_message_body(
 /// came from.
 ///
 /// A member whose name is no path component, such as the empty name a malformed file can store,
-/// has no [`LinkName`] for the iterators to pass, and they return its handle with `None` for a
+/// has no [`PathComponent`] for the iterators to pass, and they return its handle with `None` for a
 /// path.
-fn child_path_of(parent: Option<&ObjectPathBuf>, name: LinkName<'_>) -> Option<ObjectPathBuf> {
-    Some(parent?.join(&LinkNameBuf::from(name)))
+fn child_path_of(parent: Option<&ObjectPathBuf>, name: PathComponent<'_>) -> Option<ObjectPathBuf> {
+    Some(parent?.join(&PathComponentBuf::from(name)))
 }
 
 fn repack_group_link_error(error: GroupLinkInspectionError) -> Error {

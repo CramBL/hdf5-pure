@@ -16,7 +16,7 @@ use super::*;
 use crate::edit::attributes::{self, AttrOp, EditedAttrs};
 use crate::edit::group::{LinkPatches, PreparedHardLinkRecord};
 use crate::edit::object_header::{self, HeaderRecordFormat, ObjectHeaderChunks};
-use crate::object_path::LinkNameBuf;
+use crate::object_path::PathComponentBuf;
 use crate::source::{BytesSource, OpenedSource};
 
 fn address_map_zero() -> AddressMap {
@@ -271,7 +271,7 @@ fn v1_prepared_hard_link_and_link_patches_preserve_eight_byte_alignment() {
     let mut record = PreparedHardLinkRecord::new(
         OffsetWidth::Eight,
         HeaderRecordFormat::V1,
-        &LinkNameBuf::new("child").unwrap(),
+        &PathComponentBuf::new("child").unwrap(),
         None,
     )
     .unwrap();

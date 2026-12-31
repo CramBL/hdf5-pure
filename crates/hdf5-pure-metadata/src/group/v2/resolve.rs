@@ -33,7 +33,7 @@ use crate::dense_storage::{self, DenseIndex};
 use crate::fractal_heap::{self, HeapObjectReader, HeapSource};
 use crate::group::v1::{self as group_v1, GroupEntry};
 use crate::object_header;
-use crate::object_path::{LinkName, ObjectPath, ObjectPathBuf, SoftLinkPath};
+use crate::object_path::{ObjectPath, ObjectPathBuf, PathComponent, SoftLinkPath};
 use crate::view::{PhysicalBytes, PhysicalView, StoredBytes};
 
 /// Distinguishes missing components and intermediate non-group objects from format errors.
@@ -135,7 +135,7 @@ pub fn resolve_link_path(
     start: u64,
     base: &ObjectPathBuf,
     path: &ObjectPath<'_>,
-    lookup: impl FnMut(u64, LinkName<'_>) -> Result<ChildLookup, FormatError>,
+    lookup: impl FnMut(u64, PathComponent<'_>) -> Result<ChildLookup, FormatError>,
 ) -> Result<u64, ResolveError> {
     LinkResolver {
         root,
@@ -152,7 +152,7 @@ struct LinkResolver<F> {
     lookup: F,
 }
 
-impl<F: FnMut(u64, LinkName<'_>) -> Result<ChildLookup, FormatError>> LinkResolver<F> {
+impl<F: FnMut(u64, PathComponent<'_>) -> Result<ChildLookup, FormatError>> LinkResolver<F> {
     fn resolve(
         &mut self,
         start: u64,
@@ -462,7 +462,7 @@ pub fn find_child_target_from_bytes(
     group_address: u64,
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
-    name: LinkName<'_>,
+    name: PathComponent<'_>,
 ) -> Result<ChildLookup, FormatError> {
     let file_data = physical.bytes();
     let addresses = physical.address_map();
@@ -514,7 +514,7 @@ pub fn find_child_target(
     access_mode: AccessMode,
     group_address: u64,
     group_leaf_node_k: Option<NonZeroU16>,
-    name: LinkName<'_>,
+    name: PathComponent<'_>,
 ) -> Result<ChildLookup, FormatError> {
     let widths = source.widths();
     let addresses = source.address_map();
@@ -552,7 +552,7 @@ pub fn find_child_target(
 /// message from its Link messages, [`filtered_is_group`] combines `saw_link` with
 /// [`ObjectHeader::is_group`] to match an unfiltered parse.
 fn wanted_link_only<'a>(
-    name: LinkName<'a>,
+    name: PathComponent<'a>,
     saw_link: &'a mut bool,
 ) -> impl FnMut(MessageType, BorrowedBody<'_>) -> bool + 'a {
     move |ty, body| {
@@ -607,7 +607,7 @@ pub(super) fn filtered_is_group(header: &ObjectHeader, saw_link: bool) -> bool {
 pub(super) fn scan_compact_links(
     object_header: &ObjectHeader,
     offset_width: OffsetWidth,
-    name: LinkName<'_>,
+    name: PathComponent<'_>,
 ) -> Result<Option<NamedLinkTarget>, FormatError> {
     let mut found = None;
     for msg in &object_header.messages {
@@ -640,7 +640,7 @@ pub(super) fn find_noncompact_link_from_bytes(
     header: &ObjectHeader,
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
-    name: LinkName<'_>,
+    name: PathComponent<'_>,
 ) -> Result<Option<NamedLinkTarget>, FormatError> {
     if let Some((_, body)) = header
         .message_bodies()
@@ -697,7 +697,7 @@ pub(super) fn find_noncompact_link(
     access_mode: AccessMode,
     header: &ObjectHeader,
     group_leaf_node_k: Option<NonZeroU16>,
-    name: LinkName<'_>,
+    name: PathComponent<'_>,
 ) -> Result<Option<NamedLinkTarget>, FormatError> {
     let widths = source.widths();
     if let Some((_, body)) = header
@@ -758,7 +758,7 @@ pub(super) fn find_indexed_dense_link(
     reader: &(impl ReadAt<RelativeAddress> + ?Sized),
     index: &BTreeV2LinkNameIndex,
     offset_width: OffsetWidth,
-    name: LinkName<'_>,
+    name: PathComponent<'_>,
     mut read_heap: impl FnMut(&[u8]) -> Result<Vec<u8>, FormatError>,
 ) -> Result<Option<NamedLinkTarget>, FormatError> {
     let wanted_hash = format::jenkins_lookup3(name.as_str().as_bytes());
@@ -787,7 +787,7 @@ pub(super) fn find_indexed_dense_link(
 fn read_named_target(
     data: &[u8],
     offset_width: OffsetWidth,
-    name: LinkName<'_>,
+    name: PathComponent<'_>,
 ) -> Result<Option<NamedLinkTarget>, FormatError> {
     let Some(target) = LinkMessageView::target_if_named(data, offset_width, name.as_str())? else {
         return Ok(None);

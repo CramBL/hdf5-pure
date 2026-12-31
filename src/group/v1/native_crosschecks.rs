@@ -25,7 +25,7 @@ use crate::address::{AddressMap, ImageBounds, ImageFormat, RelativeAddress};
 use crate::data_layout::{ChunkIndexLayout, DataLayout};
 use crate::link_message::LinkTarget;
 use crate::message_type::MessageType;
-use crate::object_path::LinkName;
+use crate::object_path::PathComponent;
 use crate::placed_source::PlacedSource;
 use crate::source::{self, PhysicalBytes, ReadSeekSource};
 use crate::superblock::{self, LocatedSuperblock};
@@ -144,7 +144,7 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
                 object_path,
             } => LinkTarget::external(filename.clone(), object_path.clone()),
         });
-        let name = LinkName::new(name).unwrap();
+        let name = PathComponent::new(name).unwrap();
         let buffered = group_v1::find_link_from_bytes(physical, &table, widths, k, name);
         let streaming = group_v1::find_link(source, &table, k, name);
         assert_eq!([buffered, streaming], [Ok(expected.clone()), Ok(expected)]);

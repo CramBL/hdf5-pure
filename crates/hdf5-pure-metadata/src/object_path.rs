@@ -5,10 +5,10 @@
 //! the group a walk has reached, and a leading separator starts the walk at the root group
 //! (`H5G__traverse_real` in `H5Gtraverse.c`, HDF5 1.14.6).
 //!
-//! [`LinkName`] is one component of a path, the name of a link in one group.
+//! [`PathComponent`] is one component of a path, the name of a link in one group.
 //!
-//! [`ObjectPathBuf`] owns the components of a path from the root group, and [`LinkNameBuf`] owns
-//! one component. [`SoftLinkPath`] owns a nonempty target spelling without null bytes and
+//! [`ObjectPathBuf`] owns the components of a path from the root group, and [`PathComponentBuf`]
+//! owns one component. [`SoftLinkPath`] owns a nonempty target spelling without null bytes and
 //! preserves whether resolution starts at the root group or the containing group.
 
 use alloc::string::String;
@@ -81,7 +81,7 @@ impl fmt::Display for SoftLinkPath {
 #[derive(Clone, Debug)]
 pub struct ObjectPath<'a> {
     /// The components, in order, with the separators and the `.` components dropped.
-    components: Vec<LinkName<'a>>,
+    components: Vec<PathComponent<'a>>,
     /// Whether the spelling begins with a separator, which starts the walk at
     /// the root group: `H5G__traverse_real` takes that branch before it reads
     /// the first component (`H5Gtraverse.c`, HDF5 1.14.6).
@@ -97,11 +97,14 @@ impl<'a> ObjectPath<'a> {
         // separators between two names, so a trailing or repeated one separates
         // nothing, and `H5G__traverse_real` resolves a component that is `.` to
         // the group it is already in (`H5Gname.c` and `H5Gtraverse.c`, HDF5
-        // 1.14.6). `LinkName::new` rejects exactly those components, so the
+        // 1.14.6). `PathComponent::new` rejects exactly those components, so the
         // filter drops them. A leading separator starts the walk at the root
         // group, and `absolute` records it.
         Self {
-            components: path.split(SEPARATOR).filter_map(LinkName::new).collect(),
+            components: path
+                .split(SEPARATOR)
+                .filter_map(PathComponent::new)
+                .collect(),
             absolute: path.starts_with(SEPARATOR),
         }
     }
@@ -147,13 +150,13 @@ impl<'a> ObjectPath<'a> {
                 .components
                 .iter()
                 .copied()
-                .map(LinkNameBuf::from)
+                .map(PathComponentBuf::from)
                 .collect(),
         }
     }
 
     /// Returns the components, an empty slice for the path of the object a walk starts from.
-    pub fn components(&self) -> &[LinkName<'a>] {
+    pub fn components(&self) -> &[PathComponent<'a>] {
         &self.components
     }
 
@@ -167,7 +170,10 @@ impl<'a> ObjectPath<'a> {
 /// stores: `a/b` for every spelling of that path, and the empty string for the root group.
 impl fmt::Display for ObjectPath<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write_components(f, self.components.iter().copied().map(LinkName::as_str))
+        write_components(
+            f,
+            self.components.iter().copied().map(PathComponent::as_str),
+        )
     }
 }
 
@@ -179,7 +185,7 @@ impl fmt::Display for ObjectPath<'_> {
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ObjectPathBuf {
     /// The components, in order, from the root group.
-    components: Vec<LinkNameBuf>,
+    components: Vec<PathComponentBuf>,
 }
 
 impl ObjectPathBuf {
@@ -201,7 +207,7 @@ impl ObjectPathBuf {
 
     /// Returns the path of the child `name` of the object this path identifies.
     #[must_use]
-    pub fn join(&self, name: &LinkNameBuf) -> Self {
+    pub fn join(&self, name: &PathComponentBuf) -> Self {
         let mut components = self.components.clone();
         components.push(name.clone());
         Self { components }
@@ -226,7 +232,7 @@ impl ObjectPathBuf {
 
     /// Returns the path of the group holding the last link and that link's name, or `None` for
     /// the root group.
-    pub fn split_leaf(&self) -> Option<(Self, LinkNameBuf)> {
+    pub fn split_leaf(&self) -> Option<(Self, PathComponentBuf)> {
         let (leaf, parent) = self.components.split_last()?;
         Some((
             Self {
@@ -242,14 +248,14 @@ impl ObjectPathBuf {
             components: self
                 .components
                 .iter()
-                .map(LinkNameBuf::as_link_name)
+                .map(PathComponentBuf::as_component)
                 .collect(),
             absolute: true,
         }
     }
 
     /// Returns the components, an empty slice for the root group.
-    pub fn components(&self) -> &[LinkNameBuf] {
+    pub fn components(&self) -> &[PathComponentBuf] {
         &self.components
     }
 
@@ -265,7 +271,7 @@ impl ObjectPathBuf {
 
     /// Returns the link name this path has in `parent`, or `None` unless `parent` holds the
     /// object directly.
-    pub fn name_under(&self, parent: &Self) -> Option<&LinkNameBuf> {
+    pub fn name_under(&self, parent: &Self) -> Option<&PathComponentBuf> {
         let (leaf, above) = self.components.split_last()?;
         (above == parent.components()).then_some(leaf)
     }
@@ -285,7 +291,7 @@ impl ObjectPathBuf {
     ///
     /// Takes `parent` and `name` in place of the child's own path, which a caller would have to
     /// build to pass it.
-    pub fn covers_child(&self, parent: &Self, name: &LinkNameBuf) -> bool {
+    pub fn covers_child(&self, parent: &Self, name: &PathComponentBuf) -> bool {
         match self.len() {
             n if n <= parent.len() => parent.starts_with(self),
             n if n == parent.len() + 1 => {
@@ -297,8 +303,8 @@ impl ObjectPathBuf {
 }
 
 /// Builds the path whose components are the link names in iteration order.
-impl FromIterator<LinkNameBuf> for ObjectPathBuf {
-    fn from_iter<I: IntoIterator<Item = LinkNameBuf>>(components: I) -> Self {
+impl FromIterator<PathComponentBuf> for ObjectPathBuf {
+    fn from_iter<I: IntoIterator<Item = PathComponentBuf>>(components: I) -> Self {
         Self {
             components: components.into_iter().collect(),
         }
@@ -309,7 +315,7 @@ impl FromIterator<LinkNameBuf> for ObjectPathBuf {
 /// stores, and the empty string for the root group.
 impl fmt::Display for ObjectPathBuf {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write_components(f, self.components.iter().map(LinkNameBuf::as_str))
+        write_components(f, self.components.iter().map(PathComponentBuf::as_str))
     }
 }
 
@@ -319,9 +325,9 @@ impl fmt::Display for ObjectPathBuf {
 /// the C library resolves `a/../b` through a link named `..` (`H5G__traverse_real` in
 /// `H5Gtraverse.c`, HDF5 1.14.6).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct LinkName<'a>(&'a str);
+pub struct PathComponent<'a>(&'a str);
 
-impl<'a> LinkName<'a> {
+impl<'a> PathComponent<'a> {
     /// Returns `name` as the name of a link, or `None` for the empty string, for `.`, and for a
     /// name containing a separator, none of which is one component of a path.
     pub fn new(name: &'a str) -> Option<Self> {
@@ -337,15 +343,16 @@ impl<'a> LinkName<'a> {
 
 /// The name of one link in one group, owned: one component of an [`ObjectPathBuf`].
 ///
-/// Built only from a [`LinkName`], so [`LinkName::new`] is the one gate on what a component may
-/// be.
+/// Built only from a [`PathComponent`], so [`PathComponent::new`] is the one gate on what a
+/// component may be.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct LinkNameBuf(String);
+pub struct PathComponentBuf(String);
 
-impl LinkNameBuf {
-    /// Returns `name` as the owned name of a link, or `None` where [`LinkName::new`] rejects it.
+impl PathComponentBuf {
+    /// Returns `name` as the owned name of a link, or `None` where [`PathComponent::new`] rejects
+    /// it.
     pub fn new(name: &str) -> Option<Self> {
-        LinkName::new(name).map(Self::from)
+        PathComponent::new(name).map(Self::from)
     }
 
     /// Returns the name as the group's link stores it.
@@ -353,15 +360,15 @@ impl LinkNameBuf {
         &self.0
     }
 
-    /// Borrows the name as a [`LinkName`], the form a group lookup takes.
-    pub fn as_link_name(&self) -> LinkName<'_> {
-        LinkName(&self.0)
+    /// Borrows the name as a [`PathComponent`], the form a group lookup takes.
+    pub fn as_component(&self) -> PathComponent<'_> {
+        PathComponent(&self.0)
     }
 }
 
 /// Copies a parsed name into an owned one.
-impl From<LinkName<'_>> for LinkNameBuf {
-    fn from(name: LinkName<'_>) -> Self {
+impl From<PathComponent<'_>> for PathComponentBuf {
+    fn from(name: PathComponent<'_>) -> Self {
         Self(String::from(name.as_str()))
     }
 }
@@ -396,7 +403,7 @@ mod tests {
     use hdf5_pure_core::FormatError;
     use rstest::rstest;
 
-    use super::{LinkName, LinkNameBuf, ObjectPath, ObjectPathBuf, SoftLinkPath};
+    use super::{ObjectPath, ObjectPathBuf, PathComponent, PathComponentBuf, SoftLinkPath};
 
     #[rstest::rstest]
     #[case::empty("")]
@@ -412,8 +419,8 @@ mod tests {
         ObjectPathBuf::parse(spelling)
     }
 
-    fn name(link_name: &str) -> LinkNameBuf {
-        LinkNameBuf::from(LinkName::new(link_name).expect("a name that is one component"))
+    fn name(link_name: &str) -> PathComponentBuf {
+        PathComponentBuf::from(PathComponent::new(link_name).expect("a name that is one component"))
     }
 
     #[rstest]
@@ -432,7 +439,7 @@ mod tests {
             .components()
             .iter()
             .copied()
-            .map(LinkName::as_str)
+            .map(PathComponent::as_str)
             .collect();
         assert_eq!(components, ["a", "b"]);
     }
@@ -463,7 +470,10 @@ mod tests {
     #[test]
     fn two_dots_is_an_ordinary_link_name() {
         assert_eq!(ObjectPath::parse("a/../b").to_string(), "a/../b");
-        assert_eq!(LinkName::new("..").map(LinkName::as_str), Some(".."));
+        assert_eq!(
+            PathComponent::new("..").map(PathComponent::as_str),
+            Some("..")
+        );
     }
 
     #[rstest]
@@ -476,7 +486,10 @@ mod tests {
         #[case] name: &str,
         #[case] link_name: Option<&str>,
     ) {
-        assert_eq!(LinkName::new(name).map(LinkName::as_str), link_name);
+        assert_eq!(
+            PathComponent::new(name).map(PathComponent::as_str),
+            link_name
+        );
     }
 
     #[rstest]
@@ -594,7 +607,9 @@ mod tests {
         #[case] link_name: Option<&str>,
     ) {
         assert_eq!(
-            path(child).name_under(&path("g")).map(LinkNameBuf::as_str),
+            path(child)
+                .name_under(&path("g"))
+                .map(PathComponentBuf::as_str),
             link_name
         );
     }

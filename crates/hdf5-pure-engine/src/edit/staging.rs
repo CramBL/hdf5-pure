@@ -20,7 +20,7 @@ use crate::chunked_write::{self, FilterSpec, PartialEdgeFiltering, StorageAlloca
 use crate::dataset_request::ValueOverwrite;
 use crate::error::Error;
 use crate::layout_info::{ChunkIndex, ContiguousStorage, Layout};
-use crate::object_path::{LinkNameBuf, ObjectPathBuf};
+use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::source::OriginalSource as _;
 
 mod identity;
@@ -235,7 +235,7 @@ impl WriteEngine {
             .deletes
             .iter()
             .filter_map(|d| d.name_under(parent))
-            .map(LinkNameBuf::as_str)
+            .map(PathComponentBuf::as_str)
             .collect();
 
         let mut seen: BTreeSet<&str> = BTreeSet::new();

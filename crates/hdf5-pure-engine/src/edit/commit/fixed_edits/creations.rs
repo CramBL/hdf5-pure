@@ -16,7 +16,7 @@ use crate::edit::object_header::{self, OhRegion, TimestampUpdate};
 use crate::edit::staging::StagedDataset;
 use crate::edit::{UNDEF, WriteEngine};
 use crate::error::{Error, FormatError};
-use crate::object_path::{LinkNameBuf, ObjectPathBuf};
+use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::source::OriginalSource as _;
 use crate::type_builders::{self, ObjectRefTarget};
 
@@ -100,7 +100,7 @@ impl CopyPayloads {
 pub(super) struct PlannedCopy {
     pub(super) parent: ObjectPathBuf,
     pub(super) dst: ObjectPathBuf,
-    pub(super) leaf: LinkNameBuf,
+    pub(super) leaf: PathComponentBuf,
     pub(super) id: CopyId,
 }
 
@@ -160,7 +160,7 @@ impl PlannedCreations {
 
         let mut copies_by_parent: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, CopyId)>> =
             BTreeMap::new();
-        let mut new_child_copies: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, LinkNameBuf)>> =
+        let mut new_child_copies: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, PathComponentBuf)>> =
             BTreeMap::new();
         for planned in copies {
             copies_by_parent
@@ -190,7 +190,7 @@ impl PlannedCreations {
                 .push((DatasetId::new(index), dataset));
         }
 
-        let mut new_child_groups: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, LinkNameBuf)>> =
+        let mut new_child_groups: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, PathComponentBuf)>> =
             BTreeMap::new();
         for path in new_group_paths {
             let Some((parent, leaf)) = path.split_leaf() else {
@@ -236,7 +236,7 @@ impl PlannedCreations {
             let child_groups = new_child_groups.remove(path).unwrap_or_default();
 
             let mut names: BTreeSet<&str> = BTreeSet::new();
-            let mut adding: Vec<(ObjectPathBuf, &LinkNameBuf)> =
+            let mut adding: Vec<(ObjectPathBuf, &PathComponentBuf)> =
                 Vec::with_capacity(child_copies.len() + child_datasets.len() + child_groups.len());
             for (child_path, leaf) in &child_copies {
                 if !names.insert(leaf.as_str()) {
