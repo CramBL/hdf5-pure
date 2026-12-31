@@ -285,9 +285,29 @@ fn unsupported_filter_display_formats_known_recorded_and_numeric_ids(
 }
 
 #[rstest::rstest]
+#[case::duplicate_link_info(FormatError::DuplicateLinkInfo, "duplicate Link Info message")]
+#[case::invalid_creation_order_counter(
+    FormatError::InvalidLinkCreationOrderCounter {
+        next: 9_223_372_036_854_775_808,
+        maximum: 9_223_372_036_854_775_807,
+    },
+    "Link Info creation-order counter 9223372036854775808 exceeds maximum 9223372036854775807"
+)]
+#[case::indexed_without_tracking(
+    FormatError::LinkCreationOrderIndexedWithoutTracking,
+    "Link Info message enables creation-order indexing without tracking"
+)]
+#[case::missing_dense_link_creation_order_index(
+    FormatError::MissingDenseLinkCreationOrderIndex,
+    "dense group Link Info message has no version 2 B-tree link creation-order index address"
+)]
 #[case::missing_dense_link_name_index(
     FormatError::MissingDenseLinkNameIndex,
     "dense group Link Info message has no version 2 B-tree link name index address"
+)]
+#[case::missing_link_creation_order(
+    FormatError::MissingLinkCreationOrder,
+    "link in a group tracking creation order has no creation order"
 )]
 #[case::object_header_not_a_group(
     FormatError::ObjectHeaderNotAGroup,
