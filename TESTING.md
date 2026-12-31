@@ -38,8 +38,12 @@ fuzzing, benchmarks, and [API-profile checks][profiles]. The API check selects
 `format_reexports` by target name, including without `std`. Keep the
 [`#[non_exhaustive]` checks][seals] outside the defining crate.
 
-Keep test helper types that need private access in the owning test module.
-Follow the [helper crate dependency rules][architecture].
+Before writing a local fixture builder, raw HDF5 structure encoder, or
+`ReadAt`/`Source` test double, inspect `test-util`, `test-util-io`, and
+`test-util-hdf5` and extend an existing shared helper to avoid duplicating it
+locally. Keep a helper in the owning test module only when it needs private
+access or is a one-test wrapper built on a shared helper. Follow the
+[helper crate dependency rules][architecture].
 
 ### Test support in the library implementation
 
@@ -58,6 +62,8 @@ Generate ordinary regression fixtures at test runtime in Rust.
   libhdf5 helpers in `test-util-hdf5`.
 - Use `test-util` to construct raw HDF5 structures, unusual layouts, and
   malformed inputs.
+- Use `test-util-io` for portable `ReadAt`/`Source` test doubles and I/O fault
+  injection.
 - Use hdf5-pure to generate files when testing its writing behavior.
 
 Describe valid fixtures with checked types. Follow parse, don't validate. Use
