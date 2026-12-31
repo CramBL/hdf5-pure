@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use benchmark_util::{WorkloadAxis, benchmark_case_name, benchmark_entry_point};
 use criterion::{BatchSize, Criterion, Throughput};
-use hdf5_pure::{Error, File, FileBuilder, FormatError, Group};
+use hdf5_pure::{Error, File, FileBuilder, FormatError, Group, Link, LinkTarget};
 use test_util::btree::v1::{self as btree_v1, NodeType};
 use test_util::bytes;
 use test_util::data_layout;
@@ -32,6 +32,7 @@ fn group_links(criterion: &mut Criterion) {
 
     benchmark_lookups(criterion, &fixtures, &dataset_values);
     benchmark_listings(criterion, &fixtures);
+    benchmark_early_exit(criterion, &fixtures);
 }
 
 fn benchmark_lookups(criterion: &mut Criterion, fixtures: &[GroupFixture], dataset_values: &[f64]) {
@@ -70,6 +71,16 @@ fn benchmark_lookups(criterion: &mut Criterion, fixtures: &[GroupFixture], datas
                         );
                     }
                 });
+
+                let link_case_name = benchmark_case_name!("link", layout, backing, target);
+                assert_link_lookup_result(&root, target, &link_name, &link_case_name);
+                group.bench_function(&link_case_name, |bencher| {
+                    bencher.iter_batched(
+                        || (),
+                        |()| root.link(hint::black_box(&link_name)).unwrap(),
+                        BatchSize::SmallInput,
+                    );
+                });
             }
             drop(root);
             file.close().unwrap();
@@ -94,6 +105,53 @@ fn benchmark_listings(criterion: &mut Criterion, fixtures: &[GroupFixture]) {
 
             group.bench_function(&case_name, |bencher| {
                 bencher.iter_batched(|| (), |()| root.datasets().unwrap(), BatchSize::LargeInput);
+            });
+
+            let links_case_name = benchmark_case_name!("links", layout, backing);
+            assert_links_listing_result(&root, &expected_links, &links_case_name);
+            group.bench_function(&links_case_name, |bencher| {
+                bencher.iter_batched(
+                    || (),
+                    |()| {
+                        root.links()
+                            .unwrap()
+                            .collect::<Result<Vec<Link>, Error>>()
+                            .unwrap()
+                    },
+                    BatchSize::LargeInput,
+                );
+            });
+            drop(root);
+            file.close().unwrap();
+        }
+    }
+    group.finish();
+}
+
+fn benchmark_early_exit(criterion: &mut Criterion, fixtures: &[GroupFixture]) {
+    let mut group = criterion.benchmark_group("group_link_early_exit");
+    group.throughput(Throughput::Elements(1));
+    for fixture in fixtures {
+        let layout = fixture.layout;
+        let expected_links: Vec<_> = (0..layout.link_count()).map(dataset_link_name).collect();
+        for &backing in StorageBacking::VARIANTS {
+            let case_name = benchmark_case_name!("links_first", layout, backing);
+            let file = fixture.open(backing);
+            let root = file.root();
+            assert_early_exit_result(&root, &expected_links, &case_name);
+
+            group.bench_function(&case_name, |bencher| {
+                bencher.iter_batched(
+                    || (),
+                    |()| {
+                        root.links()
+                            .unwrap()
+                            .take(1)
+                            .collect::<Result<Vec<Link>, Error>>()
+                            .unwrap()
+                    },
+                    BatchSize::SmallInput,
+                );
             });
             drop(root);
             file.close().unwrap();
@@ -132,6 +190,52 @@ fn assert_listing_result(root: &Group, expected_links: &[String], case_name: &st
     let mut listed = root.datasets().unwrap();
     listed.sort();
     assert_eq!(listed, expected_links, "{case_name} datasets");
+}
+
+fn assert_link_lookup_result(root: &Group, target: LookupTarget, link_name: &str, case_name: &str) {
+    match target {
+        LookupTarget::Present => {
+            let link = root.link(link_name).unwrap().unwrap();
+            assert_eq!(link.name().as_str(), Ok(link_name), "{case_name} link name");
+            assert_eq!(link.target(), &LinkTarget::Hard, "{case_name} link target");
+        }
+        LookupTarget::Absent => {
+            assert_eq!(root.link(link_name).unwrap(), None, "{case_name} absent");
+        }
+    }
+}
+
+fn assert_links_listing_result(root: &Group, expected_links: &[String], case_name: &str) {
+    let links: Vec<Link> = root.links().unwrap().collect::<Result<_, _>>().unwrap();
+    for link in &links {
+        assert_eq!(link.target(), &LinkTarget::Hard, "{case_name} link target");
+    }
+    let mut listed: Vec<String> = links
+        .into_iter()
+        .map(|link| link.name().as_str().unwrap().to_owned())
+        .collect();
+    listed.sort();
+    assert_eq!(listed, expected_links, "{case_name} links");
+}
+
+fn assert_early_exit_result(root: &Group, expected_links: &[String], case_name: &str) {
+    let links: Vec<Link> = root
+        .links()
+        .unwrap()
+        .take(1)
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(links.len(), 1, "{case_name} count");
+    assert_eq!(
+        links[0].target(),
+        &LinkTarget::Hard,
+        "{case_name} link target"
+    );
+    let first_name = links[0].name().as_str().unwrap().to_owned();
+    assert!(
+        expected_links.contains(&first_name),
+        "{case_name} unexpected first link {first_name:?}"
+    );
 }
 
 struct GroupFixture {
