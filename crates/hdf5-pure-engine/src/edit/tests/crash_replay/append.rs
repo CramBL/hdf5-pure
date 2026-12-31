@@ -344,7 +344,10 @@ fn fixed_array_wide_bitmap_initialization_keeps_valid_checksum_at_each_write(
         let mut append = AppendBuilder::new();
         append.append::<i32>(&[0]);
         engine
-            .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &append)
+            .append_inplace_gathered(
+                AppendTarget::Path(&ObjectPathBuf::parse("d").unwrap()),
+                &append,
+            )
             .unwrap();
         drop(engine);
     }
@@ -384,7 +387,10 @@ fn record_fixed_append(label: &str, path: &Path, gathered: bool, values: &[i32])
         let mut append = AppendBuilder::new();
         append.append::<i32>(values);
         engine
-            .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &append)
+            .append_inplace_gathered(
+                AppendTarget::Path(&ObjectPathBuf::parse("d").unwrap()),
+                &append,
+            )
             .unwrap();
         drop(engine);
     })

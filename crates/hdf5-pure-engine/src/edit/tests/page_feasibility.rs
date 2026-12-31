@@ -383,19 +383,21 @@ fn staged_commits_allocate_only_fresh_pages_and_preserve_userblock(
     let mut replacement = DatasetBuilder::new("replace");
     replacement.with_data::<u8>(&[8; 64]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("replace"), replacement)
+        .stage_dataset_write(&ObjectPathBuf::parse("replace").unwrap(), replacement)
         .unwrap();
     let mut chunks = DatasetBuilder::new("chunks");
     chunks.with_data::<u8>(&[9; 64]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("chunks"), chunks)
+        .stage_dataset_write(&ObjectPathBuf::parse("chunks").unwrap(), chunks)
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("remove")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("remove").unwrap())
+        .unwrap();
     stage_byte_dataset(&mut engine, "added", 6);
     engine
         .copy(
-            &ObjectPathBuf::parse("keep"),
-            &ObjectPathBuf::parse("copied"),
+            &ObjectPathBuf::parse("keep").unwrap(),
+            &ObjectPathBuf::parse("copied").unwrap(),
         )
         .unwrap();
     disk_log::start();
@@ -420,7 +422,7 @@ fn staged_commits_allocate_only_fresh_pages_and_preserve_userblock(
         engine.opened_source().physical_view(),
         AccessMode::ReadWrite,
         engine.context.superblock(),
-        &ObjectPathBuf::parse("chunks").as_path(),
+        &ObjectPathBuf::parse("chunks").unwrap().as_path(),
     )
     .unwrap();
     let index_spans = engine
@@ -532,7 +534,7 @@ fn stage_byte_dataset(engine: &mut WriteEngine, path: &str, value: u8) {
     let mut dataset = DatasetBuilder::new(path);
     dataset.with_data::<u8>(&[value; 64]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse(path), dataset)
+        .stage_created_dataset(&ObjectPathBuf::parse(path).unwrap(), dataset)
         .unwrap();
 }
 

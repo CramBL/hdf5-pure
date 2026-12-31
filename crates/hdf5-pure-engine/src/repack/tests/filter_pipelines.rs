@@ -128,7 +128,7 @@ fn repack_rejects_an_unallocated_pipeline_with_reserved_flags() {
 #[case::level_nine(Some(9), DeflateLevel::Nine)]
 fn reconstructs_typed_deflate_level(#[case] raw: Option<u32>, #[case] level: DeflateLevel) {
     let pipeline = deflate_pipeline(raw);
-    let filters = check_pipeline(Some(&pipeline), &ObjectPathBuf::parse("data")).unwrap();
+    let filters = check_pipeline(Some(&pipeline), &ObjectPathBuf::parse("data").unwrap()).unwrap();
     assert_eq!(filters[0].kind, FilterKind::Deflate(level));
 }
 
@@ -140,7 +140,8 @@ fn reconstructs_typed_deflate_level(#[case] raw: Option<u32>, #[case] level: Def
 #[case::u32_limit(u32::MAX)]
 fn rejects_invalid_deflate_metadata_without_truncation(#[case] level: u32) {
     let pipeline = deflate_pipeline(Some(level));
-    let error = check_pipeline(Some(&pipeline), &ObjectPathBuf::parse("data")).unwrap_err();
+    let error =
+        check_pipeline(Some(&pipeline), &ObjectPathBuf::parse("data").unwrap()).unwrap_err();
     let Error::Format(error) = error else {
         panic!("expected a format error, got {error:?}");
     };
@@ -188,7 +189,7 @@ fn a_repacked_scale_offset_filter_keeps_the_sources_fill_availability() {
             },
             // Decode fill availability through `check_pipeline`, as production
             // callers do.
-            &check_pipeline(pipeline.as_ref(), &ObjectPathBuf::parse("d"))
+            &check_pipeline(pipeline.as_ref(), &ObjectPathBuf::parse("d").unwrap())
                 .expect("integer scale-offset repacks"),
         );
         let [
@@ -237,7 +238,7 @@ fn repack_rejects_lossy_explicit_integer_scale_offset_minbits() {
         }],
     )
     .unwrap();
-    let err = check_pipeline(Some(&pipeline), &ObjectPathBuf::parse("d")).unwrap_err();
+    let err = check_pipeline(Some(&pipeline), &ObjectPathBuf::parse("d").unwrap()).unwrap_err();
     let Error::RepackUnsupported(reason) = &err else {
         panic!("expected RepackUnsupported, got {err:?}");
     };
@@ -268,7 +269,7 @@ fn lzf_plus_deflate_pipeline_is_rejected() {
         ],
     )
     .unwrap();
-    let err = check_pipeline(Some(&pipeline), &ObjectPathBuf::parse("d")).unwrap_err();
+    let err = check_pipeline(Some(&pipeline), &ObjectPathBuf::parse("d").unwrap()).unwrap_err();
     let Error::RepackUnsupported(reason) = err else {
         panic!("expected RepackUnsupported, got {err:?}");
     };

@@ -241,12 +241,16 @@ impl RepackOptions {
     ///
     /// Every path must identify an object in the source, and a path that identifies the root
     /// group is outside what a repack drops. `repack` reports
-    /// [`Error::RepackUnsupported`] for either.
+    /// [`Error::RepackUnsupported`] for either, and [`FormatError::InvalidLinkName`] if any
+    /// component of `path` contains a NUL byte.
     ///
     /// Chainable.
     #[must_use]
     pub fn drop_path(mut self, path: &str) -> Self {
-        self.drop.push(ObjectPathBuf::parse(path).to_string());
+        match ObjectPathBuf::parse(path) {
+            Ok(parsed) => self.drop.push(parsed.to_string()),
+            Err(_) => self.drop.push(path.to_owned()),
+        }
         self
     }
 
@@ -546,8 +550,10 @@ fn stage(
         reject_unknown_messages_only_a_writer_must_understand: _,
     } = options;
     let file = source.clone();
-    let drop: BTreeSet<ObjectPathBuf> =
-        drop.iter().map(|path| ObjectPathBuf::parse(path)).collect();
+    let drop: BTreeSet<ObjectPathBuf> = drop
+        .iter()
+        .map(|path| ObjectPathBuf::parse(path))
+        .collect::<Result<_, _>>()?;
     if drop.iter().any(ObjectPathBuf::is_empty) {
         return Err(Error::RepackUnsupported(String::from(
             "a repack cannot drop the root group",
@@ -1653,9 +1659,9 @@ fn is_object_reference(dt: &Datatype) -> bool {
 ///
 /// # Errors
 ///
-/// Returns [`Error::RepackUnsupported`] if `name` is not a component of an object path: the empty
-/// name, `.`, or a name holding `/`. The error reports the group and `name`. A source can hold
-/// such a link, and the object under it has no path in the output.
+/// Returns [`Error::RepackUnsupported`] if `name` is not a component of an object path: empty,
+/// `.`, or containing `/` or a NUL byte. The error reports the group and `name`. A source can
+/// hold such a link, and the object under it has no path in the output.
 fn link_name_in(parent: &ObjectPathBuf, name: &str) -> Result<PathComponentBuf, Error> {
     PathComponentBuf::new(name).ok_or_else(|| {
         Error::RepackUnsupported(format!(

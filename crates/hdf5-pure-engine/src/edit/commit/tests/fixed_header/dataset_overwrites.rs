@@ -98,7 +98,7 @@ fn stage_i32_overwrite(engine: &mut WriteEngine, path: &str, values: &[i32]) {
     let mut builder = DatasetBuilder::new("");
     builder.with_data::<i32>(values);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse(path), builder)
+        .stage_dataset_write(&ObjectPathBuf::parse(path).unwrap(), builder)
         .unwrap();
 }
 
@@ -600,7 +600,7 @@ fn vlen_string_contiguous_overwrite_places_heap_in_phase_one_before_stage_3b_wri
     let mut first = DatasetBuilder::new("");
     first.with_vlen_strings(&["one-longer", "two-longer", "three-longer"]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("labels"), first)
+        .stage_dataset_write(&ObjectPathBuf::parse("labels").unwrap(), first)
         .unwrap();
     disk_log::start();
     engine.commit().unwrap();
@@ -618,7 +618,7 @@ fn vlen_string_contiguous_overwrite_places_heap_in_phase_one_before_stage_3b_wri
     let mut second = DatasetBuilder::new("");
     second.with_vlen_strings(&["second-a", "second-b", "second-c"]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("labels"), second)
+        .stage_dataset_write(&ObjectPathBuf::parse("labels").unwrap(), second)
         .unwrap();
     engine.commit().unwrap();
 
@@ -748,7 +748,7 @@ fn compact_dataset_overwrite_updates_option_a_and_continuation_switch_at_fixed_a
     stage_i32_overwrite(&mut engine, "compact", &[100, 200, 300, 400]);
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("compact"),
+            &ObjectPathBuf::parse("compact").unwrap(),
             "big",
             AttrValue::String("k".repeat(320)),
         )
@@ -831,11 +831,15 @@ fn combined_attribute_and_repeated_dataset_overwrites_merge_into_one_header_swit
     stage_i32_overwrite(&mut engine, "chunked", &[11, 12, 13, 14, 15, 16, 17, 18]);
     stage_i32_overwrite(&mut engine, "chunked", &[21, 22, 23, 24, 25, 26, 27, 28]);
     engine
-        .set_dataset_attr(&ObjectPathBuf::parse("chunked"), "tag", AttrValue::I64(2))
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("chunked").unwrap(),
+            "tag",
+            AttrValue::I64(2),
+        )
         .unwrap();
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("chunked"),
+            &ObjectPathBuf::parse("chunked").unwrap(),
             "extra",
             AttrValue::String("combined".into()),
         )
@@ -845,7 +849,7 @@ fn combined_attribute_and_repeated_dataset_overwrites_merge_into_one_header_swit
     stage_i32_overwrite(&mut engine, "contig", &[500, 600, 700, 800]);
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("contig"),
+            &ObjectPathBuf::parse("contig").unwrap(),
             "label",
             AttrValue::String("b".into()),
         )
@@ -961,7 +965,7 @@ fn phase_zero_rejects_mismatches_groups_earlier_invalid_overwrites_and_sohm_with
     let mut wrong_type = DatasetBuilder::new("");
     wrong_type.with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("data"), wrong_type)
+        .stage_dataset_write(&ObjectPathBuf::parse("data").unwrap(), wrong_type)
         .unwrap();
     disk_log::start();
     let err = engine.commit().unwrap_err();
@@ -1420,7 +1424,7 @@ fn truncated_contiguous_overwrite_never_frees_newly_allocated_payload_bytes() {
 
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("other"),
+            &ObjectPathBuf::parse("other").unwrap(),
             "pad",
             AttrValue::String("x".repeat(400)),
         )
@@ -1551,7 +1555,7 @@ fn phase_zero_rejects_unreadable_reference_datatype_and_reclaimed_storage_refere
     let mut region_write = DatasetBuilder::new("");
     region_write.with_raw_data(region_dt, vec![1_u8; 12], 1);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("region_refs"), region_write)
+        .stage_dataset_write(&ObjectPathBuf::parse("region_refs").unwrap(), region_write)
         .unwrap();
     disk_log::start();
     let err = engine.commit().unwrap_err();
@@ -1573,7 +1577,7 @@ fn phase_zero_rejects_unreadable_reference_datatype_and_reclaimed_storage_refere
     let mut reclaimed_ref = DatasetBuilder::new("");
     reclaimed_ref.with_raw_data(obj_dt, old_chunk_addr.to_le_bytes().to_vec(), 1);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("obj_refs"), reclaimed_ref)
+        .stage_dataset_write(&ObjectPathBuf::parse("obj_refs").unwrap(), reclaimed_ref)
         .unwrap();
     disk_log::start();
     let err = engine.commit().unwrap_err();
@@ -1621,7 +1625,7 @@ fn fixed_header_overwrite_accepts_object_reference_to_coedited_object() {
     let mut ref_write = DatasetBuilder::new("");
     ref_write.with_raw_data(obj_dt, chunked_addr.get().to_le_bytes().to_vec(), 1);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("obj_refs"), ref_write)
+        .stage_dataset_write(&ObjectPathBuf::parse("obj_refs").unwrap(), ref_write)
         .unwrap();
     engine.commit().unwrap();
     engine.close_session(false).unwrap();

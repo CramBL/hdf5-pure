@@ -53,13 +53,13 @@ fn large_page_small_commits_preserve_native_values_and_free_sections(
     let mut first = DatasetBuilder::new("first");
     first.with_data::<i32>(&[11, 12, 13, 14]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("first"), first)
+        .stage_created_dataset(&ObjectPathBuf::parse("first").unwrap(), first)
         .unwrap();
     engine.commit().unwrap();
     let mut second = DatasetBuilder::new("second");
     second.with_data::<i32>(&[21, 22, 23]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("second"), second)
+        .stage_created_dataset(&ObjectPathBuf::parse("second").unwrap(), second)
         .unwrap();
     engine.commit().unwrap();
     engine.force_sync().unwrap();

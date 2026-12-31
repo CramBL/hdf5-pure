@@ -80,7 +80,7 @@ fn writer_places_committed_attribute_bodies_with_resolved_addresses(
         AccessMode::ReadOnly,
         &superblock,
         widths,
-        &ObjectPath::parse("schema"),
+        &ObjectPath::parse("schema").unwrap(),
     )
     .unwrap();
     let expected = UnpaddedAttribute::committed(
@@ -126,7 +126,7 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
-        &ObjectPath::parse("mytype"),
+        &ObjectPath::parse("mytype").unwrap(),
     )
     .unwrap();
     let ds_addr = group_v2::resolve_path_any_from_bytes(
@@ -134,7 +134,7 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
-        &ObjectPath::parse("typed"),
+        &ObjectPath::parse("typed").unwrap(),
     )
     .unwrap();
     let hdr = object_header::parse(
@@ -175,7 +175,7 @@ fn committed_reference_count(bytes: &[u8], path: &str) -> Option<u32> {
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
-        &ObjectPath::parse(path),
+        &ObjectPath::parse(path).unwrap(),
     )
     .unwrap();
     let hdr = object_header::parse(

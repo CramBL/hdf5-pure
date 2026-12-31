@@ -43,7 +43,7 @@ pub(super) fn dataset_addr(engine: &WriteEngine) -> u64 {
         engine.opened_source().physical_view(),
         AccessMode::ReadWrite,
         engine.superblock(),
-        &ObjectPath::parse("d"),
+        &ObjectPath::parse("d").unwrap(),
     )
     .unwrap()
 }

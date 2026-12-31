@@ -148,8 +148,8 @@ fn soft_link_targets_use_relative_or_absolute_starting_groups(
     let result = resolve_link_path(
         0,
         1,
-        &ObjectPathBuf::parse("g"),
-        &ObjectPath::parse(path),
+        &ObjectPathBuf::parse("g").unwrap(),
+        &ObjectPath::parse(path).unwrap(),
         |address, name| {
             Ok(match (address, name.as_str()) {
                 (1, "alias") => {
@@ -185,7 +185,7 @@ fn soft_link_cycles_stop_after_a_bounded_number_of_lookups(#[case] target: &str)
         0,
         0,
         &ObjectPathBuf::root(),
-        &ObjectPath::parse("loop"),
+        &ObjectPath::parse("loop").unwrap(),
         |_, _| {
             reads += 1;
             Ok(ChildLookup::Found(ChildTarget::Soft(
@@ -214,7 +214,7 @@ fn structure_errors_preserve_their_format_variant() {
         0,
         0,
         &ObjectPathBuf::root(),
-        &ObjectPath::parse("alias"),
+        &ObjectPath::parse("alias").unwrap(),
         |_, name| {
             if name.as_str() == "alias" {
                 Ok(ChildLookup::Found(ChildTarget::Soft(
@@ -516,7 +516,7 @@ fn path_not_found_v2() {
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
-        &ObjectPath::parse("nonexistent"),
+        &ObjectPath::parse("nonexistent").unwrap(),
     )
     .unwrap_err();
     let ResolveError::Format(FormatError::PathNotFound(path)) = err else {

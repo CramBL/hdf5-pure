@@ -737,7 +737,7 @@ fn inspect_group(bytes: &[u8], path: &str) -> GroupLinkStorage {
         AccessMode::ReadOnly,
         &sb,
         widths,
-        &ObjectPath::parse(path),
+        &ObjectPath::parse(path).unwrap(),
     )
     .unwrap();
     let header = object_header::parse(

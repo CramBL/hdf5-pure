@@ -386,7 +386,7 @@ fn editing_file_builder_objects_performs_zero_relocations_and_single_sector_firs
         for committed_path in ["tiny_u8", "tiny_i32", "tiny_str", "shared_i32"] {
             engine
                 .set_dataset_attr(
-                    &crate::object_path::ObjectPathBuf::parse(committed_path),
+                    &crate::object_path::ObjectPathBuf::parse(committed_path).unwrap(),
                     "ct_split",
                     AttrValue::String("b".repeat(160)),
                 )
@@ -535,7 +535,7 @@ fn resolve_object_address(file: &File, bytes: &[u8], path: &str) -> PhysicalAddr
             AccessMode::ReadOnly,
             file.superblock(),
             file.widths(),
-            &ObjectPath::parse(path),
+            &ObjectPath::parse(path).unwrap(),
         )
         .unwrap()
     };

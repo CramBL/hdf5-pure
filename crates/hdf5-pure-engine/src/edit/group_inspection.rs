@@ -46,7 +46,7 @@ pub(super) fn inspect_group_links(
         engine.opened_source().physical_view(),
         AccessMode::ReadWrite,
         engine.superblock(),
-        &ObjectPath::parse(group_path),
+        &ObjectPath::parse(group_path)?,
     )
     .map(PhysicalAddress::new)?;
     let widths = engine.widths();

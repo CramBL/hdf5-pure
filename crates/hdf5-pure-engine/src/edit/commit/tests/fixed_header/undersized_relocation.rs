@@ -208,7 +208,11 @@ fn undersized_non_root_v2_header_with_single_link_relocates_reclaims_old_chunk_a
     let mut engine = open_rw_engine(&path);
     engine.set_sync_policy(SyncPolicy::Always);
     engine
-        .set_group_attr(&ObjectPathBuf::parse("target"), "tag", AttrValue::I32(17))
+        .set_group_attr(
+            &ObjectPathBuf::parse("target").unwrap(),
+            "tag",
+            AttrValue::I32(17),
+        )
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
 
@@ -233,7 +237,11 @@ fn undersized_non_root_v2_header_with_single_link_relocates_reclaims_old_chunk_a
     );
 
     engine
-        .set_group_attr(&ObjectPathBuf::parse("target"), "tag", AttrValue::I32(29))
+        .set_group_attr(
+            &ObjectPathBuf::parse("target").unwrap(),
+            "tag",
+            AttrValue::I32(29),
+        )
         .unwrap();
     engine.commit().unwrap();
     let after_second_edit = {
@@ -322,7 +330,11 @@ fn undersized_non_root_v2_header_with_non_unit_count_rejects_in_phase_zero_with_
 
     let mut engine = open_rw_engine(&path);
     engine
-        .set_group_attr(&ObjectPathBuf::parse("target"), "tag", AttrValue::I32(5))
+        .set_group_attr(
+            &ObjectPathBuf::parse("target").unwrap(),
+            "tag",
+            AttrValue::I32(5),
+        )
         .unwrap();
     disk_log::start();
     let error = engine.commit().unwrap_err();
@@ -369,7 +381,11 @@ fn cascading_undersized_child_parent_and_root_all_relocate_in_one_commit() {
 
     let mut engine = open_rw_engine(&path);
     engine
-        .set_group_attr(&ObjectPathBuf::parse("p/c"), "deep", AttrValue::I32(101))
+        .set_group_attr(
+            &ObjectPathBuf::parse("p/c").unwrap(),
+            "deep",
+            AttrValue::I32(101),
+        )
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
@@ -390,7 +406,11 @@ fn cascading_undersized_child_parent_and_root_all_relocate_in_one_commit() {
     }
 
     engine
-        .set_group_attr(&ObjectPathBuf::parse("p/c"), "second", AttrValue::I32(202))
+        .set_group_attr(
+            &ObjectPathBuf::parse("p/c").unwrap(),
+            "second",
+            AttrValue::I32(202),
+        )
         .unwrap();
     engine.commit().unwrap();
     drop(engine);
@@ -475,7 +495,11 @@ fn undersized_v2_child_under_v1_symbol_table_parent_relocates_child_and_converts
 
     let mut engine = open_rw_engine(&path);
     engine
-        .set_group_attr(&ObjectPathBuf::parse("child"), "tag", AttrValue::I32(1))
+        .set_group_attr(
+            &ObjectPathBuf::parse("child").unwrap(),
+            "tag",
+            AttrValue::I32(1),
+        )
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
@@ -725,17 +749,17 @@ fn undersized_child_relocation_preserves_edits_on_hard_linked_dense_parent_at_de
     engine.set_sync_policy(SyncPolicy::Always);
     engine
         .set_group_attr(
-            &ObjectPathBuf::parse("x/y/z"),
+            &ObjectPathBuf::parse("x/y/z").unwrap(),
             "parent_attr",
             AttrValue::I32(101),
         )
         .unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("x/y/z/sibling"))
+        .create_group(&ObjectPathBuf::parse("x/y/z/sibling").unwrap())
         .unwrap();
     engine
         .set_group_attr(
-            &ObjectPathBuf::parse("a/c"),
+            &ObjectPathBuf::parse("a/c").unwrap(),
             "child_attr",
             AttrValue::I32(202),
         )
@@ -812,7 +836,7 @@ fn undersized_child_relocation_preserves_edits_on_hard_linked_dense_parent_at_de
     );
 
     engine
-        .create_group(&ObjectPathBuf::parse("x/y/z/after"))
+        .create_group(&ObjectPathBuf::parse("x/y/z/after").unwrap())
         .unwrap();
     engine.commit().unwrap();
     drop(engine);
@@ -921,14 +945,26 @@ fn undersized_relocation_cycle_rejects_in_phase_zero_with_zero_writes(#[case] se
     let mut engine = open_rw_engine(&path);
     if self_loop {
         engine
-            .set_group_attr(&ObjectPathBuf::parse("a/self"), "tag", AttrValue::I32(1))
+            .set_group_attr(
+                &ObjectPathBuf::parse("a/self").unwrap(),
+                "tag",
+                AttrValue::I32(1),
+            )
             .unwrap();
     } else {
         engine
-            .set_group_attr(&ObjectPathBuf::parse("a/b"), "tag_b", AttrValue::I32(1))
+            .set_group_attr(
+                &ObjectPathBuf::parse("a/b").unwrap(),
+                "tag_b",
+                AttrValue::I32(1),
+            )
             .unwrap();
         engine
-            .set_group_attr(&ObjectPathBuf::parse("a/b/a"), "tag_a", AttrValue::I32(2))
+            .set_group_attr(
+                &ObjectPathBuf::parse("a/b/a").unwrap(),
+                "tag_a",
+                AttrValue::I32(2),
+            )
             .unwrap();
     }
 
@@ -1039,13 +1075,15 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
 
     let mut engine = open_rw_engine(&path);
     engine.set_sync_policy(SyncPolicy::Always);
-    engine.delete(&ObjectPathBuf::parse("b")).unwrap();
-    engine.create_group(&ObjectPathBuf::parse("b")).unwrap();
+    engine.delete(&ObjectPathBuf::parse("b").unwrap()).unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("b").unwrap())
+        .unwrap();
     match kind {
         SurvivingGroupChildKind::Group => {
             engine
                 .set_group_attr(
-                    &ObjectPathBuf::parse("a/c"),
+                    &ObjectPathBuf::parse("a/c").unwrap(),
                     "child_attr",
                     AttrValue::I32(202),
                 )
@@ -1054,7 +1092,7 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
         SurvivingGroupChildKind::CommittedDatatype => {
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("a/c"),
+                    &ObjectPathBuf::parse("a/c").unwrap(),
                     "child_attr",
                     AttrValue::I32(202),
                 )
@@ -1063,14 +1101,14 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
         SurvivingGroupChildKind::CommittedDatatypeWithDatasetAttrOnParent => {
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("a"),
+                    &ObjectPathBuf::parse("a").unwrap(),
                     "parent_attr",
                     AttrValue::I32(99),
                 )
                 .unwrap();
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("a/c"),
+                    &ObjectPathBuf::parse("a/c").unwrap(),
                     "child_attr",
                     AttrValue::I32(202),
                 )
@@ -1097,7 +1135,7 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
         format_widths,
         AddressMap::from_effective_base(BaseAddress::ZERO),
     );
-    let child_path = ObjectPathBuf::parse("a/c");
+    let child_path = ObjectPathBuf::parse("a/c").unwrap();
     let resolve_child_addr =
         |bytes: &[u8], sb: &hdf5_pure_core::Superblock| -> Result<u64, String> {
             let opened = OpenedSource::from_bytes(bytes, image_format);
@@ -1177,7 +1215,7 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
     );
 
     engine
-        .create_group(&ObjectPathBuf::parse("a/after"))
+        .create_group(&ObjectPathBuf::parse("a/after").unwrap())
         .unwrap();
     engine.commit().unwrap();
     drop(engine);
@@ -1307,7 +1345,7 @@ fn undersized_relocation_transfers_vlen_heap_provenance_key_to_new_address() {
         .insert(old_child_addr, vec![synthetic_heap]);
     engine
         .set_group_attr(
-            &ObjectPathBuf::parse("child"),
+            &ObjectPathBuf::parse("child").unwrap(),
             "tag",
             AttrValue::String("relocated_payload".into()),
         )
@@ -1325,7 +1363,9 @@ fn undersized_relocation_transfers_vlen_heap_provenance_key_to_new_address() {
         Some(&vec![synthetic_heap])
     );
 
-    engine.delete(&ObjectPathBuf::parse("child")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("child").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     assert!(!engine.vl_overwrite_heaps.contains_key(&new_child_addr));
 }

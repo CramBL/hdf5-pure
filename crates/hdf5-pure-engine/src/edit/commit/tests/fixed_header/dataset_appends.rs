@@ -97,7 +97,7 @@ fn stage_i32_append(engine: &mut WriteEngine, path: &str, values: &[i32]) {
     let mut builder = AppendBuilder::new();
     builder.append::<i32>(values);
     engine
-        .stage_dataset_append(&ObjectPathBuf::parse(path), builder)
+        .stage_dataset_append(&ObjectPathBuf::parse(path).unwrap(), builder)
         .unwrap();
 }
 
@@ -105,7 +105,7 @@ fn stage_i32_overwrite(engine: &mut WriteEngine, path: &str, values: &[i32]) {
     let mut builder = DatasetBuilder::new("");
     builder.with_data::<i32>(values);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse(path), builder)
+        .stage_dataset_write(&ObjectPathBuf::parse(path).unwrap(), builder)
         .unwrap();
 }
 
@@ -576,11 +576,15 @@ fn combined_overwrite_multiple_staged_appends_and_attributes_merge_into_one_head
     stage_i32_append(&mut engine, "series", &[500, 600]);
     stage_i32_append(&mut engine, "series", &[700, 800, 900]);
     engine
-        .set_dataset_attr(&ObjectPathBuf::parse("series"), "tag", AttrValue::I64(2))
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("series").unwrap(),
+            "tag",
+            AttrValue::I64(2),
+        )
         .unwrap();
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("series"),
+            &ObjectPathBuf::parse("series").unwrap(),
             "note",
             AttrValue::String("merged".into()),
         )
@@ -843,7 +847,7 @@ fn immediate_append_and_buffered_appender_on_split_chunk_zero_dataspace_update_c
     disk_log::start();
     engine
         .append_inplace_bytes(
-            crate::edit::AppendTarget::Path(&ObjectPathBuf::parse("data")),
+            crate::edit::AppendTarget::Path(&ObjectPathBuf::parse("data").unwrap()),
             crate::edit::AppendOptions::new(),
             Some(&Datatype::i32()),
             &first_raw,
@@ -1155,7 +1159,7 @@ fn phase_zero_rejects_invalid_staged_appends_and_sohm_with_zero_writes() {
     let mut wrong_type = AppendBuilder::new();
     wrong_type.append::<f64>(&[1.0]);
     engine
-        .stage_dataset_append(&ObjectPathBuf::parse("capped"), wrong_type)
+        .stage_dataset_append(&ObjectPathBuf::parse("capped").unwrap(), wrong_type)
         .unwrap();
     disk_log::start();
     let err = engine.commit().unwrap_err();

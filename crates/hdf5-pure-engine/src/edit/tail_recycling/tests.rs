@@ -87,11 +87,13 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("marker")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("marker").unwrap())
+        .unwrap();
     engine
         .copy(
-            &ObjectPathBuf::parse("keep"),
-            &ObjectPathBuf::parse("copied"),
+            &ObjectPathBuf::parse("keep").unwrap(),
+            &ObjectPathBuf::parse("copied").unwrap(),
         )
         .unwrap();
     engine
@@ -172,12 +174,14 @@ fn empty_manager_recycling_recovers_exact_allocation_after_reopen() {
         .with_data::<u8>(&vec![7; 8_192]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    engine.delete(&ObjectPathBuf::parse("hole")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("hole").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let mut replacement = DatasetBuilder::new("");
     replacement.with_data::<u8>(&vec![5; 8_192]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("replacement"), replacement)
+        .stage_created_dataset(&ObjectPathBuf::parse("replacement").unwrap(), replacement)
         .unwrap();
     engine.commit().unwrap();
     let target = engine.recyclable_flat_tail().unwrap();
@@ -253,7 +257,7 @@ fn repeated_fsm_aggr_finalizations_recycle_sub_threshold_tail_at_bounded_size() 
         let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
         let group_name = format!("tmp_{generation}");
         engine
-            .create_group(&ObjectPathBuf::parse(&group_name))
+            .create_group(&ObjectPathBuf::parse(&group_name).unwrap())
             .unwrap();
         engine
             .set_group_attr(
@@ -277,7 +281,9 @@ fn repeated_fsm_aggr_finalizations_recycle_sub_threshold_tail_at_bounded_size() 
         assert!(engine.aggregation.unwrap().unused().next().is_none());
         assert!(engine.image.len() <= len_before_finalize);
 
-        engine.delete(&ObjectPathBuf::parse(&group_name)).unwrap();
+        engine
+            .delete(&ObjectPathBuf::parse(&group_name).unwrap())
+            .unwrap();
         engine.commit().unwrap();
         let delete_target = engine.recyclable_flat_tail().unwrap();
         let len_before_delete_finalize = engine.image.len();
@@ -567,7 +573,7 @@ fn recycle_flat_tail_falls_back_to_fresh_allocation_when_managers_outgrow_target
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     for index in 0_u8..6 {
         engine
-            .delete(&ObjectPathBuf::parse(&format!("d_{index}_drop")))
+            .delete(&ObjectPathBuf::parse(&format!("d_{index}_drop")).unwrap())
             .unwrap();
     }
     engine.commit().unwrap();

@@ -173,12 +173,12 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
     let mut strings = DatasetBuilder::new("");
     strings.with_vlen_strings(&["replacement", "strings"]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("strings"), strings)
+        .stage_dataset_write(&ObjectPathBuf::parse("strings").unwrap(), strings)
         .unwrap();
     let mut fixed = DatasetBuilder::new("");
     fixed.with_data::<i32>(&[11, 22, 33]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("fixed"), fixed)
+        .stage_dataset_write(&ObjectPathBuf::parse("fixed").unwrap(), fixed)
         .unwrap();
     let error = if published {
         disk_log::start();
@@ -412,10 +412,13 @@ fn context_tracks_root_publication_and_ordered_append(
     let mut added = DatasetBuilder::new("added");
     added.with_data::<u8>(&[9]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("added"), added)
+        .stage_created_dataset(&ObjectPathBuf::parse("added").unwrap(), added)
         .unwrap();
     engine
-        .copy(&ObjectPathBuf::parse("d"), &ObjectPathBuf::parse("d_copy"))
+        .copy(
+            &ObjectPathBuf::parse("d").unwrap(),
+            &ObjectPathBuf::parse("d_copy").unwrap(),
+        )
         .unwrap();
     engine.commit().unwrap();
     let root = engine.context.superblock().root_group_address();
@@ -475,7 +478,7 @@ fn failed_commit_restores_heap_collection_ownership_records() {
     b.write(&path).unwrap();
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
+    s.stage_dataset_write(&ObjectPathBuf::parse("/labels").unwrap(), {
         let mut db = DatasetBuilder::new("");
         db.with_vlen_strings(&["round-one-aaaa", "round-one-bbbb"]);
         db
@@ -489,7 +492,7 @@ fn failed_commit_restores_heap_collection_ownership_records() {
     superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
-    s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
+    s.stage_dataset_write(&ObjectPathBuf::parse("/labels").unwrap(), {
         let mut db = DatasetBuilder::new("");
         db.with_vlen_strings(&["round-two-aaaa", "round-two-bbbb"]);
         db
@@ -508,7 +511,7 @@ fn failed_commit_restores_heap_collection_ownership_records() {
     superblock.set_superblock_extension_address(good_ext);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
-    s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
+    s.stage_dataset_write(&ObjectPathBuf::parse("/labels").unwrap(), {
         let mut db = DatasetBuilder::new("");
         db.with_vlen_strings(&["round-three-a", "round-three-b"]);
         db
@@ -546,7 +549,7 @@ fn a_failed_commit_that_reused_free_space_leaves_the_file_intact() {
     b.write(&path).unwrap();
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    s.delete(&ObjectPathBuf::parse("/victim")).unwrap();
+    s.delete(&ObjectPathBuf::parse("/victim").unwrap()).unwrap();
     s.commit().unwrap();
     let free_before = s.reusable_free_sections().unwrap();
     let len_before = std::fs::metadata(&path).unwrap().len();
@@ -565,7 +568,7 @@ fn a_failed_commit_that_reused_free_space_leaves_the_file_intact() {
     db.with_data::<f64>(&vec![7.5f64; 4096])
         .with_shape(&[4096])
         .with_chunks(&[512]);
-    s.stage_created_dataset(&ObjectPathBuf::parse("/fresh"), db)
+    s.stage_created_dataset(&ObjectPathBuf::parse("/fresh").unwrap(), db)
         .unwrap();
     common::assert_unsupported(
         &s.commit().unwrap_err(),
@@ -622,13 +625,13 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
     superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
-    s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
+    s.stage_dataset_write(&ObjectPathBuf::parse("/nums").unwrap(), {
         let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[9, 9, 9]);
         db
     })
     .unwrap();
-    s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
+    s.stage_created_dataset(&ObjectPathBuf::parse("/extra").unwrap(), {
         let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[42]);
         db
@@ -642,7 +645,7 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
     superblock.set_superblock_extension_address(good_ext);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
-    s.stage_created_dataset(&ObjectPathBuf::parse("/later"), {
+    s.stage_created_dataset(&ObjectPathBuf::parse("/later").unwrap(), {
         let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[7]);
         db
@@ -691,7 +694,7 @@ fn failed_contiguous_overwrite_reports_commit_interrupted() {
 
     let mut s = WriteEngine::open_torn_writes(&path, victim_block).unwrap();
     for (name, data) in [("/kept", [9, 9, 9]), ("/victim", [8, 8, 8])] {
-        s.stage_dataset_write(&ObjectPathBuf::parse(name), {
+        s.stage_dataset_write(&ObjectPathBuf::parse(name).unwrap(), {
             let mut db = DatasetBuilder::new("");
             db.with_data::<i32>(&data);
             db
@@ -733,21 +736,21 @@ fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
     b.write(&path).unwrap();
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
+    s.stage_dataset_write(&ObjectPathBuf::parse("/nums").unwrap(), {
         let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[9, 9, 9]);
         db
     })
     .unwrap();
-    s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
+    s.stage_created_dataset(&ObjectPathBuf::parse("/extra").unwrap(), {
         let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[42]);
         db
     })
     .unwrap();
     s.copy(
-        &ObjectPathBuf::parse("/nums"),
-        &ObjectPathBuf::parse("/nums_copy"),
+        &ObjectPathBuf::parse("/nums").unwrap(),
+        &ObjectPathBuf::parse("/nums_copy").unwrap(),
     )
     .unwrap();
     disk_log::start();
@@ -906,7 +909,7 @@ fn a_stale_consistency_flag_is_rejected_then_cleared_by_a_commit() {
             .expect("the gate skips a v2 superblock, so this opens");
         let mut b = DatasetBuilder::new("e");
         b.with_data::<i32>(&[4, 5]);
-        s.stage_created_dataset(&ObjectPathBuf::parse("e"), b)
+        s.stage_created_dataset(&ObjectPathBuf::parse("e").unwrap(), b)
             .unwrap();
         s.commit().unwrap();
     }
@@ -1033,7 +1036,9 @@ fn a_bounded_commit_reads_far_less_than_the_file() {
     let read_bytes = Arc::new(AtomicU64::new(0));
     {
         let mut engine = WriteEngine::open_bounded_counting(&p, Arc::clone(&read_bytes)).unwrap();
-        engine.create_group(&ObjectPathBuf::parse("g")).unwrap();
+        engine
+            .create_group(&ObjectPathBuf::parse("g").unwrap())
+            .unwrap();
         engine.commit().unwrap();
     }
     let read = read_bytes.load(Ordering::Relaxed);
@@ -1303,7 +1308,7 @@ fn a_page_buffer_marks_a_userblock_file_without_repointing_its_root(
     for t in 0..3 {
         let mut db = DatasetBuilder::new(&std::format!("n{t}"));
         db.with_data::<f64>(&[2.5f64; 32]).with_shape(&[32]);
-        s.stage_created_dataset(&ObjectPathBuf::parse(&std::format!("/n{t}")), db)
+        s.stage_created_dataset(&ObjectPathBuf::parse(&std::format!("/n{t}")).unwrap(), db)
             .unwrap();
     }
     s.commit().unwrap();
@@ -1454,7 +1459,7 @@ fn a_barrier_orders_the_publish_point_last_under_every_policy() {
 
         let mut db = DatasetBuilder::new("added");
         db.with_data::<f64>(&[2.5f64; 64]).with_shape(&[64]);
-        s.stage_created_dataset(&ObjectPathBuf::parse("/added"), db)
+        s.stage_created_dataset(&ObjectPathBuf::parse("/added").unwrap(), db)
             .unwrap();
         let root_span = s
             .oh_chunk_spans(
@@ -1571,7 +1576,7 @@ fn a_finished_operation_has_nothing_left_to_write() {
 
     let mut db = DatasetBuilder::new("added");
     db.with_data::<f64>(&[1.5f64; 8]).with_shape(&[8]);
-    s.stage_created_dataset(&ObjectPathBuf::parse("/added"), db)
+    s.stage_created_dataset(&ObjectPathBuf::parse("/added").unwrap(), db)
         .unwrap();
     disk_log::start_write_ranges(0);
     s.commit().unwrap();
@@ -1765,17 +1770,17 @@ fn sync_policy_governs_every_barrier() {
         let after_append = syncs.load(Ordering::Relaxed);
         let mut db = DatasetBuilder::new("added");
         db.with_data::<f64>(&[2.5f64; 8]).with_shape(&[8]);
-        s.stage_created_dataset(&ObjectPathBuf::parse("/added"), db)
+        s.stage_created_dataset(&ObjectPathBuf::parse("/added").unwrap(), db)
             .unwrap();
         s.commit().unwrap();
         let after_commit = syncs.load(Ordering::Relaxed);
         let mut ow = DatasetBuilder::new("added");
         ow.with_data::<f64>(&[4.5f64; 8]).with_shape(&[8]);
-        s.stage_dataset_write(&ObjectPathBuf::parse("/added"), ow)
+        s.stage_dataset_write(&ObjectPathBuf::parse("/added").unwrap(), ow)
             .unwrap();
         s.commit().unwrap();
         let after_overwrite = syncs.load(Ordering::Relaxed);
-        s.delete(&ObjectPathBuf::parse("/added")).unwrap();
+        s.delete(&ObjectPathBuf::parse("/added").unwrap()).unwrap();
         s.commit().unwrap();
         let after_truncate = syncs.load(Ordering::Relaxed);
 
@@ -1868,7 +1873,7 @@ fn sync_policy_governs_the_persisting_and_flag_barriers() {
             s.persist.is_some(),
             "the fixture must persist its free space, or this tests the wrong tail"
         );
-        s.delete(&ObjectPathBuf::parse("/victim")).unwrap();
+        s.delete(&ObjectPathBuf::parse("/victim").unwrap()).unwrap();
         s.commit().unwrap();
         let after_commit = syncs.load(Ordering::Relaxed);
 
@@ -1948,21 +1953,21 @@ fn a_commit_whose_publish_write_fails_rolls_nothing_back() {
         .root_group_address()
         .get();
     let mut s = WriteEngine::open_torn_writes(&path, root_addr..root_addr + 8).unwrap();
-    s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
+    s.stage_dataset_write(&ObjectPathBuf::parse("/nums").unwrap(), {
         let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[9, 9, 9]);
         db
     })
     .unwrap();
-    s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
+    s.stage_created_dataset(&ObjectPathBuf::parse("/extra").unwrap(), {
         let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[42]);
         db
     })
     .unwrap();
     s.copy(
-        &ObjectPathBuf::parse("/nums"),
-        &ObjectPathBuf::parse("/nums_copy"),
+        &ObjectPathBuf::parse("/nums").unwrap(),
+        &ObjectPathBuf::parse("/nums_copy").unwrap(),
     )
     .unwrap();
     let Error::CommitInterrupted { source } = s.commit().unwrap_err() else {
@@ -2007,13 +2012,13 @@ fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
     superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
-    s.stage_dataset_write(&ObjectPathBuf::parse("/grid"), {
+    s.stage_dataset_write(&ObjectPathBuf::parse("/grid").unwrap(), {
         let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&vec![0i32; 4096]);
         db
     })
     .unwrap();
-    s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
+    s.stage_created_dataset(&ObjectPathBuf::parse("/extra").unwrap(), {
         let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[42]);
         db
@@ -2051,7 +2056,7 @@ fn a_bounded_contiguous_overwrite_skips_reading_replaced_values() {
     let read_bytes = Arc::new(AtomicU64::new(0));
     let mut engine = WriteEngine::open_bounded_counting(&p, Arc::clone(&read_bytes)).unwrap();
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
+        .stage_dataset_write(&ObjectPathBuf::parse("/nums").unwrap(), {
             let mut db = DatasetBuilder::new("");
             db.with_data::<i32>(&data);
             db
@@ -2081,7 +2086,7 @@ fn gather_workload(session: &mut WriteEngine) -> (usize, usize) {
         let mut db = DatasetBuilder::new(&std::format!("n{t}"));
         db.with_data::<f64>(&[2.5f64; 32]).with_shape(&[32]);
         session
-            .stage_created_dataset(&ObjectPathBuf::parse(&std::format!("/n{t}")), db)
+            .stage_created_dataset(&ObjectPathBuf::parse(&std::format!("/n{t}")).unwrap(), db)
             .unwrap();
     }
     let appends = disk_log::take_write_ranges().len();

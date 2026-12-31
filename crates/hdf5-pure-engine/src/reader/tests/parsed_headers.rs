@@ -26,7 +26,11 @@ fn parsed_headers_reject_a_different_source_or_address(#[case] other_source: boo
         )
     };
     let err = recipient
-        .dataset_at(address, ObjectPathBuf::parse("values"), Some(parsed))
+        .dataset_at(
+            address,
+            ObjectPathBuf::parse("values").unwrap(),
+            Some(parsed),
+        )
         .unwrap_err();
     let Error::Format(FormatError::Internal(reason)) = err else {
         panic!("expected Internal, got {err:?}");
@@ -54,7 +58,11 @@ fn parsed_headers_read_metadata_again_after_an_in_place_change() {
     assert_eq!(dataset.shape().unwrap(), [0]);
     dataset.append(&[17_i32, 29]).unwrap();
     let fresh = file
-        .dataset_at(address, ObjectPathBuf::parse("values"), Some(parsed))
+        .dataset_at(
+            address,
+            ObjectPathBuf::parse("values").unwrap(),
+            Some(parsed),
+        )
         .unwrap();
     assert_eq!(fresh.shape().unwrap(), [2]);
     assert_eq!(fresh.read::<i32>().unwrap(), [17, 29]);

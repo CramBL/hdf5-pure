@@ -761,7 +761,7 @@ fn finite_index_locate_and_append_skips_unrelated_dataset_bytes(
         AccessMode::ReadOnly,
         &store.superblock,
         store.widths(),
-        &ObjectPath::parse("other"),
+        &ObjectPath::parse("other").unwrap(),
     )
     .unwrap();
     let other_walk =
@@ -969,7 +969,7 @@ fn single_chunk_plans_reject_a_different_dataset_before_allocating() {
         AccessMode::ReadOnly,
         &store.superblock,
         store.widths(),
-        &ObjectPath::parse("other"),
+        &ObjectPath::parse("other").unwrap(),
     )
     .unwrap();
     let mut second =

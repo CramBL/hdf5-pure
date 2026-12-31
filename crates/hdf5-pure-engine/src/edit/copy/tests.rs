@@ -203,8 +203,8 @@ fn prepare_copy_from_reads_subtree_from_opened_source(#[case] resident: bool) {
         &opened,
         &located.superblock,
         AccessMode::ReadOnly,
-        &ObjectPathBuf::parse("values"),
-        &ObjectPathBuf::parse("copied"),
+        &ObjectPathBuf::parse("values").unwrap(),
+        &ObjectPathBuf::parse("copied").unwrap(),
     )
     .unwrap();
     assert!(tree.descendants.is_empty());
@@ -265,8 +265,8 @@ fn prepare_copy_from_rejects_invalid_source_or_paths(
         &opened,
         &located.superblock,
         AccessMode::ReadOnly,
-        &ObjectPathBuf::parse(src),
-        &ObjectPathBuf::parse(dst),
+        &ObjectPathBuf::parse(src).unwrap(),
+        &ObjectPathBuf::parse(dst).unwrap(),
     ) else {
         panic!("invalid cross-file copy request must be rejected");
     };

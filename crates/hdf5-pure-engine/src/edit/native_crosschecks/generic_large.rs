@@ -68,7 +68,7 @@ fn native_generic_large_reclamation_keeps_partial_tails_unavailable() {
         engine.object_header_free_spans(&large).unwrap(),
         [(range, FreeClass::Dead)]
     );
-    engine.delete(&ObjectPathBuf::parse("/d")).unwrap();
+    engine.delete(&ObjectPathBuf::parse("/d").unwrap()).unwrap();
     engine.commit().unwrap();
     engine.assert_generic_large_tails(tail, padding);
     drop(engine);

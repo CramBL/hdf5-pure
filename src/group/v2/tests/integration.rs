@@ -59,7 +59,7 @@ fn path_navigation_uses_the_opened_image_context(#[case] source_backed: bool) {
     let mut superblock = file.superblock().clone();
     let addresses = AddressMap::from_effective_base(superblock.base_address());
     superblock.set_base_address(BaseAddress::new(2048));
-    let path = ObjectPath::parse("group/data");
+    let path = ObjectPath::parse("group/data").unwrap();
 
     let object_at = if source_backed {
         resolve_path_any(
@@ -160,7 +160,7 @@ fn integration_v2_groups_temperature() {
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
-        &ObjectPath::parse("sensors/temperature"),
+        &ObjectPath::parse("sensors/temperature").unwrap(),
     )
     .unwrap();
     let hdr = crate::object_header::parse(
@@ -200,7 +200,7 @@ fn integration_v2_groups_humidity() {
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
-        &ObjectPath::parse("sensors/humidity"),
+        &ObjectPath::parse("sensors/humidity").unwrap(),
     )
     .unwrap();
     let hdr = crate::object_header::parse(
@@ -240,7 +240,7 @@ fn integration_v2_many_links() {
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
-        &ObjectPath::parse("dataset_015"),
+        &ObjectPath::parse("dataset_015").unwrap(),
     )
     .unwrap();
     let hdr = crate::object_header::parse(
@@ -280,7 +280,7 @@ fn integration_resolve_path_any_v1() {
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
-        &ObjectPath::parse("group1/values"),
+        &ObjectPath::parse("group1/values").unwrap(),
     )
     .unwrap();
     let hdr = crate::object_header::parse(
@@ -320,7 +320,7 @@ fn integration_resolve_path_any_v2() {
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
-        &ObjectPath::parse("sensors/temperature"),
+        &ObjectPath::parse("sensors/temperature").unwrap(),
     )
     .unwrap();
     let hdr = crate::object_header::parse(

@@ -201,19 +201,21 @@ fn fragmented_replacements_preserve_uncertain_ownership(
 
 /// Stages a fragmented replacement and an in-place value update.
 fn stage(engine: &mut WriteEngine) {
-    engine.delete(&ObjectPathBuf::parse("spacer0")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("spacer0").unwrap())
+        .unwrap();
     let mut builder = DatasetBuilder::new("spacer0");
     builder
         .with_data::<i32>(&values())
         .with_chunks(&[64])
         .with_maxshape(&[MaxExtent::unlimited()]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("spacer0"), builder)
+        .stage_created_dataset(&ObjectPathBuf::parse("spacer0").unwrap(), builder)
         .unwrap();
     let mut update = DatasetBuilder::new("spacer1");
     update.with_data::<i32>(&[53; 72]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("spacer1"), update)
+        .stage_dataset_write(&ObjectPathBuf::parse("spacer1").unwrap(), update)
         .unwrap();
 }
 

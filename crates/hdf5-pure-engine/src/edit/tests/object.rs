@@ -406,7 +406,7 @@ fn reference_targets_resolve_equivalent_path_spellings(#[case] spelling: &str) {
     let empty_paths = BTreeSet::new();
     let resolve = |prior_paths: &BTreeSet<ObjectPathBuf>, add_targets: &[ObjectPathBuf]| {
         creations::resolve_fixed_reference_target(
-            &ObjectRefTarget::Path(ObjectPathBuf::parse(spelling)),
+            &ObjectRefTarget::Path(ObjectPathBuf::parse(spelling).unwrap()),
             prior_paths,
             &empty_paths,
             &empty_paths,
@@ -423,21 +423,21 @@ fn reference_targets_resolve_equivalent_path_spellings(#[case] spelling: &str) {
         )
     };
 
-    let prior_paths = BTreeSet::from([ObjectPathBuf::parse("a/b")]);
+    let prior_paths = BTreeSet::from([ObjectPathBuf::parse("a/b").unwrap()]);
     assert_eq!(
         resolve(&prior_paths, &[]).unwrap(),
-        ReferenceTarget::Placed(ObjectPathBuf::parse("a/b"))
+        ReferenceTarget::Placed(ObjectPathBuf::parse("a/b").unwrap())
     );
     assert_eq!(
-        resolve(&prior_paths, &[ObjectPathBuf::parse("a/b")]).unwrap(),
-        ReferenceTarget::Placed(ObjectPathBuf::parse("a/b"))
+        resolve(&prior_paths, &[ObjectPathBuf::parse("a/b").unwrap()]).unwrap(),
+        ReferenceTarget::Placed(ObjectPathBuf::parse("a/b").unwrap())
     );
     assert_eq!(
         resolve(&BTreeSet::new(), &[]).unwrap(),
         ReferenceTarget::Existing(RelativeAddress::new(UNDEF))
     );
 
-    let err = resolve(&BTreeSet::new(), &[ObjectPathBuf::parse("a/b")]).unwrap_err();
+    let err = resolve(&BTreeSet::new(), &[ObjectPathBuf::parse("a/b").unwrap()]).unwrap_err();
     let Error::EditUnsupported(reason) = &err else {
         panic!("expected EditUnsupported, got {err:?}");
     };
@@ -1600,7 +1600,7 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
         session.opened_source().physical_view(),
         AccessMode::ReadWrite,
         session.context.superblock(),
-        &ObjectPath::parse("d"),
+        &ObjectPath::parse("d").unwrap(),
     )
     .map_err(Error::from)
     .unwrap_err();
@@ -1786,7 +1786,7 @@ fn copied_subtrees_use_the_opened_signature(#[case] encoded_base: usize, #[case]
     FileBuilder::new().write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine.staged.push(StagedOp::CopyObjectFrom(
-        ObjectPathBuf::parse("copied"),
+        ObjectPathBuf::parse("copied").unwrap(),
         tree,
     ));
     engine.commit().unwrap();

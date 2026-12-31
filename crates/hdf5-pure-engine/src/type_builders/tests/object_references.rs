@@ -17,7 +17,7 @@ fn chunked_reference_patches_preserve_embedded_values(#[case] embedded: bool) {
         .create_dataset("probe")
         .with_path_references(&["target"]);
     let targets = vec![
-        ObjectRefTarget::Path(ObjectPathBuf::parse("target")),
+        ObjectRefTarget::Path(ObjectPathBuf::parse("target").unwrap()),
         ObjectRefTarget::Raw(RelativeAddress::new(0)),
         ObjectRefTarget::Raw(RelativeAddress::new(u64::MAX)),
     ];

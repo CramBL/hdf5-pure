@@ -558,9 +558,11 @@ fn persistent_page_session_buffered_finalize_persist_rollback_preserves_committe
     let mut created = DatasetBuilder::new("");
     created.with_data::<u8>(&[0x77; 128]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("buffered_commit"), created)
+        .stage_created_dataset(&ObjectPathBuf::parse("buffered_commit").unwrap(), created)
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("removable")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("removable").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     assert!(engine.fsm_dirty);
     let len_before = engine.image.len();
@@ -857,9 +859,11 @@ fn finalize_persist_rollback_preserves_committed_and_vlen_overwrite_heaps(
     let mut strings = DatasetBuilder::new("");
     strings.with_vlen_strings(&["replacement", "strings"]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("strings"), strings)
+        .stage_dataset_write(&ObjectPathBuf::parse("strings").unwrap(), strings)
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("removable")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("removable").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     assert!(engine.committed);
     assert!(!engine.vl_overwrite_heaps.is_empty());
@@ -979,7 +983,9 @@ fn prepare_persistent_page_engine(
                 Some(buffering),
                 MetadataCacheConfig::disabled(),
             );
-            engine.delete(&ObjectPathBuf::parse("removable")).unwrap();
+            engine
+                .delete(&ObjectPathBuf::parse("removable").unwrap())
+                .unwrap();
             engine.commit().unwrap();
             assert!(engine.fsm_dirty);
             engine
@@ -1001,14 +1007,16 @@ fn prepare_persistent_page_engine(
                 Some(buffering),
                 MetadataCacheConfig::disabled(),
             );
-            engine.delete(&ObjectPathBuf::parse("spare")).unwrap();
+            engine
+                .delete(&ObjectPathBuf::parse("spare").unwrap())
+                .unwrap();
             engine.commit().unwrap();
             engine.finalize_persist().unwrap();
             let mut append = AppendBuilder::new();
             append.append::<i32>(&[3]);
             engine
                 .append_inplace_gathered(
-                    AppendTarget::Path(&ObjectPathBuf::parse("values")),
+                    AppendTarget::Path(&ObjectPathBuf::parse("values").unwrap()),
                     &append,
                 )
                 .unwrap();
@@ -1036,12 +1044,12 @@ fn prepare_persistent_fsm_aggr_engine(path: &Path, buffering: WriteBuffering) ->
     let mut keep = DatasetBuilder::new("");
     keep.with_data::<u8>(&[0x11; 256]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("keep"), keep)
+        .stage_created_dataset(&ObjectPathBuf::parse("keep").unwrap(), keep)
         .unwrap();
     let mut added = DatasetBuilder::new("");
     added.with_data::<u8>(&[0x55; 64]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("added"), added)
+        .stage_created_dataset(&ObjectPathBuf::parse("added").unwrap(), added)
         .unwrap();
     engine.commit().unwrap();
     assert!(engine.aggregation.is_some());

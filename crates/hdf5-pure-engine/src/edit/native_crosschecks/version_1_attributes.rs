@@ -46,16 +46,19 @@ fn conversion_rejection_preserves_bytes_and_values_and_discards_the_batch(
     drop(reader);
     let mut engine = edit_test_util::open_engine(&path);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("valid"), i32_dataset(&[23]))
+        .stage_created_dataset(&ObjectPathBuf::parse("valid").unwrap(), i32_dataset(&[23]))
         .unwrap();
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("g/d"), i32_dataset(&[29]))
+        .stage_created_dataset(&ObjectPathBuf::parse("g/d").unwrap(), i32_dataset(&[29]))
         .unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("valid_group"))
+        .create_group(&ObjectPathBuf::parse("valid_group").unwrap())
         .unwrap();
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("original"), i32_dataset(&[53, 59]))
+        .stage_dataset_write(
+            &ObjectPathBuf::parse("original").unwrap(),
+            i32_dataset(&[53, 59]),
+        )
         .unwrap();
     let free = engine
         .space

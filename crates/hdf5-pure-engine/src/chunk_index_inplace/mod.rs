@@ -4650,7 +4650,7 @@ mod tests {
             AccessMode::ReadOnly,
             &store.superblock,
             store.widths,
-            &ObjectPath::parse("d"),
+            &ObjectPath::parse("d").unwrap(),
         )
         .map(PhysicalAddress::new)
         .map(ObjectId::new)
@@ -4734,7 +4734,7 @@ mod tests {
             AccessMode::ReadOnly,
             &store.superblock,
             crate::file_writer::WIDTHS,
-            &ObjectPath::parse("d"),
+            &ObjectPath::parse("d").unwrap(),
         )
         .unwrap();
         store.reset_counters();
@@ -4974,7 +4974,7 @@ mod tests {
             AccessMode::ReadOnly,
             &store.superblock,
             crate::file_writer::WIDTHS,
-            &ObjectPath::parse("d"),
+            &ObjectPath::parse("d").unwrap(),
         )
         .unwrap();
 
@@ -5753,7 +5753,7 @@ mod tests {
                     AccessMode::ReadOnly,
                     &store.superblock,
                     store.widths,
-                    &ObjectPath::parse("e"),
+                    &ObjectPath::parse("e").unwrap(),
                 )
                 .unwrap();
                 let mut other = edit::locate_dataset_state(

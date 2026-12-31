@@ -45,7 +45,7 @@ fn file_with_dataset_attrs() {
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
-        &ObjectPath::parse("data"),
+        &ObjectPath::parse("data").unwrap(),
     )
     .unwrap();
     let hdr = object_header::parse(
@@ -101,7 +101,7 @@ fn sub_group_carries_no_timestamps() {
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
-        &ObjectPath::parse("grp"),
+        &ObjectPath::parse("grp").unwrap(),
     )
     .unwrap();
     let hdr = object_header::parse(

@@ -440,15 +440,19 @@ fn root_symbol_table_conversion_clears_superblock_scratch_pad_before_switch_recl
     let mut added = DatasetBuilder::new("added");
     added.with_data::<i32>(&[100, 200]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("added"), added)
+        .stage_created_dataset(&ObjectPathBuf::parse("added").unwrap(), added)
         .unwrap();
     let mut replacement = DatasetBuilder::new("replace");
     replacement.with_data::<i32>(&[300, 400]);
-    engine.delete(&ObjectPathBuf::parse("replace")).unwrap();
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("replace"), replacement)
+        .delete(&ObjectPathBuf::parse("replace").unwrap())
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("remove")).unwrap();
+    engine
+        .stage_created_dataset(&ObjectPathBuf::parse("replace").unwrap(), replacement)
+        .unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("remove").unwrap())
+        .unwrap();
     engine.plan_fixed_header_edits().unwrap();
 
     disk_log::start();
@@ -641,7 +645,7 @@ fn root_symbol_table_conversion_to_dense_links_stays_fixed_and_reclaims_old_stor
         let mut ds = DatasetBuilder::new(&name);
         ds.with_data::<i32>(&[idx]);
         engine
-            .stage_created_dataset(&ObjectPathBuf::parse(&name), ds)
+            .stage_created_dataset(&ObjectPathBuf::parse(&name).unwrap(), ds)
             .unwrap();
     }
     engine.plan_fixed_header_edits().unwrap();
@@ -712,7 +716,7 @@ fn undersized_32_byte_v1_root_symbol_table_relocates_once_clears_superblock_tail
     let mut added = DatasetBuilder::new("added");
     added.with_data::<i32>(&[42]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("added"), added)
+        .stage_created_dataset(&ObjectPathBuf::parse("added").unwrap(), added)
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     disk_log::start();
@@ -729,7 +733,7 @@ fn undersized_32_byte_v1_root_symbol_table_relocates_once_clears_superblock_tail
     let mut second = DatasetBuilder::new("second");
     second.with_data::<i32>(&[99]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("second"), second)
+        .stage_created_dataset(&ObjectPathBuf::parse("second").unwrap(), second)
         .unwrap();
     engine.commit().unwrap();
     assert_eq!(
@@ -861,13 +865,13 @@ fn nested_symbol_table_clears_parent_snod_scratch_pad_before_switch_and_survives
     let mut child_ds = DatasetBuilder::new("new_leaf");
     child_ds.with_data::<i32>(&[4, 5]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("sub/new_leaf"), child_ds)
+        .stage_created_dataset(&ObjectPathBuf::parse("sub/new_leaf").unwrap(), child_ds)
         .unwrap();
     if convert_parent_too {
         let mut root_ds = DatasetBuilder::new("top");
         root_ds.with_data::<i32>(&[9]);
         engine
-            .stage_created_dataset(&ObjectPathBuf::parse("top"), root_ds)
+            .stage_created_dataset(&ObjectPathBuf::parse("top").unwrap(), root_ds)
             .unwrap();
     }
     engine.plan_fixed_header_edits().unwrap();
@@ -1100,7 +1104,7 @@ fn sector_straddling_snod_entry_clears_cache_type_then_barrier_then_scratch_pad_
     let mut added = DatasetBuilder::new("extra");
     added.with_data::<i32>(&[33, 44]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("sub/extra"), added)
+        .stage_created_dataset(&ObjectPathBuf::parse("sub/extra").unwrap(), added)
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
 
@@ -1280,11 +1284,13 @@ fn multi_link_or_zero_count_symbol_table_rejects_conversion_in_phase_zero_with_z
                 let mut ds = DatasetBuilder::new("extra");
                 ds.with_data::<i32>(&[7]);
                 engine
-                    .stage_created_dataset(&ObjectPathBuf::parse("g1/extra"), ds)
+                    .stage_created_dataset(&ObjectPathBuf::parse("g1/extra").unwrap(), ds)
                     .unwrap();
             }
             LinkOp::Delete => {
-                engine.delete(&ObjectPathBuf::parse("g1/leaf")).unwrap();
+                engine
+                    .delete(&ObjectPathBuf::parse("g1/leaf").unwrap())
+                    .unwrap();
             }
         }
         disk_log::start();
@@ -1303,7 +1309,11 @@ fn multi_link_or_zero_count_symbol_table_rejects_conversion_in_phase_zero_with_z
     if reference_count == 2 {
         let mut engine = open_always_unbuffered(&path);
         engine
-            .set_group_attr(&ObjectPathBuf::parse("g1"), "note", AttrValue::I32(55))
+            .set_group_attr(
+                &ObjectPathBuf::parse("g1").unwrap(),
+                "note",
+                AttrValue::I32(55),
+            )
             .unwrap();
         engine.plan_fixed_header_edits().unwrap();
         engine.commit().unwrap();
@@ -1391,7 +1401,7 @@ fn symbol_table_reached_through_symbolic_link_rejects_conversion_in_phase_zero()
     let mut ds = DatasetBuilder::new("extra");
     ds.with_data::<i32>(&[6]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("alias/extra"), ds)
+        .stage_created_dataset(&ObjectPathBuf::parse("alias/extra").unwrap(), ds)
         .unwrap();
     disk_log::start();
     let err = engine.commit().unwrap_err();
@@ -1562,7 +1572,9 @@ fn deleting_symbol_table_subtree_reclaims_storage_decrements_surviving_hard_link
     );
 
     let mut engine = open_always_unbuffered(&path);
-    engine.delete(&ObjectPathBuf::parse("doomed")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("doomed").unwrap())
+        .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
 
@@ -1725,7 +1737,11 @@ fn undersized_v1_child_under_multi_link_symbol_table_parent_rejects_in_phase_zer
 
         let mut engine = open_always_unbuffered(&path);
         engine
-            .set_group_attr(&ObjectPathBuf::parse("p1/child"), "tag", AttrValue::I32(77))
+            .set_group_attr(
+                &ObjectPathBuf::parse("p1/child").unwrap(),
+                "tag",
+                AttrValue::I32(77),
+            )
             .unwrap();
         if expect_ok {
             engine.plan_fixed_header_edits().unwrap();
@@ -1830,7 +1846,7 @@ fn v2_object_header_with_symbol_table_converts_at_fixed_v2_chunk_zero() {
     let mut added = DatasetBuilder::new("new_ds");
     added.with_data::<i32>(&[56]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("sym_v2/new_ds"), added)
+        .stage_created_dataset(&ObjectPathBuf::parse("sym_v2/new_ds").unwrap(), added)
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();

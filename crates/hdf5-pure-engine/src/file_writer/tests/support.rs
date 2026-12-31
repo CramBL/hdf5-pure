@@ -229,7 +229,7 @@ pub(super) fn read_dataset_f64(bytes: &[u8], path: &str) -> Vec<f64> {
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
-        &ObjectPath::parse(path),
+        &ObjectPath::parse(path).unwrap(),
     )
     .unwrap();
     let hdr = object_header::parse(

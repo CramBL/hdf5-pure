@@ -209,20 +209,20 @@ fn creating_nested_groups_and_diverse_datasets_places_sector_contained_headers_w
 
     let mut engine = open_rw_engine(&path);
     engine
-        .create_group(&ObjectPathBuf::parse("nested"))
+        .create_group(&ObjectPathBuf::parse("nested").unwrap())
         .unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("nested/a"))
+        .create_group(&ObjectPathBuf::parse("nested/a").unwrap())
         .unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("nested/a/b"))
+        .create_group(&ObjectPathBuf::parse("nested/a/b").unwrap())
         .unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("nested"))
+        .create_group(&ObjectPathBuf::parse("nested").unwrap())
         .unwrap();
     engine
         .set_group_attr(
-            &ObjectPathBuf::parse("nested/a"),
+            &ObjectPathBuf::parse("nested/a").unwrap(),
             "label",
             AttrValue::I64(42),
         )
@@ -231,7 +231,7 @@ fn creating_nested_groups_and_diverse_datasets_places_sector_contained_headers_w
     let mut contiguous = DatasetBuilder::new("cont");
     contiguous.with_data::<i32>(&[3, 4, 5]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("existing/cont"), contiguous)
+        .stage_created_dataset(&ObjectPathBuf::parse("existing/cont").unwrap(), contiguous)
         .unwrap();
 
     let mut chunked = DatasetBuilder::new("chunked");
@@ -243,37 +243,40 @@ fn creating_nested_groups_and_diverse_datasets_places_sector_contained_headers_w
     #[cfg(feature = "deflate")]
     chunked.with_deflate(DeflateLevel::Six);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("nested/a/b/chunked"), chunked)
+        .stage_created_dataset(
+            &ObjectPathBuf::parse("nested/a/b/chunked").unwrap(),
+            chunked,
+        )
         .unwrap();
 
     let mut strings = DatasetBuilder::new("strings");
     strings.with_vlen_strings(&["alpha", "beta"]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("nested/strings"), strings)
+        .stage_created_dataset(&ObjectPathBuf::parse("nested/strings").unwrap(), strings)
         .unwrap();
 
     let mut path_refs = DatasetBuilder::new("path_refs");
     path_refs.with_path_references(&["nested/a/b/chunked", "existing"]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("path_refs"), path_refs)
+        .stage_created_dataset(&ObjectPathBuf::parse("path_refs").unwrap(), path_refs)
         .unwrap();
 
     let mut raw_refs = DatasetBuilder::new("raw_refs");
     raw_refs.with_reference_data(&[existing_before.get() - userblock]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("raw_refs"), raw_refs)
+        .stage_created_dataset(&ObjectPathBuf::parse("raw_refs").unwrap(), raw_refs)
         .unwrap();
 
     let mut overwrite = DatasetBuilder::new("");
     overwrite.with_data::<i32>(&[30, 40]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("sibling"), overwrite)
+        .stage_dataset_write(&ObjectPathBuf::parse("sibling").unwrap(), overwrite)
         .unwrap();
 
     let mut append = AppendBuilder::new();
     append.append::<i32>(&[3, 4]);
     engine
-        .stage_dataset_append(&ObjectPathBuf::parse("appendable"), append)
+        .stage_dataset_append(&ObjectPathBuf::parse("appendable").unwrap(), append)
         .unwrap();
 
     engine.plan_fixed_header_edits().unwrap();
@@ -348,7 +351,7 @@ fn creating_nested_groups_and_diverse_datasets_places_sector_contained_headers_w
 
     engine
         .set_group_attr(
-            &ObjectPathBuf::parse("nested/a/b"),
+            &ObjectPathBuf::parse("nested/a/b").unwrap(),
             "second_commit",
             AttrValue::I32(99),
         )
@@ -581,7 +584,7 @@ fn phase_zero_rejects_libver_violation_with_zero_writes() {
         .with_chunks(&[2])
         .with_maxshape(&[MaxExtent::unlimited()]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("bad"), chunked)
+        .stage_created_dataset(&ObjectPathBuf::parse("bad").unwrap(), chunked)
         .unwrap();
     disk_log::start();
     let error = engine.commit().unwrap_err();
@@ -613,16 +616,18 @@ fn phase_zero_rejects_raw_reference_to_replaced_dying_target_with_zero_writes() 
     let before = fs::read(&path).unwrap();
 
     let mut engine = open_rw_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("target")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("target").unwrap())
+        .unwrap();
     let mut replacement = DatasetBuilder::new("target");
     replacement.with_data::<i32>(&[9, 9]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("target"), replacement)
+        .stage_created_dataset(&ObjectPathBuf::parse("target").unwrap(), replacement)
         .unwrap();
     let mut refs = DatasetBuilder::new("refs");
     refs.with_reference_data(&[target_addr.get()]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("refs"), refs)
+        .stage_created_dataset(&ObjectPathBuf::parse("refs").unwrap(), refs)
         .unwrap();
     disk_log::start();
     let error = engine.commit().unwrap_err();
@@ -679,19 +684,25 @@ fn same_commit_replacement_switches_atomically_under_power_loss_and_reclaims_old
     let base_bytes = fs::read(&path).unwrap();
     let mut engine = open_rw_engine(&path);
     engine.set_sync_policy(SyncPolicy::Always);
-    engine.delete(&ObjectPathBuf::parse("target")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("target").unwrap())
+        .unwrap();
     if replace_with_dataset {
         let mut replacement = DatasetBuilder::new("target");
         replacement.with_data::<i32>(&[99, 100, 101]);
         engine
-            .stage_created_dataset(&ObjectPathBuf::parse("target"), replacement)
+            .stage_created_dataset(&ObjectPathBuf::parse("target").unwrap(), replacement)
             .unwrap();
     } else {
         engine
-            .create_group(&ObjectPathBuf::parse("target"))
+            .create_group(&ObjectPathBuf::parse("target").unwrap())
             .unwrap();
         engine
-            .set_group_attr(&ObjectPathBuf::parse("target"), "kind", AttrValue::I32(123))
+            .set_group_attr(
+                &ObjectPathBuf::parse("target").unwrap(),
+                "kind",
+                AttrValue::I32(123),
+            )
             .unwrap();
     }
     engine.plan_fixed_header_edits().unwrap();
@@ -777,14 +788,20 @@ fn same_commit_replacement_of_shared_target_decrements_count_after_switch_and_me
     let base_bytes = fs::read(&path).unwrap();
     let mut engine = open_rw_engine(&path);
     engine.set_sync_policy(SyncPolicy::Always);
-    engine.delete(&ObjectPathBuf::parse("alias")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("alias").unwrap())
+        .unwrap();
     let mut replacement = DatasetBuilder::new("alias");
     replacement.with_data::<i32>(&[500, 600]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("alias"), replacement)
+        .stage_created_dataset(&ObjectPathBuf::parse("alias").unwrap(), replacement)
         .unwrap();
     engine
-        .set_dataset_attr(&ObjectPathBuf::parse("slot"), "edited", AttrValue::I32(8))
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("slot").unwrap(),
+            "edited",
+            AttrValue::I32(8),
+        )
         .unwrap();
 
     engine.plan_fixed_header_edits().unwrap();
@@ -870,9 +887,11 @@ fn replacing_dying_non_empty_group_commits_on_fixed_headers() {
     builder.write(&path).unwrap();
 
     let mut engine = open_rw_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("doomed")).unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("doomed"))
+        .delete(&ObjectPathBuf::parse("doomed").unwrap())
+        .unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("doomed").unwrap())
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
@@ -897,7 +916,7 @@ fn replacing_session_local_vl_dataset_reclaims_global_heap_collection() {
     let mut vl = DatasetBuilder::new("vl");
     vl.with_vlen_strings(&["session_local_value_one", "session_local_value_two"]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("vl"), vl)
+        .stage_created_dataset(&ObjectPathBuf::parse("vl").unwrap(), vl)
         .unwrap();
     engine.commit().unwrap();
     let vl_addr = PhysicalAddress::new(
@@ -915,11 +934,11 @@ fn replacing_session_local_vl_dataset_reclaims_global_heap_collection() {
         .expect("newly created vl dataset must record session-local global heap ranges");
     assert!(!vl_heaps.is_empty());
 
-    engine.delete(&ObjectPathBuf::parse("vl")).unwrap();
+    engine.delete(&ObjectPathBuf::parse("vl").unwrap()).unwrap();
     let mut replacement = DatasetBuilder::new("vl");
     replacement.with_data::<i32>(&[42]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("vl"), replacement)
+        .stage_created_dataset(&ObjectPathBuf::parse("vl").unwrap(), replacement)
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
@@ -980,11 +999,13 @@ fn replacing_target_with_zero_stored_reference_count_rejects_with_zero_writes() 
 
     let before = fs::read(&path).unwrap();
     let mut engine = open_rw_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("slot")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("slot").unwrap())
+        .unwrap();
     let mut replacement = DatasetBuilder::new("slot");
     replacement.with_data::<i32>(&[5]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("slot"), replacement)
+        .stage_created_dataset(&ObjectPathBuf::parse("slot").unwrap(), replacement)
         .unwrap();
     disk_log::start();
     let error = engine.commit().unwrap_err();
@@ -1013,15 +1034,17 @@ fn multi_stage_revision_reclaims_intermediate_continuation_chunk_past_pre_phase_
     install_hard_link_in_root(&mut engine, "alias", shared_addr);
     let pre_phase_one_len = engine.image.len();
 
-    engine.delete(&ObjectPathBuf::parse("alias")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("alias").unwrap())
+        .unwrap();
     let mut replacement = DatasetBuilder::new("alias");
     replacement.with_data::<i32>(&[1]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("alias"), replacement)
+        .stage_created_dataset(&ObjectPathBuf::parse("alias").unwrap(), replacement)
         .unwrap();
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("slot"),
+            &ObjectPathBuf::parse("slot").unwrap(),
             "large_attr",
             AttrValue::U8Array(vec![0xAB; 2_500]),
         )

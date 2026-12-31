@@ -540,7 +540,7 @@ fn dataset_layout_version(path: &Path, dataset: &str) -> u8 {
         AccessMode::ReadOnly,
         superblock,
         widths,
-        &ObjectPath::parse(dataset),
+        &ObjectPath::parse(dataset).unwrap(),
     )
     .unwrap();
     object_header::parse(

@@ -284,7 +284,9 @@ fn deleting_nested_subtree_with_dense_and_chunked_storage_reclaims_contiguous_st
     };
 
     let mut engine = open_rw_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("subtree")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("subtree").unwrap())
+        .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert!(extent_is_reusable(&engine, contig_range));
@@ -363,7 +365,9 @@ fn deleting_internal_diamond_dag_reclaims_shared_target_once() {
     write_v2_image_with_root(&path, image, root_addr);
 
     let mut engine = open_rw_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("top")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("top").unwrap())
+        .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert!(extent_is_reusable(&engine, shared_raw));
@@ -426,7 +430,9 @@ fn deleting_partially_external_diamond_dag_decrements_shared_target_by_two_and_k
     write_v2_image_with_root(&path, image, root_addr);
 
     let mut engine = open_rw_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("top")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("top").unwrap())
+        .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert!(!extent_overlaps_reusable(&engine, shared_raw));
@@ -547,7 +553,9 @@ fn deleting_parent_link_to_hard_link_cycle_terminates_and_keeps_cycle_live(
     write_v2_image_with_root(&path, image, root_addr);
 
     let mut engine = open_rw_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("cycle")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("cycle").unwrap())
+        .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert!(!extent_overlaps_reusable(&engine, cycle_entry_span));
@@ -597,12 +605,16 @@ fn same_commit_replacement_of_non_empty_group_publishes_atomically_and_reclaims_
     disk_log::start();
     let mut engine = open_rw_engine(&path);
     engine.set_sync_policy(SyncPolicy::Always);
-    engine.delete(&ObjectPathBuf::parse("box")).unwrap();
-    engine.create_group(&ObjectPathBuf::parse("box")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("box").unwrap())
+        .unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("box").unwrap())
+        .unwrap();
     let mut fresh = DatasetBuilder::new("new_leaf");
     fresh.with_data::<i32>(&[99, 100, 101]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("box/new_leaf"), fresh)
+        .stage_created_dataset(&ObjectPathBuf::parse("box/new_leaf").unwrap(), fresh)
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
@@ -676,23 +688,31 @@ fn deletion_merges_stage_3d_decrement_with_edits_to_surviving_shared_dataset_and
     write_v2_image_with_root(&path, image, root_addr);
 
     let mut engine = open_rw_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("d1")).unwrap();
+    engine.delete(&ObjectPathBuf::parse("d1").unwrap()).unwrap();
     engine
-        .set_dataset_attr(&ObjectPathBuf::parse("d2"), "tag", AttrValue::I64(7))
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("d2").unwrap(),
+            "tag",
+            AttrValue::I64(7),
+        )
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("g1")).unwrap();
+    engine.delete(&ObjectPathBuf::parse("g1").unwrap()).unwrap();
     engine
-        .set_group_attr(&ObjectPathBuf::parse("g2"), "gtag", AttrValue::I64(11))
+        .set_group_attr(
+            &ObjectPathBuf::parse("g2").unwrap(),
+            "gtag",
+            AttrValue::I64(11),
+        )
         .unwrap();
     let mut added_child = DatasetBuilder::new("child");
     added_child.with_data::<i32>(&[8, 9]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("g2/child"), added_child)
+        .stage_created_dataset(&ObjectPathBuf::parse("g2/child").unwrap(), added_child)
         .unwrap();
     let mut root_added = DatasetBuilder::new("fresh");
     root_added.with_data::<i32>(&[10]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("fresh"), root_added)
+        .stage_created_dataset(&ObjectPathBuf::parse("fresh").unwrap(), root_added)
         .unwrap();
 
     engine.plan_fixed_header_edits().unwrap();
@@ -805,7 +825,7 @@ fn stage_3c_unlink_precedes_stage_3d_decrement_across_barrier_under_power_loss()
     let target_span = support::read_object_chunks(&engine, target_phys)[0].span;
 
     disk_log::start();
-    engine.delete(&ObjectPathBuf::parse("a")).unwrap();
+    engine.delete(&ObjectPathBuf::parse("a").unwrap()).unwrap();
     engine.commit().unwrap();
     let recording = disk_log::finish();
     drop(engine);
@@ -896,7 +916,7 @@ fn timestamped_decrement_only_target_emits_only_stage_3d_without_stage_3b(#[case
     let target_span = support::read_object_chunks(&engine, target_phys)[0].span;
 
     disk_log::start();
-    engine.delete(&ObjectPathBuf::parse("a")).unwrap();
+    engine.delete(&ObjectPathBuf::parse("a").unwrap()).unwrap();
     engine.commit().unwrap();
     let recording = disk_log::finish();
     drop(engine);
@@ -954,7 +974,9 @@ fn dying_dataset_storage_is_not_overwritten_during_deletion() {
     disk_log::start();
     let mut engine = open_rw_engine(&path);
     engine.set_sync_policy(SyncPolicy::Always);
-    engine.delete(&ObjectPathBuf::parse("doomed")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("doomed").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let recording = disk_log::finish();
     assert!(extent_is_reusable(&engine, doomed_range));
@@ -990,7 +1012,9 @@ fn phase_0_rejects_zero_count_underflow_and_repeated_count_with_zero_writes() {
     let before = fs::read(&zero_path).unwrap();
     disk_log::start();
     let mut engine = open_rw_engine(&zero_path);
-    engine.delete(&ObjectPathBuf::parse("bad")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("bad").unwrap())
+        .unwrap();
     let err = engine.commit().unwrap_err();
     let ops = disk_log::finish().operations;
     drop(engine);
@@ -1021,8 +1045,8 @@ fn phase_0_rejects_zero_count_underflow_and_repeated_count_with_zero_writes() {
     let before = fs::read(&underflow_path).unwrap();
     disk_log::start();
     let mut engine = open_rw_engine(&underflow_path);
-    engine.delete(&ObjectPathBuf::parse("a")).unwrap();
-    engine.delete(&ObjectPathBuf::parse("b")).unwrap();
+    engine.delete(&ObjectPathBuf::parse("a").unwrap()).unwrap();
+    engine.delete(&ObjectPathBuf::parse("b").unwrap()).unwrap();
     let err = engine.commit().unwrap_err();
     let ops = disk_log::finish().operations;
     drop(engine);
@@ -1054,7 +1078,9 @@ fn phase_0_rejects_zero_count_underflow_and_repeated_count_with_zero_writes() {
     let before = fs::read(&repeated_path).unwrap();
     disk_log::start();
     let mut engine = open_rw_engine(&repeated_path);
-    engine.delete(&ObjectPathBuf::parse("dup")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("dup").unwrap())
+        .unwrap();
     let err = engine.commit().unwrap_err();
     let ops = disk_log::finish().operations;
     drop(engine);
@@ -1085,11 +1111,13 @@ fn phase_0_rejects_staged_reference_to_deleted_object_with_zero_writes() {
 
     disk_log::start();
     let mut engine = open_rw_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("target")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("target").unwrap())
+        .unwrap();
     let mut refs = DatasetBuilder::new("refs");
     refs.with_reference_data(&[target_addr]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("refs"), refs)
+        .stage_created_dataset(&ObjectPathBuf::parse("refs").unwrap(), refs)
         .unwrap();
     let err = engine.commit().unwrap_err();
     let ops = disk_log::finish().operations;
@@ -1166,7 +1194,7 @@ fn phase_0_rejects_deleting_object_in_sohm_index_with_zero_writes() {
     disk_log::start();
     let mut engine = open_rw_engine(&path);
     engine
-        .delete(&ObjectPathBuf::parse("shared_target"))
+        .delete(&ObjectPathBuf::parse("shared_target").unwrap())
         .unwrap();
     let err = engine.commit().unwrap_err();
     let ops = disk_log::finish().operations;
@@ -1226,7 +1254,9 @@ fn deleting_v2_group_containing_v1_child_runs_on_fixed_header_path() {
     write_v2_image_with_root(&path, image, root_addr);
 
     let mut engine = open_rw_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("doomed")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("doomed").unwrap())
+        .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
@@ -1261,16 +1291,18 @@ fn session_local_vlen_heaps_are_reclaimed_while_pre_session_heaps_stay_untouched
     let reads: Arc<Mutex<Vec<FileRange>>> = Arc::new(Mutex::new(Vec::new()));
     let mut engine = edit::open_observed_engine(&path, Arc::clone(&reads));
 
-    engine.create_group(&ObjectPathBuf::parse("g")).unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("g").unwrap())
+        .unwrap();
     let mut session_vl = DatasetBuilder::new("vl");
     session_vl.with_vlen_strings(&["session_local_one", "session_local_two"]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("g/vl"), session_vl)
+        .stage_created_dataset(&ObjectPathBuf::parse("g/vl").unwrap(), session_vl)
         .unwrap();
     let mut ceiling = DatasetBuilder::new("ceiling");
     ceiling.with_data::<i32>(&vec![4; 256]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("ceiling"), ceiling)
+        .stage_created_dataset(&ObjectPathBuf::parse("ceiling").unwrap(), ceiling)
         .unwrap();
     engine.commit().unwrap();
 
@@ -1290,8 +1322,10 @@ fn session_local_vlen_heaps_are_reclaimed_while_pre_session_heaps_stay_untouched
     assert!(!session_heaps.is_empty());
 
     reads.lock().unwrap().clear();
-    engine.delete(&ObjectPathBuf::parse("pre_session")).unwrap();
-    engine.delete(&ObjectPathBuf::parse("g")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("pre_session").unwrap())
+        .unwrap();
+    engine.delete(&ObjectPathBuf::parse("g").unwrap()).unwrap();
     engine.commit().unwrap();
     let commit_reads = core::mem::take(&mut *reads.lock().unwrap());
 
@@ -1367,7 +1401,9 @@ fn deleting_subtree_never_reads_or_moves_untouched_siblings_or_ancestors() {
 
     let reads: Arc<Mutex<Vec<FileRange>>> = Arc::new(Mutex::new(Vec::new()));
     let mut engine = edit::open_observed_engine(&path, Arc::clone(&reads));
-    engine.delete(&ObjectPathBuf::parse("doomed")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("doomed").unwrap())
+        .unwrap();
     reads.lock().unwrap().clear();
     engine.commit().unwrap();
     let commit_reads = core::mem::take(&mut *reads.lock().unwrap());
@@ -1405,12 +1441,12 @@ fn surviving_hard_linked_session_local_vlen_dataset_keeps_heap() {
     let mut vl = DatasetBuilder::new("vl");
     vl.with_vlen_strings(&["shared_vl_one", "shared_vl_two"]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("vl"), vl)
+        .stage_created_dataset(&ObjectPathBuf::parse("vl").unwrap(), vl)
         .unwrap();
     let mut ceiling = DatasetBuilder::new("ceiling");
     ceiling.with_data::<i32>(&vec![2; 256]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("ceiling"), ceiling)
+        .stage_created_dataset(&ObjectPathBuf::parse("ceiling").unwrap(), ceiling)
         .unwrap();
     engine.commit().unwrap();
 
@@ -1485,7 +1521,7 @@ fn surviving_hard_linked_session_local_vlen_dataset_keeps_heap() {
         .vl_overwrite_heaps
         .insert(new_target_addr.header_address(), moved_heaps);
 
-    engine.delete(&ObjectPathBuf::parse("vl")).unwrap();
+    engine.delete(&ObjectPathBuf::parse("vl").unwrap()).unwrap();
     engine.commit().unwrap();
     for heap_range in &session_heaps {
         assert!(
@@ -1503,7 +1539,7 @@ fn surviving_hard_linked_session_local_vlen_dataset_keeps_heap() {
     let mut replacement = DatasetBuilder::new("vl_alias");
     replacement.with_vlen_strings(&["overwritten_alias_one", "overwritten_alias_two"]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("vl_alias"), replacement)
+        .stage_dataset_write(&ObjectPathBuf::parse("vl_alias").unwrap(), replacement)
         .unwrap();
     engine.commit().unwrap();
     for heap_range in &session_heaps {
@@ -1529,9 +1565,11 @@ fn surviving_hard_linked_session_local_vlen_dataset_keeps_heap() {
     let mut ceiling2 = DatasetBuilder::new("ceiling2");
     ceiling2.with_data::<i32>(&vec![3; 2_048]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("ceiling2"), ceiling2)
+        .stage_created_dataset(&ObjectPathBuf::parse("ceiling2").unwrap(), ceiling2)
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("vl_alias")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("vl_alias").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     for heap_range in &replaced_heaps {
         assert!(
@@ -1618,11 +1656,11 @@ fn open_rw_and_commit_do_not_read_untouched_sibling_headers(#[case] kind: Fixtur
     let mut created = DatasetBuilder::new("created");
     created.with_data::<i32>(&[70, 80, 90]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("created"), created)
+        .stage_created_dataset(&ObjectPathBuf::parse("created").unwrap(), created)
         .unwrap();
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("target_attr"),
+            &ObjectPathBuf::parse("target_attr").unwrap(),
             "tag",
             AttrValue::I64(99),
         )
@@ -1630,10 +1668,13 @@ fn open_rw_and_commit_do_not_read_untouched_sibling_headers(#[case] kind: Fixtur
     let mut overwritten = DatasetBuilder::new("target_overwrite");
     overwritten.with_data::<i32>(&[300, 400]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("target_overwrite"), overwritten)
+        .stage_dataset_write(
+            &ObjectPathBuf::parse("target_overwrite").unwrap(),
+            overwritten,
+        )
         .unwrap();
     engine
-        .delete(&ObjectPathBuf::parse("target_delete"))
+        .delete(&ObjectPathBuf::parse("target_delete").unwrap())
         .unwrap();
     engine.commit().unwrap();
     let commit_reads = core::mem::take(&mut *reads.lock().unwrap());

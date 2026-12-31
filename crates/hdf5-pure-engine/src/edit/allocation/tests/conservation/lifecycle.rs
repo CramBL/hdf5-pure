@@ -839,14 +839,16 @@ fn actual_truncation_failure_preserves_published_source_bounds(
     let mut tail = DatasetBuilder::new("tail");
     tail.with_data::<u8>(&vec![17; 262_144]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("tail"), tail)
+        .stage_created_dataset(&ObjectPathBuf::parse("tail").unwrap(), tail)
         .unwrap();
     engine.commit().unwrap();
     engine.close_session(false).unwrap();
     drop(engine);
     let base = fs::read(&path).unwrap();
     let mut writer = open_engine(&path, policy);
-    writer.delete(&ObjectPathBuf::parse("tail")).unwrap();
+    writer
+        .delete(&ObjectPathBuf::parse("tail").unwrap())
+        .unwrap();
     disk_log::start();
     writer.commit().unwrap();
     writer.close_session(false).unwrap();
@@ -898,7 +900,9 @@ fn actual_truncation_failure_preserves_published_source_bounds(
     assert_eq!(Observation::read(&before).eof, length);
     fs::write(&path, &base).unwrap();
     let mut writer = open_engine(&path, policy);
-    writer.delete(&ObjectPathBuf::parse("tail")).unwrap();
+    writer
+        .delete(&ObjectPathBuf::parse("tail").unwrap())
+        .unwrap();
     disk_log::start();
     disk_log::fail_resize_after(
         control.events[..event]

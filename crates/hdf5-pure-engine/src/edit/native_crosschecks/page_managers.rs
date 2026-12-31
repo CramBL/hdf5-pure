@@ -40,7 +40,7 @@ fn native_page_buffer_reads_repeated_metadata_publications(
         .unwrap()
     };
     let mut engine = open();
-    engine.delete(&ObjectPathBuf::parse("d2")).unwrap();
+    engine.delete(&ObjectPathBuf::parse("d2").unwrap()).unwrap();
     engine.commit().unwrap();
     engine.finalize_persist().unwrap();
     let first = inspect(&engine, page);

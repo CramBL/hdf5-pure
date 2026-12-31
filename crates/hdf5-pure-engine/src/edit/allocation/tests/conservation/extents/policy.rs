@@ -74,7 +74,9 @@ fn append_publication_preserves_configured_section_threshold(
     drop(reader);
     let before_free = Space::read(&fs::read(&path).unwrap()).free;
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    engine.delete(&ObjectPathBuf::parse("scratch")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("scratch").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     engine.close_session(false).unwrap();
     drop(engine);
@@ -148,7 +150,7 @@ fn confirmed_deletion_reclaims_a_trailing_allocation(#[case] strategy: FileSpace
     let mut tail = DatasetBuilder::new("tail");
     tail.with_data::<u8>(&vec![17; 131_072]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("tail"), tail)
+        .stage_created_dataset(&ObjectPathBuf::parse("tail").unwrap(), tail)
         .unwrap();
     engine.commit().unwrap();
     engine.close_session(false).unwrap();
@@ -157,7 +159,9 @@ fn confirmed_deletion_reclaims_a_trailing_allocation(#[case] strategy: FileSpace
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine.set_sync_policy(SyncPolicy::OnClose);
     disk_log::start();
-    engine.delete(&ObjectPathBuf::parse("tail")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("tail").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     engine.close_session(false).unwrap();
     drop(engine);
@@ -344,7 +348,10 @@ fn page_buffered_index_creation_preserves_complete_extents(#[case] paged: bool) 
         let mut append = AppendBuilder::new();
         append.append::<i32>(data);
         engine
-            .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &append)
+            .append_inplace_gathered(
+                AppendTarget::Path(&ObjectPathBuf::parse("d").unwrap()),
+                &append,
+            )
             .unwrap();
         let before = engine.disk_bytes().unwrap();
         drop(engine);

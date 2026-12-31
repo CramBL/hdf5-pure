@@ -611,7 +611,7 @@ fn inline_attrs_below_threshold() {
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
-        &ObjectPath::parse("data"),
+        &ObjectPath::parse("data").unwrap(),
     )
     .unwrap();
     let hdr = crate::object_header::parse(
@@ -846,7 +846,7 @@ impl AttributeOwner<'_> {
             AttributeForm::CommittedVerbatim | AttributeForm::Verbatim => {
                 let message = type_builders::build_attr_message(name, &value).unwrap();
                 let path = matches!(form, AttributeForm::CommittedVerbatim)
-                    .then(|| ObjectTarget::Path(ObjectPathBuf::parse("integer_type")));
+                    .then(|| ObjectTarget::Path(ObjectPathBuf::parse("integer_type").unwrap()));
                 match self {
                     Self::Dataset(owner) => {
                         owner.set_attr_verbatim(message, path);
@@ -861,7 +861,7 @@ impl AttributeOwner<'_> {
                     .unwrap()
                     .to_vec();
                 let path = matches!(form, AttributeForm::CommittedVarLenVerbatim)
-                    .then(|| ObjectTarget::Path(ObjectPathBuf::parse("string_type")));
+                    .then(|| ObjectTarget::Path(ObjectPathBuf::parse("string_type").unwrap()));
                 match self {
                     Self::Dataset(owner) => {
                         owner

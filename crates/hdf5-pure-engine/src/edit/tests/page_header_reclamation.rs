@@ -39,7 +39,7 @@ fn deleting_a_generic_large_continuation_keeps_its_partial_tail_out_of_small_fre
             (range(1_536, 4_158), FreeClass::Dead)
         ],
     );
-    engine.delete(&ObjectPathBuf::parse("/d")).unwrap();
+    engine.delete(&ObjectPathBuf::parse("/d").unwrap()).unwrap();
     engine.commit().unwrap();
     engine.finalize_persist().unwrap();
     assert_large_header_tail(&engine);
@@ -95,7 +95,11 @@ fn header_classification_uses_stored_alignment_and_preserves_physical_extents(
         "{error:?}"
     );
     engine
-        .set_group_attr(&ObjectPathBuf::parse("/"), "changed", AttrValue::I32(9))
+        .set_group_attr(
+            &ObjectPathBuf::parse("/").unwrap(),
+            "changed",
+            AttrValue::I32(9),
+        )
         .unwrap();
     engine.commit().unwrap();
     drop(engine);
@@ -130,7 +134,9 @@ fn deleting_a_small_header_preserves_metadata_reuse(#[values(512, 4_096, 8_192)]
         .unwrap();
     assert_eq!(spans.len(), 1);
     assert!(spans[0].length() < page);
-    engine.delete(&ObjectPathBuf::parse("/victim")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("/victim").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let metadata: Vec<_> = engine
         .space

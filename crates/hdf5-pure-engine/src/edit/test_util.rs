@@ -276,7 +276,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
         .collect();
     drop(reader);
 
-    let object = ObjectPathBuf::parse("/g");
+    let object = ObjectPathBuf::parse("/g").unwrap();
     let mut session = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     let resolve = |object_path: &ObjectPathBuf| {
         hdf5_pure_metadata::__private::group::v2::resolve_path_any(
@@ -365,7 +365,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
         .chain(link_storage)
         .chain(data_blocks)
         .chain(link_names.iter().flat_map(|link_name| {
-            let child = resolve(&ObjectPathBuf::parse(&format!("/g/{link_name}")));
+            let child = resolve(&ObjectPathBuf::parse(&format!("/g/{link_name}")).unwrap());
             reclaim::meta_spans(session.oh_chunk_spans(PhysicalAddress::new(child)).unwrap())
         }))
         .collect();
@@ -409,7 +409,10 @@ impl WriteEngine {
     ) -> Result<(), Error> {
         let mut append = AppendBuilder::new();
         append.append::<i32>(values);
-        self.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse(dataset)), &append)
+        self.append_inplace_gathered(
+            AppendTarget::Path(&ObjectPathBuf::parse(dataset).unwrap()),
+            &append,
+        )
     }
 
     /// Reads the complete file through the editing session's retained backing store.
@@ -589,7 +592,7 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
         s.opened_source().physical_view(),
         AccessMode::ReadWrite,
         s.context.superblock(),
-        &ObjectPath::parse("victim"),
+        &ObjectPath::parse("victim").unwrap(),
     )
     .unwrap();
     let index_spans = s
@@ -629,11 +632,11 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
     }
     meta_pages.sort_unstable();
     meta_pages.dedup();
-    s.delete(&ObjectPathBuf::parse("/victim")).unwrap();
+    s.delete(&ObjectPathBuf::parse("/victim").unwrap()).unwrap();
     s.commit().unwrap();
     let mut db = DatasetBuilder::new("added");
     db.with_data::<f64>(&[2.5f64; 8]).with_shape(&[8]);
-    s.stage_created_dataset(&ObjectPathBuf::parse("/added"), db)
+    s.stage_created_dataset(&ObjectPathBuf::parse("/added").unwrap(), db)
         .unwrap();
     s.commit().unwrap();
     drop(s);

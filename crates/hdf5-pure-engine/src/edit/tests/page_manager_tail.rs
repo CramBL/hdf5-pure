@@ -75,7 +75,10 @@ fn final_typed_manager_sections_survive_commit_finalization_and_reopen(
         let mut dataset = DatasetBuilder::new("");
         dataset.with_data::<u8>(&[9; 100]);
         engine
-            .stage_created_dataset(&ObjectPathBuf::parse(&format!("added{index}")), dataset)
+            .stage_created_dataset(
+                &ObjectPathBuf::parse(&format!("added{index}")).unwrap(),
+                dataset,
+            )
             .unwrap();
         engine.commit().unwrap();
         engine.finalize_persist().unwrap();
@@ -124,7 +127,9 @@ fn append_ownership_publication_and_finalization_persist_their_final_sections() 
         .with_data::<u8>(&vec![3; 16_384]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    engine.delete(&ObjectPathBuf::parse("hole")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("hole").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let mut store = engine.store();
     let allocation = store.allocate(&[1; 4_096], AllocationClass::Raw).unwrap();
@@ -202,7 +207,7 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine
         .set_group_attr(
-            &ObjectPathBuf::parse("/"),
+            &ObjectPathBuf::parse("/").unwrap(),
             "large",
             AttrValue::U8Array(vec![1; 700]),
         )
@@ -450,14 +455,16 @@ fn stage_batch(engine: &mut WriteEngine) {
     let mut dataset = DatasetBuilder::new("");
     dataset.with_data::<u8>(&[9; 100]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("added"), dataset)
+        .stage_created_dataset(&ObjectPathBuf::parse("added").unwrap(), dataset)
         .unwrap();
     let mut dataset = DatasetBuilder::new("");
     dataset.with_data::<u8>(&[17; 100]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("replace"), dataset)
+        .stage_dataset_write(&ObjectPathBuf::parse("replace").unwrap(), dataset)
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("remove")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("remove").unwrap())
+        .unwrap();
 }
 
 fn issued_bytes(engine: &WriteEngine) -> Vec<u8> {

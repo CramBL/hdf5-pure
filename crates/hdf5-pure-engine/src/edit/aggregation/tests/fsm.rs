@@ -55,7 +55,9 @@ fn reusable_sections_precede_retained_aggregate_windows(
     builder.create_dataset("keep").with_data::<u8>(&[11; 4096]);
     builder.write(&path).unwrap();
     let mut engine = open_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("scratch")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("scratch").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let expected = engine.space.allocate(ByteLength::new(64), class).unwrap();
     engine.space.return_allocation(expected, class);
@@ -350,7 +352,10 @@ fn large_chunk_appends_retain_only_metadata_spare() {
     batch.append::<f64>(&[1.0; 512]);
     for _ in 0..16 {
         engine
-            .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("values")), &batch)
+            .append_inplace_gathered(
+                AppendTarget::Path(&ObjectPathBuf::parse("values").unwrap()),
+                &batch,
+            )
             .unwrap();
     }
     let state = engine.aggregation.unwrap();

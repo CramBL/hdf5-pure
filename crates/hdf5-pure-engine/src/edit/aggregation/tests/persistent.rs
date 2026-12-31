@@ -50,7 +50,9 @@ fn persistent_reuse_precedes_aggregates(
     let path = directory.path().join("precedence.h5");
     write_file(&path, userblock);
     let mut engine = open_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("scratch")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("scratch").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let expected = engine.space.allocate(ByteLength::new(64), class).unwrap();
     engine.space.return_allocation(expected, class);
@@ -129,7 +131,7 @@ fn active_spare_is_excluded_until_persistent_settlement(#[values(0, 512)] userbl
     anchor.with_data::<u8>(&[]);
     anchor.set_attr("padding", AttrValue::AsciiString("p".repeat(4_096)));
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("anchor"), anchor)
+        .stage_created_dataset(&ObjectPathBuf::parse("anchor").unwrap(), anchor)
         .unwrap();
     engine.commit().unwrap();
     let interior = engine
@@ -191,7 +193,10 @@ fn persistent_staged_edits_and_immediate_appends_survive_reopen(
     let mut batch = AppendBuilder::new();
     batch.append::<u8>(&vec![11; end - chunk]);
     engine
-        .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("values")), &batch)
+        .append_inplace_gathered(
+            AppendTarget::Path(&ObjectPathBuf::parse("values").unwrap()),
+            &batch,
+        )
         .unwrap();
     stage_dataset(&mut engine, "last", 43);
     engine.commit().unwrap();
@@ -222,7 +227,9 @@ fn persistent_staged_edits_and_immediate_appends_survive_reopen(
     );
     drop(file);
     let mut engine = open_engine(&path);
-    engine.delete(&ObjectPathBuf::parse("first")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("first").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     engine.finalize_persist().unwrap();
     drop(engine);
@@ -273,7 +280,9 @@ fn persistent_settlement_failure_preserves_publication_order(
         .unwrap();
     stage_dataset(&mut engine, "first", 37);
     engine.commit().unwrap();
-    engine.delete(&ObjectPathBuf::parse("scratch")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("scratch").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let vacant = engine.image.append(&vec![0; 16_384]).unwrap();
     engine.space.return_allocation(
@@ -397,7 +406,9 @@ fn ownership_publication_failure_preserves_known_free_space(
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("scratch")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("scratch").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let before = engine.aggregation;
     let free = engine.space.reusable_sections().collect::<Vec<_>>();
@@ -476,14 +487,18 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
     let mut first = DatasetBuilder::new("");
     first.with_data::<u8>(&[37; 2_000]);
     first.set_attr("padding", AttrValue::AsciiString("p".repeat(1_550)));
-    engine.create_group(&ObjectPathBuf::parse("empty")).unwrap();
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("first"), first)
+        .create_group(&ObjectPathBuf::parse("empty").unwrap())
+        .unwrap();
+    engine
+        .stage_created_dataset(&ObjectPathBuf::parse("first").unwrap(), first)
         .unwrap();
     engine.commit().unwrap();
     let before = engine.aggregation;
     assert_eq!(before.unwrap().unused().count(), 2);
-    engine.delete(&ObjectPathBuf::parse("first")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("first").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let before_finalize = engine.aggregation;
     let before_finalize_eof = engine.context.superblock().eof_address();
@@ -756,7 +771,7 @@ fn stage_dataset(engine: &mut WriteEngine, path: &str, value: u8) {
     let mut dataset = DatasetBuilder::new("");
     dataset.with_data::<u8>(&[value; 64]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse(path), dataset)
+        .stage_created_dataset(&ObjectPathBuf::parse(path).unwrap(), dataset)
         .unwrap();
 }
 
