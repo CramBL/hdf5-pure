@@ -357,3 +357,50 @@ fn swmr_writer_keeps_memory_bounded_on_large_file_and_appends() {
     drop(dataset);
     reader.close().unwrap();
 }
+
+#[test]
+fn open_rw_oversize_checksummed_dense_group_bounds_peak_allocations() {
+    let dir = tempfile::tempdir().unwrap();
+    let [measured_512k, measured_2m] = [
+        (512 * 1024, "open_rw_oversize_checksummed_dense_group_512k"),
+        (
+            2 * 1024 * 1024,
+            "open_rw_oversize_checksummed_dense_group_2m",
+        ),
+    ]
+    .map(|(block_size, region)| {
+        let path = dir.path().join(format!("dense_{block_size}.h5"));
+        std::fs::write(
+            &path,
+            test_util::modern::dense_group_with_checksummed_direct_block(block_size),
+        )
+        .unwrap();
+
+        let ((file, first, tail), measured) = allocation::measure_with_control(region, 64, || {
+            let file = File::open_rw(&path).unwrap();
+            let first = file.dataset("first").unwrap();
+            let tail = file.dataset("tail").unwrap();
+            (file, first, tail)
+        });
+        assert_eq!(first.read::<i32>().unwrap(), [42]);
+        assert_eq!(tail.read::<i32>().unwrap(), [99]);
+        drop(first);
+        drop(tail);
+        file.close().unwrap();
+        measured
+    });
+
+    for (block_size, measured) in [
+        (512 * 1024u64, measured_512k),
+        (2 * 1024 * 1024u64, measured_2m),
+    ] {
+        assert!(measured.blocks > 0, "{measured}");
+        assert!(measured.bytes >= block_size, "{measured}");
+        assert!(measured.live_bytes >= 128, "{measured}");
+        assert!(measured.peak_bytes < 256 * 1024, "{measured}");
+    }
+    assert!(
+        measured_2m.peak_bytes <= measured_512k.peak_bytes + 16 * 1024,
+        "512 KiB: {measured_512k}; 2 MiB: {measured_2m}"
+    );
+}
