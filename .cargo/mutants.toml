@@ -160,4 +160,17 @@ exclude_re = [
 
     # `count <= MAX_CHUNKS` keeps `left - reserve > maximum` when `count - index > 2`.
     '^crates/hdf5-pure-engine/src/edit/paged_persistence/layout\.rs:460:\d+: replace \* with / in padding_chunks$',
+
+    # `hdf5-pure-metadata` verified looping mutants.
+    # Returning a record forever without advancing prevents cursor loops from stopping.
+    '^crates/hdf5-pure-metadata/src/btree_v2/cursor\.rs:\d+:\d+: replace BTreeV2Cursor::(?:peek_record|peek_record_from_bytes|peek_record_with) -> Result<Option<&\[u8\]>, FormatError> with Ok\(Some\(Vec::leak\(Vec::new\(\)\)\)\)$',
+    '^crates/hdf5-pure-metadata/src/btree_v2/cursor\.rs:\d+:\d+: replace BTreeV2Cursor::current_record -> Option<&\[u8\]> with Some\(Vec::leak\(Vec::new\(\)\)\)$',
+
+    # Making `advance` leave `leaf_index` at zero loops cursor callers forever.
+    '^crates/hdf5-pure-metadata/src/btree_v2/cursor\.rs:\d+:\d+: replace BTreeV2Cursor::advance with \(\)$',
+    '^crates/hdf5-pure-metadata/src/btree_v2/cursor\.rs:134:\d+: replace < with (?:==|>) in BTreeV2Cursor::advance$',
+    '^crates/hdf5-pure-metadata/src/btree_v2/cursor\.rs:135:\d+: replace \+= with \*= in BTreeV2Cursor::advance$',
+
+    # Reporting step progress without consuming the pending node loops `peek_record_with` forever.
+    '^crates/hdf5-pure-metadata/src/btree_v2/cursor\.rs:\d+:\d+: replace BTreeV2Cursor::step_next_node -> Result<bool, FormatError> with Ok\(true\)$',
 ]
