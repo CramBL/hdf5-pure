@@ -18,7 +18,7 @@ test: ensure-h5p-dev
 docs: ensure-h5p-dev
     {{ H5P_DEV }} prose docs
 
-# The comments of the Rust and Python sources, the whole backlog.
+# The comments of the Rust sources, the whole backlog.
 source: ensure-h5p-dev
     {{ H5P_DEV }} prose source
 

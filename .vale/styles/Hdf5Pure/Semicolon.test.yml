@@ -17,13 +17,6 @@
     struct Header;
   want: ""
 
-- name: a semicolon in inline code in a Python comment
-  format: py
-  input: |
-    # The C source declares `u16 version;` at the end of the header.
-    size = 2
-  want: ""
-
 - name: a semicolon in inline code in a commit message
   format: commit
   input: Read `u16 version;` at the end of the header
