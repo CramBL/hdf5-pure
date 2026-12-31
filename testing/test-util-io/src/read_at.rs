@@ -389,6 +389,88 @@ impl<A: Address, R: ReadAt<A>> ReadAt<A> for FailingReadAt<R> {
     }
 }
 
+#[derive(Debug)]
+pub struct CorruptOnceReadAt<R> {
+    inner: R,
+    flip_offset: u64,
+    flipped: Cell<bool>,
+}
+
+impl<R> CorruptOnceReadAt<R> {
+    pub fn new(inner: R, flip_offset: u64) -> Self {
+        Self {
+            inner,
+            flip_offset,
+            flipped: Cell::new(false),
+        }
+    }
+
+    pub fn flipped(&self) -> bool {
+        self.flipped.get()
+    }
+
+    pub fn inner(&self) -> &R {
+        &self.inner
+    }
+
+    fn maybe_flip_index(&self, address: u64, len: usize) -> Option<usize> {
+        if self.flipped.get() {
+            return None;
+        }
+        let offset = self.flip_offset.checked_sub(address)?;
+        let index = usize::try_from(offset).ok()?;
+        if index < len {
+            self.flipped.set(true);
+            Some(index)
+        } else {
+            None
+        }
+    }
+}
+
+impl<A: Address, R: ReadAt<A>> ReadAt<A> for CorruptOnceReadAt<R> {
+    fn len(&self) -> u64 {
+        self.inner.len()
+    }
+
+    fn read_into(&self, address: A, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.inner.read_into(address, buf)?;
+        if let Some(index) = self.maybe_flip_index(address.get(), buf.len())
+            && let Some(byte) = buf.get_mut(index)
+        {
+            *byte ^= 0xff;
+        }
+        Ok(())
+    }
+
+    fn read_metadata_bytes(&self, address: A, len: usize) -> Result<Vec<u8>, FormatError> {
+        let mut bytes = self.inner.read_metadata_bytes(address, len)?;
+        if let Some(index) = self.maybe_flip_index(address.get(), bytes.len())
+            && let Some(byte) = bytes.get_mut(index)
+        {
+            *byte ^= 0xff;
+        }
+        Ok(bytes)
+    }
+
+    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
+        self.inner.metadata_origin()
+    }
+
+    fn read_metadata(&self, address: A, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
+        let bytes = self.inner.read_metadata(address, len)?;
+        if let Some(index) = self.maybe_flip_index(address.get(), bytes.len()) {
+            let range = bytes.range();
+            let mut corrupted = bytes.into_vec();
+            if let Some(byte) = corrupted.get_mut(index) {
+                *byte ^= 0xff;
+            }
+            return MetadataBytes::owned(range, corrupted);
+        }
+        Ok(bytes)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum ReadRejection {
     Error(FormatError),
