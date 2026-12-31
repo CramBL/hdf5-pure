@@ -1,19 +1,17 @@
 //! Group link inspection for symbol-table, compact, and dense storage.
 
 use alloc::collections::BTreeMap;
-use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
-use hdf5_pure_core::__private::{BaseAddressExt as _, FileRange, ReadAt, ResidentReadAt};
-use hdf5_pure_core::{BaseAddress, FormatError, MessageType, RelativeAddress};
+use hdf5_pure_core::__private::{ReadAt, ResidentReadAt};
+use hdf5_pure_core::{FormatError, MessageType, RelativeAddress};
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTREE_V2_LINK_CREATION_ORDER;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
-use hdf5_pure_format::__private::BTreeV2LinkNameIndex;
-use hdf5_pure_format::__private::BTreeV2Node;
+use hdf5_pure_format::__private::BTreeV2LinkRecordContext;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DecodeFrame as _;
 use hdf5_pure_format::__private::DecodePrefix as _;
@@ -40,6 +38,7 @@ use hdf5_pure_format::__private::SharedResolver;
 use hdf5_pure_format::__private::SohmTable;
 use hdf5_pure_format::__private::SymbolTableMessage;
 
+use crate::btree_v2::{BTreeV2Cursor, BTreeV2ReadPolicy};
 use crate::fractal_heap::{self, HeapObjectReader, HeapSource};
 use crate::group::v1 as group_v1;
 use crate::shared_message::{ResolvedBody, SourceResolver};
@@ -326,7 +325,9 @@ pub fn read_dense(
         .btree_name_index_address()
         .ok_or(DenseLinkInspectionError::MissingNameIndex)?;
     let name_header = BTreeV2Header::parse_from_source(source, name_address, widths)?;
-    let index = BTreeV2LinkNameIndex::new(&name_header, widths.offsets, header.heap_id_length)?;
+    let name_records =
+        BTreeV2LinkRecordContext::for_name_index(&name_header, header.heap_id_length)?;
+    let name_layout = BTreeV2Layout::new(&name_header, widths.offsets)?;
     if name_header.record_size != NAME_RECORD_SIZE || header.heap_id_length != LINK_HEAP_ID_LENGTH {
         return Err(DenseLinkInspectionError::NameIndexEncoding);
     }
@@ -344,8 +345,12 @@ pub fn read_dense(
     let mut links = Vec::new();
     let mut creation = BTreeMap::new();
     let mut previous_hash = None;
-    walk_index(source, index.nodes(), |record| {
-        let (hash, id) = index.record(record)?;
+    walk_index(source, name_layout, |record| {
+        let (hash, _) = record
+            .split_first_chunk::<LINK_NAME_HASH_LENGTH>()
+            .ok_or(FormatError::InvalidBTreeV2Signature)?;
+        let hash = u32::from_le_bytes(*hash);
+        let id = name_records.record(record)?.heap_id();
         let view = ids.parse(id)?;
         if !matches!(view.kind(), FractalHeapIdKind::Managed { .. }) {
             return Err(DenseLinkInspectionError::NonManagedHeapId);
@@ -412,7 +417,7 @@ fn read_creation_index(
     }
     let mut previous = None;
     let layout = BTreeV2Layout::new(&header, widths.offsets)?;
-    walk_index(source, &layout, |record| {
+    walk_index(source, layout, |record| {
         let (index, id) = record
             .split_first_chunk::<LINK_CREATION_ORDER_LENGTH>()
             .ok_or(FormatError::InvalidBTreeV2Signature)?;
@@ -433,61 +438,15 @@ fn read_creation_index(
 
 fn walk_index(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
-    layout: &BTreeV2Layout,
+    layout: BTreeV2Layout,
     mut read_record: impl FnMut(&[u8]) -> Result<(), DenseLinkInspectionError>,
 ) -> Result<(), DenseLinkInspectionError> {
-    if let Some(root) = layout.root() {
-        IndexReader {
-            source,
-            visited: BTreeSet::new(),
-        }
-        .walk(root, &mut read_record)?;
+    let mut cursor = BTreeV2Cursor::new(layout, BTreeV2ReadPolicy::ExactEncodedLen);
+    while let Some(record) = cursor.peek_record(source)? {
+        read_record(record)?;
+        cursor.advance();
     }
     Ok(())
-}
-
-struct IndexReader<'a, S: ReadAt<RelativeAddress> + ?Sized> {
-    source: &'a S,
-    visited: BTreeSet<RelativeAddress>,
-}
-
-impl<S: ReadAt<RelativeAddress> + ?Sized> IndexReader<'_, S> {
-    fn walk(
-        &mut self,
-        node: BTreeV2Node<'_>,
-        read_record: &mut impl FnMut(&[u8]) -> Result<(), DenseLinkInspectionError>,
-    ) -> Result<u64, DenseLinkInspectionError> {
-        let Self { source, visited } = self;
-        if !visited.insert(node.address()) {
-            return Err(FormatError::InvalidBTreeV2Signature.into());
-        }
-        let length = node.encoded_len()?;
-        let start = BaseAddress::new(source.metadata_origin()?.get()).resolve(node.address())?;
-        FileRange::new(start, length.to_u64())?;
-        let bytes = source.read_metadata(node.address(), length)?;
-        let view = node.parse(&bytes)?;
-        let mut count = 0u64;
-        for record in 0..view.record_count() {
-            if let Some(child) = view.child(record)? {
-                count = count
-                    .checked_add(self.walk(child, read_record)?)
-                    .ok_or(FormatError::InvalidBTreeV2Signature)?;
-            }
-            read_record(view.record(record)?)?;
-            count = count
-                .checked_add(1)
-                .ok_or(FormatError::InvalidBTreeV2Signature)?;
-        }
-        if let Some(child) = view.child(view.record_count())? {
-            count = count
-                .checked_add(self.walk(child, read_record)?)
-                .ok_or(FormatError::InvalidBTreeV2Signature)?;
-        }
-        if count != node.total_records() {
-            return Err(FormatError::InvalidBTreeV2Signature.into());
-        }
-        Ok(count)
-    }
 }
 
 // "Version 2 B-trees" in the format specification, version 4.0, defines seven-byte heap IDs
@@ -495,6 +454,7 @@ impl<S: ReadAt<RelativeAddress> + ?Sized> IndexReader<'_, S> {
 const LINK_HEAP_ID_LENGTH: u16 = 7;
 // "Version 2 B-trees" in the format specification, version 4.0, defines a four-byte name hash
 // before the heap ID in type 5 records.
+const LINK_NAME_HASH_LENGTH: usize = 4;
 const NAME_RECORD_SIZE: u16 = 4 + LINK_HEAP_ID_LENGTH;
 // "Version 2 B-trees" in the format specification, version 4.0, defines an eight-byte creation
 // index before the heap ID in type 6 records.
@@ -508,7 +468,7 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    use hdf5_pure_core::{CharacterSet, OffsetWidth};
+    use hdf5_pure_core::{BaseAddress, CharacterSet, OffsetWidth};
     use hdf5_pure_format::__private::DenseLinkPlan;
     use hdf5_pure_format::__private::Encode as _;
     use hdf5_pure_format::__private::LinkCreationOrderIndex;

@@ -10,9 +10,11 @@
 //!
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
 
+mod cursor;
 mod traversal;
-mod visit;
 
+pub use self::cursor::BTreeV2Cursor;
+pub use self::cursor::BTreeV2ReadPolicy;
 pub use self::traversal::BTreeV2Source;
 pub use self::traversal::collect_btree_v2_records;
 pub use self::traversal::collect_btree_v2_records_from_source;

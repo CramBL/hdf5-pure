@@ -20,10 +20,10 @@ use test_util::conformance::{ChecksumUpdate, ChecksummedFrame, FrameSpec};
 use test_util::image::Image;
 use test_util::widths::Widths;
 use test_util_io::{
-    CountingReadAt, FailRule, FailingReadAt, NonResidentBytes, OriginReadAt, UnreachableReadAt,
+    CorruptOnceReadAt, CountingReadAt, FailRule, FailingReadAt, NonResidentBytes, ObservedReadAt,
+    OriginReadAt, UnreachableReadAt,
 };
 
-use super::visit::{V2TreeVisitState, V2WalkKind};
 use super::*;
 use crate::address::{AddressMap, ImageBounds, ImageFormat};
 use crate::view::{PhysicalBytes, PhysicalView, StoredBytes, StoredView};
@@ -315,6 +315,12 @@ fn full_walks_traverse_deep_zero_record_branches(#[case] depth: u16) {
     assert_eq!(extents, expected_extents);
 }
 
+#[derive(Clone, Copy)]
+enum WalkMode {
+    Records,
+    Storage,
+}
+
 #[rstest::rstest]
 #[case::before_root(0, 0)]
 #[case::before_first_edge(1, 1)]
@@ -325,18 +331,17 @@ fn full_walks_traverse_deep_zero_record_branches(#[case] depth: u16) {
 fn full_walks_charge_work_before_acquiring_nodes(
     #[case] limit: u64,
     #[case] expected_reads: usize,
-    #[values(V2WalkKind::Records, V2WalkKind::Storage)] kind: V2WalkKind,
+    #[values(WalkMode::Records, WalkMode::Storage)] mode: WalkMode,
 ) {
     let tree = btree_v2::Chain::new(1.try_into().unwrap());
     let header = BTreeV2Header::decode_prefix(&tree.bytes, FORMAT_WIDTHS)
         .unwrap()
         .into_value();
     let layout = BTreeV2Layout::for_collection(&header, OFFSET_WIDTH).unwrap();
-    let root = layout.root().unwrap();
     let reads = Cell::new(0);
     let live = Cell::new(0);
     let peak = Cell::new(0);
-    let result = V2TreeVisitState::with_limit(root, OFFSET_WIDTH, kind, limit).walk(|node| {
+    let mut acquire = |node: hdf5_pure_format::__private::BTreeV2Node<'_>| {
         reads.set(reads.get() + 1);
         live.set(live.get() + 1);
         peak.set(peak.get().max(live.get()));
@@ -345,7 +350,34 @@ fn full_walks_charge_work_before_acquiring_nodes(
             bytes: &tree.bytes[start..start + 64],
             live: &live,
         })
-    });
+    };
+    let result = match mode {
+        WalkMode::Records => {
+            let mut cursor =
+                BTreeV2Cursor::with_work_limit(layout, BTreeV2ReadPolicy::ClampedNodeSize, limit);
+            let mut records = Vec::new();
+            let mut step_result = Ok(());
+            loop {
+                match cursor.peek_record_with(&mut acquire) {
+                    Ok(Some(record)) => {
+                        records.push(BTreeV2Record {
+                            data: record.to_vec(),
+                        });
+                        cursor.advance();
+                    }
+                    Ok(None) => break,
+                    Err(error) => {
+                        step_result = Err(error);
+                        break;
+                    }
+                }
+            }
+            step_result.map(|()| records)
+        }
+        WalkMode::Storage => BTreeV2Cursor::for_storage_walk_with_limit(layout, limit)
+            .walk_storage(acquire)
+            .map(|()| Vec::new()),
+    };
     assert_eq!(reads.get(), expected_reads);
     assert_eq!(live.get(), 0);
     assert_eq!(peak.get(), usize::from(expected_reads > 0));
@@ -360,11 +392,11 @@ fn full_walks_charge_work_before_acquiring_nodes(
     } else {
         assert_eq!(
             result.unwrap(),
-            match kind {
-                V2WalkKind::Records => vec![BTreeV2Record {
+            match mode {
+                WalkMode::Records => vec![BTreeV2Record {
                     data: vec![42; usize::from(btree_v2::LINK_NAME_RECORD_SIZE)]
                 }],
-                V2WalkKind::Storage => Vec::new(),
+                WalkMode::Storage => Vec::new(),
             }
         );
     }
@@ -1703,6 +1735,387 @@ fn a_wider_record_reaches_depth_sooner() {
     let (depth, ids) = round_trip(1_000, 24);
     assert_eq!(ids, (0..1_000u64).collect::<Vec<_>>());
     assert_eq!(depth, 2, "20 records per leaf, 314 per depth-1 subtree");
+}
+
+#[rstest::rstest]
+#[case::indexed_clamped(true, BTreeV2ReadPolicy::ClampedNodeSize)]
+#[case::indexed_exact(true, BTreeV2ReadPolicy::ExactEncodedLen)]
+#[case::collection_clamped(false, BTreeV2ReadPolicy::ClampedNodeSize)]
+#[case::collection_exact(false, BTreeV2ReadPolicy::ExactEncodedLen)]
+fn cursor_walks_multilevel_tree_in_key_order_and_tracks_buffered_len(
+    #[case] indexed: bool,
+    #[case] policy: BTreeV2ReadPolicy,
+    #[values(false, true)] resident: bool,
+) {
+    fn assert_owned_send_sync<T: Send + Sync + 'static>() {}
+    assert_owned_send_sync::<BTreeV2Cursor>();
+
+    let count = 600usize;
+    let plan = BTreeV2Plan::new(
+        BTREE_V2_LINK_NAME,
+        count,
+        11,
+        BTREE_V2_NODE_SIZE,
+        OFFSET_WIDTH,
+    )
+    .unwrap();
+    let data = numbered_records(count, 11);
+    let image = plan
+        .serialize(
+            &data,
+            RelativeAddress::new(HEADER_LENGTH.to_u64()),
+            OFFSET_WIDTH,
+            LengthWidth::Eight,
+        )
+        .unwrap();
+    let mut file = image.header;
+    file.extend_from_slice(&image.nodes);
+    let header = BTreeV2Header::decode_prefix(&file, FORMAT_WIDTHS)
+        .unwrap()
+        .into_value();
+    assert!(header.depth >= 1);
+    let layout = if indexed {
+        BTreeV2Layout::new(&header, OFFSET_WIDTH).unwrap()
+    } else {
+        BTreeV2Layout::for_collection(&header, OFFSET_WIDTH).unwrap()
+    };
+    let mut cursor = BTreeV2Cursor::new(layout, policy);
+    assert_eq!(cursor.buffered_len(), 0);
+    cursor.advance();
+    assert_eq!(cursor.buffered_len(), 0);
+
+    let source = CountingReadAt::new(NonResidentBytes::new(&file).with_owned_metadata());
+    let stored = zero_base_source(&source);
+    let resident_bytes = zero_base_bytes(&file);
+
+    let mut observed = Vec::with_capacity(count);
+    let mut max_buffered = 0usize;
+    loop {
+        let record = if resident {
+            cursor.peek_record_from_bytes(resident_bytes).unwrap()
+        } else {
+            cursor.peek_record(&stored).unwrap()
+        };
+        let Some(record) = record else {
+            break;
+        };
+        let id = u64::from_le_bytes(record[..8].try_into().unwrap());
+        let buffered = cursor.buffered_len();
+        max_buffered = max_buffered.max(buffered);
+        assert!(buffered < count);
+        let reads_before = source.read_count();
+        let repeated = if resident {
+            cursor.peek_record_from_bytes(resident_bytes).unwrap()
+        } else {
+            cursor.peek_record(&stored).unwrap()
+        }
+        .unwrap();
+        assert_eq!(u64::from_le_bytes(repeated[..8].try_into().unwrap()), id);
+        assert_eq!(source.read_count(), reads_before);
+        observed.push(id);
+        cursor.advance();
+        if buffered > 0 {
+            assert_eq!(cursor.buffered_len(), buffered - 1);
+        }
+    }
+    assert!(max_buffered > 1);
+    assert_eq!(cursor.buffered_len(), 0);
+    cursor.advance();
+    assert_eq!(
+        if resident {
+            cursor.peek_record_from_bytes(resident_bytes).unwrap()
+        } else {
+            cursor.peek_record(&stored).unwrap()
+        },
+        None
+    );
+    assert_eq!(observed, (0..count as u64).collect::<Vec<_>>());
+}
+
+#[test]
+fn cursor_stops_lazily_on_early_exit_with_minimal_node_reads() {
+    let tree = depth_3_tree();
+    let header = BTreeV2Header::decode_prefix(&tree.file, FORMAT_WIDTHS)
+        .unwrap()
+        .into_value();
+    let layout = BTreeV2Layout::for_collection(&header, OFFSET_WIDTH).unwrap();
+    let source = CountingReadAt::new(NonResidentBytes::new(&tree.file).with_owned_metadata());
+    let stored = zero_base_source(&source);
+    let mut cursor = BTreeV2Cursor::new(layout, BTreeV2ReadPolicy::ClampedNodeSize);
+
+    let first = cursor.peek_record(&stored).unwrap().unwrap();
+    assert_eq!(first, rec(0));
+    assert_eq!(cursor.buffered_len(), 1);
+    assert_eq!(source.read_count(), 4);
+
+    let first_again = cursor.peek_record(&stored).unwrap().unwrap();
+    assert_eq!(first_again, rec(0));
+    assert_eq!(source.read_count(), 4);
+
+    cursor.advance();
+    assert_eq!(cursor.buffered_len(), 0);
+    let second = cursor.peek_record(&stored).unwrap().unwrap();
+    assert_eq!(second, rec(1));
+    assert_eq!(cursor.buffered_len(), 0);
+    assert_eq!(source.read_count(), 4);
+}
+
+#[test]
+fn indexed_cursor_rejects_balanced_internal_total_records_corruption() {
+    let mut image = Image::new();
+    image.place(0, &[0u8; 64]);
+    let l0 = put_leaf(&mut image, BTREE_V2_LINK_NAME, &[rec(0), rec(1)]);
+    let l1 = put_leaf(&mut image, BTREE_V2_LINK_NAME, &[rec(3), rec(4)]);
+    let l2 = put_leaf(&mut image, BTREE_V2_LINK_NAME, &[rec(6), rec(7)]);
+    let l3 = put_leaf(&mut image, BTREE_V2_LINK_NAME, &[rec(9), rec(10)]);
+    let n1 = put_internal(
+        &mut image,
+        BTREE_V2_LINK_NAME,
+        &[rec(2)],
+        &[(l0, 2, 2), (l1, 2, 2)],
+        1,
+        None,
+    );
+    let n2 = put_internal(
+        &mut image,
+        BTREE_V2_LINK_NAME,
+        &[rec(8)],
+        &[(l2, 2, 2), (l3, 2, 2)],
+        1,
+        None,
+    );
+    let root = put_internal(
+        &mut image,
+        BTREE_V2_LINK_NAME,
+        &[rec(5)],
+        &[(n1, 1, 6), (n2, 1, 4)],
+        1,
+        Some(2),
+    );
+    let header_bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, root, 1)
+        .depth(2)
+        .total_records(11)
+        .build(WIDTHS);
+    image.place(0, &header_bytes);
+    let file = image.build();
+
+    let header = BTreeV2Header::decode_prefix(&file, FORMAT_WIDTHS)
+        .unwrap()
+        .into_value();
+    let indexed = BTreeV2Layout::new(&header, OFFSET_WIDTH).unwrap();
+    let source = CountingReadAt::new(NonResidentBytes::new(&file).with_owned_metadata());
+    let stored = zero_base_source(&source);
+    let mut cursor = BTreeV2Cursor::new(indexed, BTreeV2ReadPolicy::ExactEncodedLen);
+    assert_eq!(
+        cursor.peek_record(&stored).unwrap_err(),
+        FormatError::InvalidBTreeV2Signature
+    );
+    assert_eq!(source.read_count(), 2);
+
+    let collection = BTreeV2Layout::for_collection(&header, OFFSET_WIDTH).unwrap();
+    let mut collection_cursor = BTreeV2Cursor::new(collection, BTreeV2ReadPolicy::ClampedNodeSize);
+    let mut ids = Vec::new();
+    while let Some(record) = collection_cursor.peek_record(&stored).unwrap() {
+        ids.push(record[0]);
+        collection_cursor.advance();
+    }
+    assert_eq!(ids, (0..11u8).collect::<Vec<_>>());
+}
+
+#[test]
+fn indexed_cursor_rejects_root_total_records_mismatch_on_root_expansion() {
+    let tree = depth_3_tree();
+    let mut header = BTreeV2Header::decode_prefix(&tree.file, FORMAT_WIDTHS)
+        .unwrap()
+        .into_value();
+    header.total_records = 16;
+    let indexed = BTreeV2Layout::new(&header, OFFSET_WIDTH).unwrap();
+    let source = CountingReadAt::new(NonResidentBytes::new(&tree.file).with_owned_metadata());
+    let stored = zero_base_source(&source);
+    let mut cursor = BTreeV2Cursor::new(indexed, BTreeV2ReadPolicy::ExactEncodedLen);
+    assert_eq!(
+        cursor.peek_record(&stored).unwrap_err(),
+        FormatError::InvalidBTreeV2Signature
+    );
+    assert_eq!(source.read_count(), 1);
+}
+
+#[test]
+fn exact_read_policy_reads_only_encoded_length_and_checks_file_range() {
+    let tree = depth_3_tree();
+    let header = BTreeV2Header::decode_prefix(&tree.file, FORMAT_WIDTHS)
+        .unwrap()
+        .into_value();
+    let layout = BTreeV2Layout::new(&header, OFFSET_WIDTH).unwrap();
+    let expected_root_len = layout.root().unwrap().encoded_len().unwrap();
+    assert!(expected_root_len < usize::try_from(BTREE_V2_NODE_SIZE).unwrap());
+
+    let observed = ObservedReadAt::new(NonResidentBytes::new(&tree.file).with_owned_metadata());
+    let stored = zero_base_source(&observed);
+    let mut cursor = BTreeV2Cursor::new(layout, BTreeV2ReadPolicy::ExactEncodedLen);
+    assert_eq!(cursor.peek_record(&stored).unwrap().unwrap(), rec(0));
+    let reads = observed.reads();
+    assert_eq!(reads[0], (tree.nodes[14], expected_root_len));
+
+    let root_start = tree.nodes[14].to_usize().unwrap();
+    let truncated = &tree.file[..root_start + expected_root_len - 1];
+    let layout = BTreeV2Layout::new(&header, OFFSET_WIDTH).unwrap();
+    let mut truncated_cursor = BTreeV2Cursor::new(layout, BTreeV2ReadPolicy::ExactEncodedLen);
+    assert_eq!(
+        truncated_cursor
+            .peek_record_from_bytes(zero_base_bytes(truncated))
+            .unwrap_err(),
+        FormatError::UnexpectedSourceEof {
+            expected: tree.nodes[14] + expected_root_len.to_u64(),
+            available: truncated.len().to_u64(),
+        }
+    );
+
+    let overflow_header = BTreeV2Header::decode_frame(
+        &btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, u64::MAX - 4, 1).build(WIDTHS),
+        FORMAT_WIDTHS,
+    )
+    .unwrap();
+    let overflow_layout = BTreeV2Layout::new(&overflow_header, OFFSET_WIDTH).unwrap();
+    let unreachable = CountingReadAt::new(UnreachableReadAt::new(
+        u64::MAX,
+        FormatError::InvalidLinkType(99),
+    ));
+    let mut overflow_cursor =
+        BTreeV2Cursor::new(overflow_layout, BTreeV2ReadPolicy::ExactEncodedLen);
+    assert_eq!(
+        overflow_cursor
+            .peek_record(&zero_base_source(&unreachable))
+            .unwrap_err(),
+        FormatError::OffsetOverflow {
+            offset: u64::MAX - 4,
+            length: 21,
+        }
+    );
+    assert_eq!(unreachable.read_count(), 0);
+}
+
+#[rstest::rstest]
+#[case::two_byte(OffsetWidth::Two, Widths::new(2, 8))]
+#[case::four_byte(OffsetWidth::Four, Widths::new(4, 8))]
+#[case::eight_byte(OffsetWidth::Eight, Widths::EIGHT)]
+fn cursor_rejects_undefined_children_for_every_offset_width(
+    #[case] offset_width: OffsetWidth,
+    #[case] widths: Widths,
+) {
+    let undefined = RelativeAddress::undefined(offset_width).get();
+    let child = btree_v2::Child {
+        address: undefined,
+        records: 1,
+        records_width: 1,
+        subtree: None,
+    };
+    let root_bytes = btree_v2::internal(BTREE_V2_LINK_NAME, &[rec(1)], &[child, child], widths);
+    let header_bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, 64, 1)
+        .depth(1)
+        .total_records(3)
+        .build(widths);
+    let mut image = vec![0u8; 64 + usize::try_from(BTREE_V2_NODE_SIZE).unwrap()];
+    image[..header_bytes.len()].copy_from_slice(&header_bytes);
+    image[64..64 + root_bytes.len()].copy_from_slice(&root_bytes);
+
+    let format_widths = FormatWidths {
+        offsets: offset_width,
+        lengths: LengthWidth::Eight,
+    };
+    let header = BTreeV2Header::decode_prefix(&image, format_widths)
+        .unwrap()
+        .into_value();
+    let layout = BTreeV2Layout::for_collection(&header, offset_width).unwrap();
+    let source = CountingReadAt::new(NonResidentBytes::new(&image).with_owned_metadata());
+    let stored = PhysicalView::with_format(
+        &source,
+        ImageFormat::new(
+            format_widths,
+            AddressMap::from_effective_base(BaseAddress::ZERO),
+        ),
+    )
+    .stored();
+    let mut cursor = BTreeV2Cursor::new(layout, BTreeV2ReadPolicy::ClampedNodeSize);
+    assert_eq!(
+        cursor.peek_record(&stored).unwrap_err(),
+        FormatError::InvalidBTreeV2Signature
+    );
+    assert_eq!(source.read_count(), 1);
+}
+
+#[derive(Clone, Copy)]
+enum CursorRetryTarget {
+    InternalChild,
+    Leaf,
+    Root,
+}
+
+#[rstest::rstest]
+#[case::root(CursorRetryTarget::Root, 0, 14)]
+#[case::internal_child(CursorRetryTarget::InternalChild, 1, 12)]
+#[case::first_leaf(CursorRetryTarget::Leaf, 3, 0)]
+fn cursor_retries_cleanly_after_transient_read_and_checksum_failures(
+    #[case] target: CursorRetryTarget,
+    #[case] fail_attempt: usize,
+    #[case] node_index: usize,
+    #[values(BTreeV2ReadPolicy::ClampedNodeSize, BTreeV2ReadPolicy::ExactEncodedLen)]
+    policy: BTreeV2ReadPolicy,
+) {
+    let tree = depth_3_tree();
+    let header = BTreeV2Header::decode_prefix(&tree.file, FORMAT_WIDTHS)
+        .unwrap()
+        .into_value();
+    let expected: Vec<u8> = (0..15).collect();
+    let exact_work_limit = 29;
+
+    {
+        let layout = BTreeV2Layout::new(&header, OFFSET_WIDTH).unwrap();
+        let failing = FailingReadAt::with_source_error(
+            NonResidentBytes::new(&tree.file).with_owned_metadata(),
+            FailRule::Attempt(fail_attempt),
+            "transient read error",
+        );
+        let stored = zero_base_source(&failing);
+        let mut cursor = BTreeV2Cursor::with_work_limit(layout, policy, exact_work_limit);
+        let error = cursor.peek_record(&stored).unwrap_err();
+        assert_eq!(error, FormatError::Source("transient read error".into()));
+        let mut observed = Vec::new();
+        while let Some(record) = cursor.peek_record(&stored).unwrap() {
+            observed.push(record[0]);
+            cursor.advance();
+        }
+        assert_eq!(observed, expected);
+    }
+
+    {
+        let layout = BTreeV2Layout::new(&header, OFFSET_WIDTH).unwrap();
+        let encoded_len = match target {
+            CursorRetryTarget::Root | CursorRetryTarget::InternalChild => {
+                btree_v2::NODE_PREFIX + 11 + 2 * (WIDTHS.offset + 1 + 2) + checksum::CHECKSUM
+            }
+            CursorRetryTarget::Leaf => btree_v2::NODE_PREFIX + 11 + checksum::CHECKSUM,
+        };
+        let flip_offset = tree.nodes[node_index] + encoded_len.to_u64() - 1;
+        let corrupt = CorruptOnceReadAt::new(
+            NonResidentBytes::new(&tree.file).with_owned_metadata(),
+            flip_offset,
+        );
+        let stored = zero_base_source(&corrupt);
+        let mut cursor = BTreeV2Cursor::with_work_limit(layout, policy, exact_work_limit);
+        let error = cursor.peek_record(&stored).unwrap_err();
+        assert!(
+            matches!(error, FormatError::ChecksumMismatch { .. }),
+            "{error:?}"
+        );
+        assert!(corrupt.flipped());
+        let mut observed = Vec::new();
+        while let Some(record) = cursor.peek_record(&stored).unwrap() {
+            observed.push(record[0]);
+            cursor.advance();
+        }
+        assert_eq!(observed, expected);
+    }
 }
 
 // "Version 2 B-trees" of the format specification, version 4.0, defines the header fields.
