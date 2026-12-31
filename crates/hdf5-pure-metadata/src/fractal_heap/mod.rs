@@ -5,6 +5,7 @@
 mod decode;
 mod stored;
 
+pub use self::decode::HeapObjectState;
 pub use self::decode::HugeObjectReadLimits;
 pub(crate) use self::decode::decode_direct_block;
 pub use self::stored::HeapObjectReader;

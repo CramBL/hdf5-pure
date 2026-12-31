@@ -94,7 +94,7 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
         assert_eq!(
             HeapObjectReader::new(
                 HeapSource::new(&stored),
-                &header,
+                header.clone(),
                 RelativeAddress::new(address),
                 AccessMode::ReadOnly,
                 widths,
@@ -114,7 +114,7 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
         assert_eq!(
             HeapObjectReader::new(
                 HeapSource::resident(resident),
-                &header,
+                header.clone(),
                 RelativeAddress::new(address),
                 AccessMode::ReadOnly,
                 widths,

@@ -291,13 +291,14 @@ pub fn find_attribute_from_bytes(
         return Err(FormatError::InvalidBTreeNodeType(btree_hdr.tree_type));
     }
     let id_layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
-    let mut heap = HeapObjectReader::new(heap_source, &fh, fh_addr, access_mode, widths);
+    let heap_id_length = fh.heap_id_length;
+    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths);
     let btree_source = BTreeV2Source::resident(source);
     let Some(attr_data) = search_dense_attribute_bytes(
         &btree_source,
         &btree_hdr,
         widths.offsets,
-        fh.heap_id_length,
+        heap_id_length,
         name,
         |record| match record.target(&id_layout)? {
             DenseAttributeTarget::Private(id) => heap.read(id.id()),
@@ -363,13 +364,14 @@ pub fn find_attribute(
         return Err(FormatError::InvalidBTreeNodeType(btree_hdr.tree_type));
     }
     let id_layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
-    let mut heap = HeapObjectReader::new(heap_source, &fh, fh_addr, access_mode, widths);
+    let heap_id_length = fh.heap_id_length;
+    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths);
     let btree_source = BTreeV2Source::new(&stored);
     let Some(attr_data) = search_dense_attribute_bytes(
         &btree_source,
         &btree_hdr,
         widths.offsets,
-        fh.heap_id_length,
+        heap_id_length,
         name,
         |record| match record.target(&id_layout)? {
             DenseAttributeTarget::Private(id) => heap.read(id.id()),
@@ -722,11 +724,12 @@ pub(super) fn extract_dense_attributes_from_bytes(
 
     let resolver = StoredResolver::new(source, access_mode, widths, sohm);
     let layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
-    let mut heap = HeapObjectReader::new(heap_source, &fh, fh_addr, access_mode, widths);
+    let heap_id_length = fh.heap_id_length;
+    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths);
     let mut attrs = Vec::new();
     for record in &records {
         let record =
-            DenseAttributeRecord::parse(&record.data, btree_hdr.tree_type, fh.heap_id_length)?;
+            DenseAttributeRecord::parse(&record.data, btree_hdr.tree_type, heap_id_length)?;
         let attr_data = match record.target(&layout)? {
             DenseAttributeTarget::Private(id) => heap.read(id.id())?,
             DenseAttributeTarget::Shared(id) => sohm::read_heap_message(
@@ -845,10 +848,11 @@ pub fn visit_dense_attribute_messages_from_source(
     )?;
 
     let layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
-    let mut heap = HeapObjectReader::new(heap_source, &fh, fh_addr, access_mode, widths);
+    let heap_id_length = fh.heap_id_length;
+    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths);
     for record in &records {
         let record =
-            DenseAttributeRecord::parse(&record.data, btree_hdr.tree_type, fh.heap_id_length)?;
+            DenseAttributeRecord::parse(&record.data, btree_hdr.tree_type, heap_id_length)?;
         if !select(record.flags()) {
             continue;
         }

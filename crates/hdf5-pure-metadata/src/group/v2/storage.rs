@@ -331,9 +331,10 @@ pub fn read_dense(
         return Err(DenseLinkInspectionError::NameIndexEncoding);
     }
     let ids = FractalHeapIdLayout::new(&header, widths.offsets, widths.lengths);
+    let managed_objects_count = header.managed_objects_count;
     let mut heap = HeapObjectReader::new(
         heap_source,
-        &header,
+        header,
         heap_address,
         AccessMode::ReadWrite,
         widths,
@@ -372,7 +373,7 @@ pub fn read_dense(
         links.push(link);
         Ok(())
     })?;
-    if header.managed_objects_count != links.len().to_u64() {
+    if managed_objects_count != links.len().to_u64() {
         return Err(DenseLinkInspectionError::ManagedObjectCountMismatch);
     }
     if let Some(address) = info.creation_order_index().defined_address() {

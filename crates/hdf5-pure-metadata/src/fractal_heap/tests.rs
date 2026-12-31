@@ -228,7 +228,7 @@ fn tiny_objects_do_not_require_a_representable_physical_origin() {
     assert_eq!(
         HeapObjectReader::new(
             HeapSource::new(&stored),
-            &header,
+            header,
             RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
@@ -261,7 +261,7 @@ fn a_missing_managed_block_precedes_physical_origin_overflow() {
     assert_eq!(
         HeapObjectReader::new(
             HeapSource::new(&stored),
-            &header,
+            header.clone(),
             RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
@@ -320,7 +320,7 @@ fn checksummed_object_reads_follow_the_access_mode(
     };
     let mut reader = HeapObjectReader::new(
         source_view,
-        &header,
+        header.clone(),
         RelativeAddress::ZERO,
         mode,
         FORMAT_WIDTHS,
@@ -379,7 +379,7 @@ fn short_source_reads_and_short_supplied_object_prefixes_are_distinct() {
     assert_eq!(
         HeapObjectReader::new(
             HeapSource::new(&stored),
-            &header,
+            header.clone(),
             RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS
@@ -439,7 +439,7 @@ fn a_parsed_inline_id_resolves_its_object(
     let object = if streaming {
         HeapObjectReader::new(
             HeapSource::new(&stored),
-            &header,
+            header,
             RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
@@ -448,7 +448,7 @@ fn a_parsed_inline_id_resolves_its_object(
     } else {
         HeapObjectReader::new(
             HeapSource::resident(resident),
-            &header,
+            header,
             RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
@@ -481,7 +481,7 @@ fn read_managed_object_from_direct_block() {
 
     let obj = HeapObjectReader::new(
         HeapSource::resident(zero_base_bytes(&file_data)),
-        &hdr,
+        hdr.clone(),
         RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
@@ -517,7 +517,7 @@ fn a_managed_object_without_a_block_reports_its_heap_coordinates(
     let id = [0, 15, 0, 3, 0, 0, 0];
     let error = HeapObjectReader::new(
         source,
-        &heap.header,
+        heap.header.clone(),
         RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
@@ -567,7 +567,7 @@ fn filtered_managed_objects_are_read_from_their_decoded_block(
     let stored = stored_view(&source, addresses);
     let mut reader = HeapObjectReader::new(
         HeapSource::new(&stored),
-        &heap.header,
+        heap.header.clone(),
         RelativeAddress::ZERO,
         mode,
         FORMAT_WIDTHS,
@@ -589,7 +589,7 @@ fn filtered_managed_objects_are_read_from_their_decoded_block(
     assert_eq!(
         HeapObjectReader::new(
             HeapSource::resident(PhysicalBytes::new(&relocated, addresses).stored().unwrap()),
-            &heap.header,
+            heap.header.clone(),
             RelativeAddress::ZERO,
             mode,
             FORMAT_WIDTHS,
@@ -818,10 +818,10 @@ impl FilteredHeap {
         id
     }
 
-    fn reader(&self, mode: AccessMode) -> HeapObjectReader<'_, '_> {
+    fn reader(&self, mode: AccessMode) -> HeapObjectReader<'_> {
         HeapObjectReader::new(
             HeapSource::resident(zero_base_bytes(&self.image)),
-            &self.header,
+            self.header.clone(),
             RelativeAddress::ZERO,
             mode,
             FORMAT_WIDTHS,
@@ -1114,7 +1114,7 @@ fn huge_object_budgets_apply_before_payload_reads(
     };
     let result = HeapObjectReader::with_huge_limits(
         input,
-        &heap.header,
+        heap.header.clone(),
         RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
@@ -1225,7 +1225,7 @@ fn huge_index_is_cached_and_payload_reads_use_encoded_extents(#[values(0, 512)] 
     );
     let mut reader = HeapObjectReader::new(
         HeapSource::new(&stored),
-        &heap.header,
+        heap.header.clone(),
         RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
@@ -1353,14 +1353,14 @@ fn huge_index_caches_belong_to_the_bound_sources(#[case] filtered: bool, #[case]
     };
     let mut first_reader = HeapObjectReader::new(
         input(zero_base_bytes(&first.image), &first_stored),
-        &first.header,
+        first.header.clone(),
         RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     );
     let mut second_reader = HeapObjectReader::new(
         input(zero_base_bytes(&second.image), &second_stored),
-        &second.header,
+        second.header.clone(),
         RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
@@ -1392,7 +1392,7 @@ fn resident_huge_lookups_reuse_the_index_allocation() {
     let open = || {
         HeapObjectReader::new(
             HeapSource::resident(zero_base_bytes(&heap.image)),
-            &heap.header,
+            heap.header.clone(),
             RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
@@ -1592,7 +1592,7 @@ fn huge_object_reads_use_relocated_physical_positions(
     let result = if matches!(backend, ReadBackend::Streaming) {
         HeapObjectReader::new(
             HeapSource::new(&stored),
-            &heap.header,
+            heap.header.clone(),
             RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
@@ -1602,7 +1602,7 @@ fn huge_object_reads_use_relocated_physical_positions(
         let resident = PhysicalBytes::new(&heap.image, addresses).stored().unwrap();
         HeapObjectReader::new(
             HeapSource::resident(resident),
-            &heap.header,
+            heap.header.clone(),
             RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
@@ -1781,7 +1781,7 @@ impl HugeHeap {
             let resident = PhysicalBytes::new(image, addresses).stored()?;
             return HeapObjectReader::with_huge_limits(
                 HeapSource::resident(resident),
-                &self.header,
+                self.header.clone(),
                 RelativeAddress::ZERO,
                 AccessMode::ReadOnly,
                 FORMAT_WIDTHS,
@@ -1791,7 +1791,7 @@ impl HugeHeap {
         };
         HeapObjectReader::with_huge_limits(
             source,
-            &self.header,
+            self.header.clone(),
             RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
