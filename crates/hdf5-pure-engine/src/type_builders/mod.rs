@@ -231,7 +231,7 @@ pub enum AttrSpec {
     /// A decoded value whose attribute refers to a committed datatype.
     CommittedValue {
         value: AttrValue,
-        target: Result<ObjectTarget, FormatError>,
+        target: Result<ObjectTarget, Box<FormatError>>,
     },
     /// A decoded value the writer encodes with `build_attr_message`.
     Value(AttrValue),
@@ -279,7 +279,7 @@ impl AttrSpec {
         match self {
             Self::CommittedValue { value, target } => {
                 if let Err(error) = target {
-                    return Err(error.clone());
+                    return Err(error.as_ref().clone());
                 }
                 let mut message = build_attr_message(name, value)?;
                 message.datatype_location = DatatypeLocation::Committed(RelativeAddress::ZERO);
@@ -312,7 +312,10 @@ impl AttrSpec {
     /// Returns [`FormatError::InvalidLinkName`] if a committed datatype target path is invalid.
     pub fn committed_datatype_target(&self) -> Result<Option<&ObjectTarget>, FormatError> {
         match self {
-            Self::CommittedValue { target, .. } => target.as_ref().map(Some).map_err(Clone::clone),
+            Self::CommittedValue { target, .. } => target
+                .as_ref()
+                .map(Some)
+                .map_err(|error| error.as_ref().clone()),
             Self::Value(_) => Ok(None),
             Self::Verbatim {
                 committed_datatype_target,
@@ -1064,7 +1067,7 @@ pub struct DatasetBuilder {
     pub(crate) fill_time: Option<FillTime>,
     /// The committed datatype target for this dataset's element type, or `None` to encode the
     /// type in the header.
-    pub(crate) committed_datatype_target: Option<Result<ObjectTarget, FormatError>>,
+    pub(crate) committed_datatype_target: Option<Result<ObjectTarget, Box<FormatError>>>,
     #[cfg(feature = "provenance")]
     pub(crate) provenance: Option<ProvenanceConfig>,
 }
@@ -1089,7 +1092,11 @@ impl DatasetBuilder {
     /// [`Group::create_dataset`](crate::Group::create_dataset) cannot add such a dataset to an
     /// open file. Write it in a new file with [`FileBuilder`](crate::FileBuilder).
     pub fn with_committed_datatype(&mut self, path: &str) -> &mut Self {
-        self.committed_datatype_target = Some(ObjectPathBuf::parse(path).map(ObjectTarget::Path));
+        self.committed_datatype_target = Some(
+            ObjectPathBuf::parse(path)
+                .map(ObjectTarget::Path)
+                .map_err(Box::new),
+        );
         self
     }
 
@@ -1273,14 +1280,14 @@ impl DatasetBuilder {
     /// targets at `File::commit`, which rejects a target it is still
     /// writing, and one it deletes, with [`Error::EditUnsupported`](crate::Error::EditUnsupported).
     pub fn with_path_references(&mut self, paths: &[&str]) -> &mut Self {
-        match paths
-            .iter()
-            .map(|path| ObjectPathBuf::parse(path).map(ObjectRefTarget::Path))
-            .collect::<Result<Vec<_>, _>>()
-        {
-            Ok(targets) => self.with_object_references(targets),
-            Err(error) => self.stage_elements(paths.len() as u64, Err(error)),
+        let mut targets = Vec::with_capacity(paths.len());
+        for path in paths {
+            match ObjectPathBuf::parse(path) {
+                Ok(parsed) => targets.push(ObjectRefTarget::Path(parsed)),
+                Err(error) => return self.stage_elements(paths.len() as u64, Err(error)),
+            }
         }
+        self.with_object_references(targets)
     }
 
     /// Write a complex32 (f32 real/imag pair) dataset.
@@ -2876,7 +2883,9 @@ pub(crate) struct CommittedDatatype {
 pub(crate) fn committed_attr_spec(value: AttrValue, path: &str) -> AttrSpec {
     AttrSpec::CommittedValue {
         value,
-        target: ObjectPathBuf::parse(path).map(ObjectTarget::Path),
+        target: ObjectPathBuf::parse(path)
+            .map(ObjectTarget::Path)
+            .map_err(Box::new),
     }
 }
 
