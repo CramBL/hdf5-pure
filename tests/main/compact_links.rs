@@ -19,17 +19,14 @@ fn compact_groups_reject_duplicate_link_names(
     let duplicate = "dup_λ";
     let mut builder = FileBuilder::new();
     if nested {
-        builder
-            .create_group_with("parent", |group| {
-                for index in 0..extra_siblings {
-                    group
-                        .create_dataset(&format!("sibling_{index}"))
-                        .with_data::<i32>(&[i32::try_from(index).unwrap()]);
-                }
-                kind.stage_group(group, duplicate);
-                Ok(())
-            })
-            .unwrap();
+        builder.create_group_with("parent", |group| {
+            for index in 0..extra_siblings {
+                group
+                    .create_dataset(&format!("sibling_{index}"))
+                    .with_data::<i32>(&[i32::try_from(index).unwrap()]);
+            }
+            kind.stage_group(group, duplicate);
+        });
     } else {
         for index in 0..extra_siblings {
             builder
@@ -55,16 +52,13 @@ fn compact_groups_allow_distinct_link_names_and_attribute_replacement() {
         builder
             .create_dataset("shared_name")
             .with_data::<i32>(&[10]);
-        builder
-            .create_group_with("nested", |group| {
-                group.set_attr("tag", AttrValue::String(String::from("first")));
-                group.set_attr("tag", AttrValue::String(String::from("second")));
-                group.commit_datatype("shared_t", Datatype::f64());
-                group.create_dataset("shared_name").with_data::<i32>(&[20]);
-                group.create_group_with("leaf", |_| Ok(()))?;
-                Ok(())
-            })
-            .unwrap();
+        builder.create_group_with("nested", |group| {
+            group.set_attr("tag", AttrValue::String(String::from("first")));
+            group.set_attr("tag", AttrValue::String(String::from("second")));
+            group.commit_datatype("shared_t", Datatype::f64());
+            group.create_dataset("shared_name").with_data::<i32>(&[20]);
+            group.create_group_with("leaf", |_| {});
+        });
     });
     assert_eq!(
         file.root().attrs().unwrap().get("version"),
@@ -126,7 +120,7 @@ impl DuplicateKind {
             }
             Self::CommittedAndGroup => {
                 builder.commit_datatype(name, Datatype::i32());
-                builder.create_group_with(name, |_| Ok(())).unwrap();
+                builder.create_group_with(name, |_| {});
             }
             Self::DatasetAndDataset => {
                 builder.create_dataset(name).with_data::<i32>(&[1]);
@@ -134,7 +128,7 @@ impl DuplicateKind {
             }
             Self::DatasetAndGroup => {
                 builder.create_dataset(name).with_data::<i32>(&[1]);
-                builder.create_group_with(name, |_| Ok(())).unwrap();
+                builder.create_group_with(name, |_| {});
             }
             Self::GroupAddAndGroupAdd => {
                 let first = builder.create_group(name).finish();
@@ -145,11 +139,11 @@ impl DuplicateKind {
             Self::GroupAddAndGroupWith => {
                 let first = builder.create_group(name).finish();
                 builder.add_group(first);
-                builder.create_group_with(name, |_| Ok(())).unwrap();
+                builder.create_group_with(name, |_| {});
             }
             Self::GroupWithAndGroupWith => {
-                builder.create_group_with(name, |_| Ok(())).unwrap();
-                builder.create_group_with(name, |_| Ok(())).unwrap();
+                builder.create_group_with(name, |_| {});
+                builder.create_group_with(name, |_| {});
             }
         }
     }
@@ -166,7 +160,7 @@ impl DuplicateKind {
             }
             Self::CommittedAndGroup => {
                 group.commit_datatype(name, Datatype::i32());
-                group.create_group_with(name, |_| Ok(())).unwrap();
+                group.create_group_with(name, |_| {});
             }
             Self::DatasetAndDataset => {
                 group.create_dataset(name).with_data::<i32>(&[1]);
@@ -174,7 +168,7 @@ impl DuplicateKind {
             }
             Self::DatasetAndGroup => {
                 group.create_dataset(name).with_data::<i32>(&[1]);
-                group.create_group_with(name, |_| Ok(())).unwrap();
+                group.create_group_with(name, |_| {});
             }
             Self::GroupAddAndGroupAdd => {
                 let first = group.create_group(name).finish();
@@ -185,11 +179,11 @@ impl DuplicateKind {
             Self::GroupAddAndGroupWith => {
                 let first = group.create_group(name).finish();
                 group.add_group(first);
-                group.create_group_with(name, |_| Ok(())).unwrap();
+                group.create_group_with(name, |_| {});
             }
             Self::GroupWithAndGroupWith => {
-                group.create_group_with(name, |_| Ok(())).unwrap();
-                group.create_group_with(name, |_| Ok(())).unwrap();
+                group.create_group_with(name, |_| {});
+                group.create_group_with(name, |_| {});
             }
         }
     }

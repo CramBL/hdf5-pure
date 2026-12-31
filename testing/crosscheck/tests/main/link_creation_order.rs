@@ -193,20 +193,17 @@ fn libhdf5_reads_mixed_creation_order_policies_in_one_file(
         FileCreateProperties::new().with_root_group_link_creation_order(root_order),
     );
     builder.create_dataset("z_root").with_data::<i32>(&[1]);
-    builder
-        .create_group_with("parent", |parent| {
-            parent.with_link_creation_order(parent_order);
-            parent.create_dataset("z_parent").with_data::<i32>(&[2]);
-            let mut child = parent.create_group("child");
-            child
-                .with_link_creation_order(child_order)
-                .with_link_phase_change(LinkPhaseChange::AlwaysDense);
-            child.create_dataset("z_child").with_data::<i32>(&[3]);
-            child.commit_datatype("a_type", Datatype::i32());
-            parent.add_group(child.finish());
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("parent", |parent| {
+        parent.with_link_creation_order(parent_order);
+        parent.create_dataset("z_parent").with_data::<i32>(&[2]);
+        let mut child = parent.create_group("child");
+        child
+            .with_link_creation_order(child_order)
+            .with_link_phase_change(LinkPhaseChange::AlwaysDense);
+        child.create_dataset("z_child").with_data::<i32>(&[3]);
+        child.commit_datatype("a_type", Datatype::i32());
+        parent.add_group(child.finish());
+    });
     builder.write(&path).unwrap();
 
     assert_libhdf5_link_order(
@@ -370,17 +367,14 @@ fn write_target_file(
         Target::Nested => {
             builder.with_create_properties(properties);
             let mut expected = Vec::new();
-            builder
-                .create_group_with("parent", |parent| {
-                    parent.create_group_with("group", |group| {
-                        group
-                            .with_link_creation_order(order)
-                            .with_link_phase_change(phase_change);
-                        expected = populate_group(group, count);
-                        Ok(())
-                    })
-                })
-                .unwrap();
+            builder.create_group_with("parent", |parent| {
+                parent.create_group_with("group", |group| {
+                    group
+                        .with_link_creation_order(order)
+                        .with_link_phase_change(phase_change);
+                    expected = populate_group(group, count);
+                });
+            });
             expected
         }
     };
@@ -413,12 +407,9 @@ fn populate_root(builder: &mut FileBuilder, count: usize) -> Vec<(String, u64)> 
                 builder.commit_datatype(&name, Datatype::i32());
             }
             _ => {
-                builder
-                    .create_group_with(&name, |child| {
-                        child.create_dataset("payload").with_data::<i32>(&[29]);
-                        Ok(())
-                    })
-                    .unwrap();
+                builder.create_group_with(&name, |child| {
+                    child.create_dataset("payload").with_data::<i32>(&[29]);
+                });
             }
         }
         expected.push((name, u64::try_from(index).unwrap()));
@@ -445,12 +436,9 @@ fn populate_group(builder: &mut GroupBuilder, count: usize) -> Vec<(String, u64)
                 builder.commit_datatype(&name, Datatype::i32());
             }
             _ => {
-                builder
-                    .create_group_with(&name, |child| {
-                        child.create_dataset("payload").with_data::<i32>(&[29]);
-                        Ok(())
-                    })
-                    .unwrap();
+                builder.create_group_with(&name, |child| {
+                    child.create_dataset("payload").with_data::<i32>(&[29]);
+                });
             }
         }
         expected.push((name, u64::try_from(index).unwrap()));

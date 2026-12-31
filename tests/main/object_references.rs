@@ -464,18 +464,15 @@ fn dereferenced_group_listings_reflect_staged_children_and_replacements() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("deref-staged-listings.h5");
     let mut builder = FileBuilder::new();
-    builder
-        .create_group_with("target", |group| {
-            group.create_dataset("kept_ds").with_data::<i32>(&[1]);
-            group.create_dataset("ds_to_group").with_data::<i32>(&[2]);
-            group.create_group_with("kept_group", |_| Ok(()))?;
-            group.create_group_with("group_to_ds", |_| Ok(()))?;
-            group.commit_datatype("kept_type", Datatype::i32());
-            group.commit_datatype("type_to_ds", Datatype::f64());
-            group.commit_datatype("type_to_group", Datatype::u8());
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("target", |group| {
+        group.create_dataset("kept_ds").with_data::<i32>(&[1]);
+        group.create_dataset("ds_to_group").with_data::<i32>(&[2]);
+        group.create_group_with("kept_group", |_| {});
+        group.create_group_with("group_to_ds", |_| {});
+        group.commit_datatype("kept_type", Datatype::i32());
+        group.commit_datatype("type_to_ds", Datatype::f64());
+        group.commit_datatype("type_to_group", Datatype::u8());
+    });
     builder
         .create_dataset("references")
         .with_path_references(&["target"]);
@@ -588,7 +585,7 @@ fn dereferenced_group_iterated_staged_handles_report_creation_discarded_after_de
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("deref-staged-discarded.h5");
     let mut builder = FileBuilder::new();
-    builder.create_group_with("target", |_| Ok(())).unwrap();
+    builder.create_group_with("target", |_| {});
     builder
         .create_dataset("references")
         .with_path_references(&["target"]);
@@ -691,22 +688,16 @@ fn dereferenced_group_ignores_children_staged_under_a_replacement_of_its_path_or
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("deref-replaced-group.h5");
     let mut builder = FileBuilder::new();
-    builder
-        .create_group_with("outer", |outer| {
-            outer.create_group_with("inner", |inner| {
-                inner.create_dataset("original").with_data::<i32>(&[1]);
-                inner.commit_datatype("original_type", Datatype::i32());
-                Ok(())
-            })
-        })
-        .unwrap();
-    builder
-        .create_group_with("direct", |direct| {
-            direct.create_dataset("original").with_data::<i32>(&[2]);
-            direct.commit_datatype("original_type", Datatype::i32());
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("outer", |outer| {
+        outer.create_group_with("inner", |inner| {
+            inner.create_dataset("original").with_data::<i32>(&[1]);
+            inner.commit_datatype("original_type", Datatype::i32());
+        });
+    });
+    builder.create_group_with("direct", |direct| {
+        direct.create_dataset("original").with_data::<i32>(&[2]);
+        direct.commit_datatype("original_type", Datatype::i32());
+    });
     builder
         .create_dataset("references")
         .with_path_references(&["direct", "outer/inner"]);

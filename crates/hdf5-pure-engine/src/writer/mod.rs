@@ -95,18 +95,14 @@ impl FileBuilder {
 
     /// Configures and attaches a group in the root group under `name`.
     ///
-    /// Calls `configure` once with a temporary builder, then attaches the finished group when
-    /// `configure` succeeds. The writer attaches the group under `name`, including when the
-    /// callback replaces the builder. If `configure` returns an error or panics, the writer leaves
-    /// this file's staged groups unchanged.
-    /// The writer checks link-name uniqueness, staged datasets, and attributes when writing the
-    /// file.
+    /// Calls `configure` once with a temporary builder, then attaches the finished group to the
+    /// root group. The writer attaches the group under `name`, including when `configure` replaces
+    /// the builder. If `name` is empty, is `.`, or contains `/` or a NUL byte, the writer skips
+    /// `configure` and [`Self::finish`], `Self::finish_to`, and `Self::write` return
+    /// [`Error::Format`] with [`FormatError::InvalidLinkName`].
     ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Format`] with [`FormatError::InvalidLinkName`] if `name` is empty, is
-    /// `.`, or contains `/` or a NUL byte, before calling `configure`. Returns [`Error::Format`]
-    /// with the callback's error if `configure` fails.
+    /// If `configure` panics, the writer leaves this file's staged groups unchanged. When producing
+    /// output, the writer checks link-name uniqueness, staged datasets, and attributes.
     ///
     /// # Examples
     ///
@@ -120,10 +116,8 @@ impl FileBuilder {
     ///     run.create_dataset("time").with_data(&[0.0, 1.0]);
     ///     run.create_group_with("sensor", |sensor| {
     ///         sensor.create_dataset("values").with_data(&[12, 15]);
-    ///         Ok(())
-    ///     })?;
-    ///     Ok(())
-    /// })?;
+    ///     });
+    /// });
     /// let bytes = builder.finish()?;
     /// assert_eq!(&bytes[..4], b"\x89HDF");
     /// # Ok::<(), Error>(())
@@ -131,10 +125,10 @@ impl FileBuilder {
     pub fn create_group_with(
         &mut self,
         name: &str,
-        configure: impl FnOnce(&mut FormatGroupBuilder) -> Result<(), FormatError>,
-    ) -> Result<(), Error> {
-        self.writer.root_mut().create_group_with(name, configure)?;
-        Ok(())
+        configure: impl FnOnce(&mut FormatGroupBuilder),
+    ) -> &mut Self {
+        self.writer.root_mut().create_group_with(name, configure);
+        self
     }
 
     /// Attaches a finished group to the root group.

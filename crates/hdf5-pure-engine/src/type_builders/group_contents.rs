@@ -54,11 +54,10 @@ impl GroupContents {
     pub(crate) fn create_group_with(
         &mut self,
         name: &str,
-        configure: impl FnOnce(&mut GroupBuilder) -> Result<(), FormatError>,
-    ) -> Result<(), FormatError> {
-        let group = GroupBuilder::build_with(name, configure)?;
+        configure: impl FnOnce(&mut GroupBuilder),
+    ) {
+        let group = GroupBuilder::build_with(name, configure);
         self.add_group(group);
-        Ok(())
     }
 
     pub(crate) fn add_group(&mut self, group: FinishedGroup) {

@@ -575,12 +575,9 @@ fn staged_overlays_uncommitted_groups_discarded_and_reference_handles() {
     );
     builder.create_dataset("alpha").with_data(&[1i32]);
     builder.create_dataset("beta").with_data(&[2i32]);
-    builder
-        .create_group_with("target", |group| {
-            group.create_dataset("existing").with_data(&[10i32]);
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("target", |group| {
+        group.create_dataset("existing").with_data(&[10i32]);
+    });
     builder
         .create_dataset("refs")
         .with_path_references(&["target"]);

@@ -68,19 +68,16 @@ pub(super) fn run(
         .with_data::<i32>(&[0; 16])
         .with_chunks(&[16])
         .with_maxshape(&[MaxExtent::fixed(16 + 8 * u64::try_from(holes).unwrap() * 4).unwrap()]);
-    builder
-        .create_group_with("g", |group| {
-            for index in 0..holes {
-                group
-                    .create_dataset(&format!("hole_{index:02}"))
-                    .with_data::<i32>(&vec![-1; hole_elements(index, mixed)]);
-                group
-                    .create_dataset(&format!("keep_{index:02}"))
-                    .with_data::<i32>(&[i32::try_from(index).unwrap(); 16]);
-            }
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("g", |group| {
+        for index in 0..holes {
+            group
+                .create_dataset(&format!("hole_{index:02}"))
+                .with_data::<i32>(&vec![-1; hole_elements(index, mixed)]);
+            group
+                .create_dataset(&format!("keep_{index:02}"))
+                .with_data::<i32>(&[i32::try_from(index).unwrap(); 16]);
+        }
+    });
     builder.write(&path).unwrap();
     let file = File::open_rw_with_options(&path, properties()).unwrap();
     assert_eq!(

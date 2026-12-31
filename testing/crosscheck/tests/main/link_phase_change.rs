@@ -423,19 +423,16 @@ fn created_policy_survives_edit_boundaries_and_symbolic_links(
         }
         Target::Nested => {
             builder.with_create_properties(properties);
-            builder
-                .create_group_with("parent", |parent| {
-                    parent.create_group_with("group", |group| {
-                        group.with_link_phase_change(policy);
-                        for index in 0..13 {
-                            group
-                                .create_dataset(&link_name(index))
-                                .with_data::<i32>(&[i32::try_from(index).unwrap(), 17]);
-                        }
-                        Ok(())
-                    })
-                })
-                .unwrap();
+            builder.create_group_with("parent", |parent| {
+                parent.create_group_with("group", |group| {
+                    group.with_link_phase_change(policy);
+                    for index in 0..13 {
+                        group
+                            .create_dataset(&link_name(index))
+                            .with_data::<i32>(&[i32::try_from(index).unwrap(), 17]);
+                    }
+                });
+            });
         }
     }
     std::fs::write(&path, builder.finish().unwrap()).unwrap();
@@ -502,15 +499,12 @@ fn configured_builder(
         }
         Target::Nested => {
             builder.with_create_properties(properties);
-            builder
-                .create_group_with("parent", |parent| {
-                    parent.create_group_with("group", |group| {
-                        group.with_link_phase_change(policy);
-                        populate_group(group, count);
-                        Ok(())
-                    })
-                })
-                .unwrap();
+            builder.create_group_with("parent", |parent| {
+                parent.create_group_with("group", |group| {
+                    group.with_link_phase_change(policy);
+                    populate_group(group, count);
+                });
+            });
         }
     }
     builder
@@ -614,12 +608,9 @@ fn populate_root(builder: &mut FileBuilder, count: usize) {
                     .with_data::<i32>(&[i32::try_from(index).unwrap(), 17]);
             }
             1 => {
-                builder
-                    .create_group_with(&name, |child| {
-                        child.create_dataset("payload").with_data::<i32>(&[23]);
-                        Ok(())
-                    })
-                    .unwrap();
+                builder.create_group_with(&name, |child| {
+                    child.create_dataset("payload").with_data::<i32>(&[23]);
+                });
             }
             _ => {
                 builder.commit_datatype(&name, dense_links::integer_type());
@@ -638,12 +629,9 @@ fn populate_group(builder: &mut GroupBuilder, count: usize) {
                     .with_data::<i32>(&[i32::try_from(index).unwrap(), 17]);
             }
             1 => {
-                builder
-                    .create_group_with(&name, |child| {
-                        child.create_dataset("payload").with_data::<i32>(&[23]);
-                        Ok(())
-                    })
-                    .unwrap();
+                builder.create_group_with(&name, |child| {
+                    child.create_dataset("payload").with_data::<i32>(&[23]);
+                });
             }
             _ => {
                 builder.commit_datatype(&name, dense_links::integer_type());

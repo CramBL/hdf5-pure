@@ -947,7 +947,7 @@ fn phase_zero_rejects_mismatches_groups_earlier_invalid_overwrites_and_sohm_with
     let path = dir.path().join("phase_zero_rejections.h5");
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
-    builder.create_group_with("grp", |_| Ok(())).unwrap();
+    builder.create_group_with("grp", |_| {});
     builder
         .create_dataset("data")
         .with_data::<i32>(&[1, 2, 3, 4])

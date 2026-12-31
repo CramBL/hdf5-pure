@@ -237,13 +237,10 @@ fn creation_order_api_is_public() {
     let mut builder = FileBuilder::new();
     builder.with_create_properties(INDEXED_PROPERTIES);
     builder.create_dataset("z").with_data::<i32>(&[1]);
-    builder
-        .create_group_with("a", |group| {
-            group.with_link_creation_order(hdf5_pure::CreationOrder::Tracked);
-            group.create_dataset("child").with_data::<i32>(&[2]);
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("a", |group| {
+        group.with_link_creation_order(hdf5_pure::CreationOrder::Tracked);
+        group.create_dataset("child").with_data::<i32>(&[2]);
+    });
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     assert_eq!(file.dataset("z").unwrap().read::<i32>().unwrap(), [1]);
     assert_eq!(file.dataset("a/child").unwrap().read::<i32>().unwrap(), [2]);

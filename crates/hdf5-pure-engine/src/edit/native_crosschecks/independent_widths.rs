@@ -1129,7 +1129,7 @@ fn create_with_base(
                 series.with_deflate(DeflateLevel::One);
             }
             builder.create_dataset("shared").with_data::<i32>(&[7, 11]);
-            builder.create_group_with("g", |_| Ok(())).unwrap();
+            builder.create_group_with("g", |_| {});
             builder.write(path).unwrap();
         }
     }

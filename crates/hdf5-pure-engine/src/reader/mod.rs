@@ -3924,7 +3924,7 @@ impl Group {
     /// use hdf5_pure_engine::{File, FileBuilder, LinkPhaseChange};
     ///
     /// let mut builder = FileBuilder::new();
-    /// builder.create_group_with("records", |_| Ok(()))?;
+    /// builder.create_group_with("records", |_| {});
     /// let file = File::from_bytes(builder.finish()?)?;
     /// assert_eq!(file.root().link_phase_change()?, LinkPhaseChange::default());
     /// assert_eq!(file.group("records")?.link_phase_change()?, LinkPhaseChange::default());
@@ -3969,8 +3969,7 @@ impl Group {
     /// let mut builder = FileBuilder::new();
     /// builder.create_group_with("ordered", |group| {
     ///     group.with_link_creation_order(CreationOrder::Tracked);
-    ///     Ok(())
-    /// })?;
+    /// });
     /// let file = File::from_bytes(builder.finish()?)?;
     /// assert_eq!(file.root().link_creation_order()?, CreationOrder::Untracked);
     /// assert_eq!(file.group("ordered")?.link_creation_order()?, CreationOrder::Tracked);
@@ -4112,7 +4111,7 @@ impl Group {
     ///
     /// let mut builder = FileBuilder::new();
     /// builder.create_dataset("alpha").with_data(&[1_i32]);
-    /// builder.create_group_with("beta", |_| Ok(()))?;
+    /// builder.create_group_with("beta", |_| {});
     /// let file = File::from_bytes(builder.finish()?)?;
     ///
     /// let mut links: Vec<Link> = file.root().links()?.collect::<Result<_, Error>>()?;
@@ -4168,8 +4167,7 @@ impl Group {
     ///     group.with_link_creation_order(CreationOrder::Tracked);
     ///     group.create_dataset("second").with_data(&[2_i32]);
     ///     group.create_dataset("first").with_data(&[1_i32]);
-    ///     Ok(())
-    /// })?;
+    /// });
     /// let file = File::from_bytes(builder.finish()?)?;
     /// let ordered = file.group("ordered")?;
     ///
@@ -4718,8 +4716,7 @@ impl Group {
     /// builder.create_group_with("nested", |group| {
     ///     group.create_dataset("values").with_data(&[1_i32, 2, 3]);
     ///     group.commit_datatype("sample_type", Datatype::i32());
-    ///     Ok(())
-    /// })?;
+    /// });
     /// let file = File::from_bytes(builder.finish()?)?;
     /// let nested = file.group("nested")?;
     ///

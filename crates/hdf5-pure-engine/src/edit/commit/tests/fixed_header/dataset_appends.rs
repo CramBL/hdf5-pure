@@ -1120,7 +1120,7 @@ fn phase_zero_rejects_invalid_staged_appends_and_sohm_with_zero_writes() {
     let path = dir.path().join("phase_zero_append_rejections.h5");
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
-    builder.create_group_with("grp", |_| Ok(())).unwrap();
+    builder.create_group_with("grp", |_| {});
     builder
         .create_dataset("contig")
         .with_data::<i32>(&[1, 2, 3, 4]);

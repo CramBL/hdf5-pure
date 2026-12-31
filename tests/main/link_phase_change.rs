@@ -350,12 +350,9 @@ fn detached_and_callback_groups_keep_independent_creation_policies() {
     child.with_link_phase_change(LinkPhaseChange::AlwaysDense);
     child.with_link_phase_change(THRESHOLDS);
     parent.add_group(child.finish());
-    parent
-        .create_group_with("callback", |group| {
-            group.with_link_phase_change(LinkPhaseChange::AlwaysDense);
-            Ok(())
-        })
-        .unwrap();
+    parent.create_group_with("callback", |group| {
+        group.with_link_phase_change(LinkPhaseChange::AlwaysDense);
+    });
     builder.add_group(parent.finish());
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     assert_eq!(
@@ -428,17 +425,14 @@ fn configured_group_headers_match_between_buffered_and_streaming_output(
                 .create_dataset(&format!("root_{index}"))
                 .with_data::<i32>(&[index]);
         }
-        builder
-            .create_group_with("nested", |group| {
-                group.with_link_phase_change(policy);
-                for index in 0..13 {
-                    group
-                        .create_dataset(&format!("child_{index}"))
-                        .with_data::<i32>(&[index]);
-                }
-                Ok(())
-            })
-            .unwrap();
+        builder.create_group_with("nested", |group| {
+            group.with_link_phase_change(policy);
+            for index in 0..13 {
+                group
+                    .create_dataset(&format!("child_{index}"))
+                    .with_data::<i32>(&[index]);
+            }
+        });
         builder
     };
     let buffered = build().finish().unwrap();

@@ -182,13 +182,9 @@ fn committed_attribute_mismatch_identifies_root_or_subgroup(
     let mut writer = FileWriter::new();
     writer.root_mut().commit_datatype("schema", Datatype::f64());
     if nested {
-        writer
-            .root_mut()
-            .create_group_with("nested", |group| {
-                group.set_attr_committed("tag", AttrValue::I32(1), "schema");
-                Ok(())
-            })
-            .unwrap();
+        writer.root_mut().create_group_with("nested", |group| {
+            group.set_attr_committed("tag", AttrValue::I32(1), "schema");
+        });
     } else {
         writer
             .root_mut()

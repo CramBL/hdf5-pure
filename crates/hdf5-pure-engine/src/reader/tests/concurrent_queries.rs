@@ -19,12 +19,9 @@ fn a_link_phase_change_query_returns_the_policy_of_an_edit_before_its_only_sessi
                 ("group", LinkPhaseChange::default()),
                 ("replacement", LinkPhaseChange::from_constants::<12, 8>()),
             ] {
-                builder
-                    .create_group_with(name, |group| {
-                        group.with_link_phase_change(policy);
-                        Ok(())
-                    })
-                    .unwrap();
+                builder.create_group_with(name, |group| {
+                    group.with_link_phase_change(policy);
+                });
             }
         },
         |file| {
@@ -271,7 +268,7 @@ fn a_dereference_returns_the_targets_of_an_edit_before_its_only_session_acquisit
     assert_query_returns_edited_version(
         |builder| {
             builder.create_dataset("values").with_data(&[1i32]);
-            builder.create_group_with("group", |_| Ok(())).unwrap();
+            builder.create_group_with("group", |_| {});
             builder
                 .create_dataset("references")
                 .with_path_references(&["values", "values"]);
@@ -348,20 +345,17 @@ fn assert_file_query_returns_edited_version<H>(
 }
 
 fn write_attributes<const COUNT: usize>(builder: &mut FileBuilder) {
-    builder
-        .create_group_with("group", |group| {
-            let dataset = group.create_dataset("values").with_data(&[1i32]);
-            for index in 1..COUNT {
-                dataset.set_attr(&format!("index {index}"), AttrValue::I64(index as i64));
-            }
-            dataset.set_attr("unit", AttrValue::VarLenString("metre".into()));
-            for index in 1..COUNT {
-                group.set_attr(&format!("index {index}"), AttrValue::I64(index as i64));
-            }
-            group.set_attr("unit", AttrValue::VarLenString("metre".into()));
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("group", |group| {
+        let dataset = group.create_dataset("values").with_data(&[1i32]);
+        for index in 1..COUNT {
+            dataset.set_attr(&format!("index {index}"), AttrValue::I64(index as i64));
+        }
+        dataset.set_attr("unit", AttrValue::VarLenString("metre".into()));
+        for index in 1..COUNT {
+            group.set_attr(&format!("index {index}"), AttrValue::I64(index as i64));
+        }
+        group.set_attr("unit", AttrValue::VarLenString("metre".into()));
+    });
 }
 
 fn edited_attributes() -> [(&'static str, AttrValue); 2] {
