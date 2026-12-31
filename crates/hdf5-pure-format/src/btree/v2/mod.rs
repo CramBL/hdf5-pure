@@ -25,6 +25,7 @@ pub use header::btree_v2_header_size;
 pub use node::BTreeV2CollectionRoot;
 pub use node::BTreeV2Layout;
 pub use node::BTreeV2Node;
+pub use node::BTreeV2NodeHandle;
 pub use node::BTreeV2NodeView;
 pub use records::AttributeCreationOrderRecord;
 pub use records::AttributeNameRecord;

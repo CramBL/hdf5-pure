@@ -188,6 +188,34 @@ impl BTreeV2Layout {
         }
     }
 
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private B-tree layout rebind behind #[doc(hidden)] __private"
+    )]
+    pub fn node(&self, handle: BTreeV2NodeHandle) -> Result<BTreeV2Node<'_>, FormatError> {
+        self.node_geometry(handle.frame)?;
+        Ok(BTreeV2Node {
+            layout: self,
+            frame: handle.frame,
+        })
+    }
+
+    pub fn node_size(&self) -> usize {
+        self.node_size
+    }
+
+    pub fn record_size(&self) -> usize {
+        self.record_size
+    }
+
+    pub fn offset_width(&self) -> OffsetWidth {
+        self.offset_width
+    }
+
+    pub fn is_indexed(&self) -> bool {
+        matches!(self.geometry, BTreeV2Geometry::Indexed(_))
+    }
+
     /// Returns the end offsets of the records and child pointers, respectively.
     ///
     /// # Errors
@@ -209,6 +237,9 @@ impl BTreeV2Layout {
             records,
             total_records,
         } = node;
+        if address.get() > RelativeAddress::undefined(*offset_width).get() {
+            return Err(FormatError::InvalidBTreeV2Signature);
+        }
         let depth = kind.depth();
         if let BTreeV2Geometry::Indexed(info) = geometry {
             let (capacity, subtree_capacity) = info.capacities(depth)?;
@@ -343,6 +374,10 @@ impl<'a> BTreeV2Node<'a> {
     pub fn total_records(self) -> u64 {
         self.frame.total_records
     }
+
+    pub fn handle(self) -> BTreeV2NodeHandle {
+        BTreeV2NodeHandle { frame: self.frame }
+    }
 }
 
 impl PartialEq for BTreeV2Node<'_> {
@@ -356,6 +391,21 @@ impl Eq for BTreeV2Node<'_> {}
 impl core::fmt::Debug for BTreeV2Node<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         self.frame.fmt(f)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BTreeV2NodeHandle {
+    frame: BTreeV2NodeFrame,
+}
+
+impl BTreeV2NodeHandle {
+    pub fn address(self) -> RelativeAddress {
+        self.frame.address
+    }
+
+    pub fn total_records(self) -> u64 {
+        self.frame.total_records
     }
 }
 
@@ -376,6 +426,10 @@ impl<'a, 'b> BTreeV2NodeView<'a, 'b> {
     /// Returns the number of records inherited from the node's parent or header.
     pub fn record_count(&self) -> usize {
         usize::from(self.node.frame.records)
+    }
+
+    pub fn records_bytes(&self) -> &'b [u8] {
+        self.records
     }
 
     /// Returns the encoded record at the zero-based `index` without copying it.
