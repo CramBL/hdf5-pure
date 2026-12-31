@@ -1,7 +1,9 @@
 use alloc::vec::Vec;
 use core::panic::{RefUnwindSafe, UnwindSafe};
 
-use hdf5_pure_core::{AttrValue, PhysicalAddress, UserblockSize};
+use hdf5_pure_core::{
+    AttrValue, ExternalLink, LinkTarget, PhysicalAddress, SoftLink, UserblockSize,
+};
 use hdf5_pure_io::__private::{ByteWriter, EmissionError};
 use hdf5_pure_metadata::__private::superblock;
 
@@ -90,6 +92,48 @@ fn file_builder_root_group_link_policy_setters_match_create_properties_in_no_std
     assert_eq!(
         file.root().link_creation_order().unwrap(),
         CreationOrder::Indexed
+    );
+}
+
+#[test]
+fn file_and_group_builder_symbolic_links_work_in_no_std() {
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("values").with_data::<i32>(&[11, 22]);
+    builder.create_soft_link("root_soft", SoftLink::new("/values").unwrap());
+    builder.create_external_link(
+        "root_ext",
+        ExternalLink::new("other.h5", "/values").unwrap(),
+    );
+    builder.create_group_with("nested", |group| {
+        group.with_link_phase_change(LinkPhaseChange::AlwaysDense);
+        group.create_soft_link("to_root", SoftLink::new("/values").unwrap());
+        group.create_external_link("ext", ExternalLink::new("sibling.h5", "/v").unwrap());
+    });
+
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    assert_eq!(
+        file.dataset("root_soft").unwrap().read::<i32>().unwrap(),
+        [11, 22]
+    );
+    assert_eq!(
+        file.dataset("nested/to_root")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        [11, 22]
+    );
+    assert_eq!(
+        file.root().link("root_ext").unwrap().unwrap().target(),
+        &LinkTarget::External(ExternalLink::new("other.h5", "/values").unwrap())
+    );
+    assert_eq!(
+        file.group("nested")
+            .unwrap()
+            .link("ext")
+            .unwrap()
+            .unwrap()
+            .target(),
+        &LinkTarget::External(ExternalLink::new("sibling.h5", "/v").unwrap())
     );
 }
 

@@ -1,10 +1,13 @@
 use alloc::borrow::ToOwned as _;
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
+use hdf5_pure_core::ExternalLink;
+use hdf5_pure_core::SoftLink;
 use hdf5_pure_data::__private as data;
 use hdf5_pure_format::__private::AttributeMessage;
 
@@ -25,7 +28,7 @@ pub(crate) struct GroupContents {
     pub(crate) sub_groups: Vec<GroupBuilder>,
     pub(crate) attrs: AttributeSpecs,
     pub(crate) committed: Vec<CommittedDatatype>,
-    pub(crate) link_order: ChildLinkOrder,
+    pub(crate) extras: Option<Box<GroupLinkExtras>>,
 }
 
 impl GroupContents {
@@ -42,11 +45,14 @@ impl GroupContents {
         reason = "the vector holds the dataset just pushed"
     )]
     pub(crate) fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {
-        self.link_order.record_dataset(ChildLinkCounts {
-            datasets: self.datasets.len(),
-            committed: self.committed.len(),
-            groups: self.sub_groups.len(),
-        });
+        let counts = self.child_counts();
+        if self.extras.is_some() || counts.committed > 0 || counts.groups > 0 || counts.symbolic > 0
+        {
+            self.extras
+                .get_or_insert_with(Box::default)
+                .link_order
+                .record_dataset(counts);
+        }
         self.datasets.push(DatasetBuilder::new(name));
         self.datasets.last_mut().unwrap()
     }
@@ -67,20 +73,33 @@ impl GroupContents {
     }
 
     pub(crate) fn add_group(&mut self, group: GroupBuilder) {
-        self.link_order.record_group(self.sub_groups.len());
+        let counts = self.child_counts();
+        if let Some(extras) = &mut self.extras {
+            extras.link_order.record_group(counts);
+        }
         self.sub_groups.push(group);
     }
 
     pub(crate) fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
-        self.link_order.record_committed(ChildLinkCounts {
-            datasets: self.datasets.len(),
-            committed: self.committed.len(),
-            groups: self.sub_groups.len(),
-        });
+        let counts = self.child_counts();
+        if self.extras.is_some() || counts.groups > 0 || counts.symbolic > 0 {
+            self.extras
+                .get_or_insert_with(Box::default)
+                .link_order
+                .record_committed(counts);
+        }
         self.committed.push(CommittedDatatype {
             name: name.to_owned(),
             datatype,
         });
+    }
+
+    pub(crate) fn create_soft_link(&mut self, name: &str, target: SoftLink) {
+        self.push_symbolic_link(name, StagedSymbolicTarget::Soft(target));
+    }
+
+    pub(crate) fn create_external_link(&mut self, name: &str, target: ExternalLink) {
+        self.push_symbolic_link(name, StagedSymbolicTarget::External(target));
     }
 
     pub(crate) fn set_attr(&mut self, name: &str, value: AttrValue) {
@@ -131,4 +150,43 @@ impl GroupContents {
             .field("named_datatypes", &self.committed.len())
             .field("attributes", &self.attrs.len());
     }
+
+    fn push_symbolic_link(&mut self, name: &str, target: StagedSymbolicTarget) {
+        let extras = self.extras.get_or_insert_with(Box::default);
+        extras
+            .link_order
+            .record_symbolic(extras.symbolic_links.len());
+        extras.symbolic_links.push(StagedSymbolicLink {
+            name: name.to_owned(),
+            target,
+        });
+    }
+
+    fn child_counts(&self) -> ChildLinkCounts {
+        ChildLinkCounts {
+            datasets: self.datasets.len(),
+            committed: self.committed.len(),
+            groups: self.sub_groups.len(),
+            symbolic: self
+                .extras
+                .as_deref()
+                .map_or(0, |extras| extras.symbolic_links.len()),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct GroupLinkExtras {
+    pub(crate) link_order: ChildLinkOrder,
+    pub(crate) symbolic_links: Vec<StagedSymbolicLink>,
+}
+
+pub(crate) struct StagedSymbolicLink {
+    pub(crate) name: String,
+    pub(crate) target: StagedSymbolicTarget,
+}
+
+pub(crate) enum StagedSymbolicTarget {
+    External(ExternalLink),
+    Soft(SoftLink),
 }

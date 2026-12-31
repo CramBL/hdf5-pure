@@ -137,6 +137,7 @@ mod superblock_extension_open;
 mod superblock_overflow;
 mod superblock_status_flags;
 mod swmr_concurrent;
+mod symbolic_links;
 mod sync_policy;
 mod typed_whole_read;
 mod unallocated_datasets;
