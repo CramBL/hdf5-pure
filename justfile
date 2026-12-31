@@ -106,6 +106,40 @@ examples *PACKAGES:
 nightly:
     rustup toolchain install --no-self-update --profile minimal {{ NIGHTLY }}
 
+# Update the pinned `h5p-dev` tag and platform checksums in scripts/h5p-dev.just.
+update-h5p-dev TAG="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tag="{{ TAG }}"
+    if [ -z "$tag" ]; then
+        tag="$(gh release list --repo hdf5-pure/devtools --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith("h5p-dev-v"))][0].tagName')"
+    fi
+    if [ -z "$tag" ] || [ "$tag" = "null" ]; then
+        echo "failed to resolve an h5p-dev release tag" >&2
+        exit 1
+    fi
+    base="https://github.com/hdf5-pure/devtools/releases/download/${tag}"
+    linux_sha="$(curl -fsSL "${base}/h5p-dev-x86_64-unknown-linux-gnu.tar.gz.sha256" | awk '{print $1}')"
+    macos_sha="$(curl -fsSL "${base}/h5p-dev-aarch64-apple-darwin.tar.gz.sha256" | awk '{print $1}')"
+    windows_sha="$(curl -fsSL "${base}/h5p-dev-x86_64-pc-windows-msvc.tar.gz.sha256" | awk '{print $1}')"
+    for sha in "$linux_sha" "$macos_sha" "$windows_sha"; do
+        if [[ ! "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "invalid SHA-256 digest for ${tag}: ${sha}" >&2
+            exit 1
+        fi
+    done
+    tmp="$(mktemp scripts/h5p-dev.just.XXXXXX)"
+    trap 'rm -f "$tmp"' EXIT
+    sed \
+        -e "s|^H5P_DEV_TAG := \"[^\"]*\"|H5P_DEV_TAG := \"${tag}\"|" \
+        -e "s|\(\"x86_64-unknown-linux-gnu\" \"\)[^\"]*\"|\1${linux_sha}\"|" \
+        -e "s|\(\"aarch64-apple-darwin\" \"\)[^\"]*\"|\1${macos_sha}\"|" \
+        -e "s|\(\"x86_64-pc-windows-msvc\" \"\)[^\"]*\"|\1${windows_sha}\"|" \
+        scripts/h5p-dev.just > "$tmp"
+    chmod 0644 "$tmp"
+    mv "$tmp" scripts/h5p-dev.just
+    git diff scripts/h5p-dev.just
+
 # Everything cargo built for the workspace.
 clean:
     cargo clean
