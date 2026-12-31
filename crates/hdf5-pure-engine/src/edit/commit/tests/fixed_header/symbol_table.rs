@@ -98,12 +98,28 @@ enum SymEntrySpec<'a> {
     },
 }
 
+impl<'a> SymEntrySpec<'a> {
+    fn name(&self) -> &'a str {
+        match *self {
+            Self::Hard { name, .. } | Self::Soft { name, .. } => name,
+        }
+    }
+}
+
 fn append_symbol_table_with_snod_at(
     image: &mut Image,
     widths: Widths,
     entries: &[SymEntrySpec<'_>],
     snod_alignment_offset: Option<usize>,
 ) -> SymbolTableLayout {
+    for pair in entries.windows(2) {
+        assert!(
+            pair[0].name() < pair[1].name(),
+            "symbol table entries must be sorted by name: {:?} before {:?}",
+            pair[0].name(),
+            pair[1].name(),
+        );
+    }
     let mut names = vec![""];
     for entry in entries {
         match *entry {
@@ -393,14 +409,13 @@ fn root_symbol_table_conversion_clears_superblock_scratch_pad_before_switch_recl
         &mut image,
         Widths::EIGHT,
         &[
+            SymEntrySpec::Soft {
+                name: "alias",
+                target: "keep",
+            },
             SymEntrySpec::Hard {
                 name: "keep",
                 addr: keep_addr,
-                cached_stab: None,
-            },
-            SymEntrySpec::Hard {
-                name: "replace",
-                addr: replace_addr,
                 cached_stab: None,
             },
             SymEntrySpec::Hard {
@@ -408,9 +423,10 @@ fn root_symbol_table_conversion_clears_superblock_scratch_pad_before_switch_recl
                 addr: delete_addr,
                 cached_stab: None,
             },
-            SymEntrySpec::Soft {
-                name: "alias",
-                target: "keep",
+            SymEntrySpec::Hard {
+                name: "replace",
+                addr: replace_addr,
+                cached_stab: None,
             },
         ],
     );
@@ -1372,14 +1388,14 @@ fn symbol_table_reached_through_symbolic_link_rejects_conversion_in_phase_zero()
         &mut image,
         Widths::EIGHT,
         &[
+            SymEntrySpec::Soft {
+                name: "alias",
+                target: "/real",
+            },
             SymEntrySpec::Hard {
                 name: "real",
                 addr: real_addr,
                 cached_stab: Some(real_stab.scratch_pad(Widths::EIGHT)),
-            },
-            SymEntrySpec::Soft {
-                name: "alias",
-                target: "/real",
             },
         ],
     );
@@ -1515,11 +1531,6 @@ fn deleting_symbol_table_subtree_reclaims_storage_decrements_surviving_hard_link
                 cached_stab: Some(branch_b_stab.scratch_pad(Widths::EIGHT)),
             },
             SymEntrySpec::Hard {
-                name: "surviving_link",
-                addr: surviving_addr,
-                cached_stab: None,
-            },
-            SymEntrySpec::Hard {
                 name: "cycle",
                 addr: cycle_placeholder_addr,
                 cached_stab: None,
@@ -1527,6 +1538,11 @@ fn deleting_symbol_table_subtree_reclaims_storage_decrements_surviving_hard_link
             SymEntrySpec::Soft {
                 name: "soft_to_sibling",
                 target: "/sibling",
+            },
+            SymEntrySpec::Hard {
+                name: "surviving_link",
+                addr: surviving_addr,
+                cached_stab: None,
             },
         ],
     );

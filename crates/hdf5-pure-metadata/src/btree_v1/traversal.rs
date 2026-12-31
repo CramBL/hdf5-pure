@@ -1,8 +1,9 @@
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{AddressRange, FormatError, RelativeAddress};
-use hdf5_pure_format::__private::{BTreeV1Node, FormatWidths, Narrow as _};
+use hdf5_pure_format::__private::{BTreeV1Node, FormatWidths, LocalHeapDataSegment, Narrow as _};
 
 use super::visit::{AdmittedV1Node, V1InternalNode, V1NodeLevel, V1TreeVisitState};
 use crate::view::PhysicalBytes;
@@ -120,6 +121,108 @@ pub(crate) fn collect_symbol_table_tree_from_source(
         btree_spans,
         snod_addresses,
     })
+}
+
+/// Descends the group B-tree to return the candidate symbol table node address for `target`.
+pub(crate) fn find_symbol_table_node(
+    physical: PhysicalBytes<'_>,
+    btree_address: RelativeAddress,
+    widths: FormatWidths,
+    names: LocalHeapDataSegment<'_>,
+    target: &[u8],
+) -> Result<Option<RelativeAddress>, FormatError> {
+    search_group_btree(
+        |address| {
+            BTreeV1Node::parse_at(
+                physical.bytes(),
+                physical
+                    .address_map()
+                    .to_physical(address)?
+                    .get()
+                    .to_usize()?,
+                widths,
+            )
+        },
+        widths,
+        btree_address,
+        names,
+        target,
+    )
+}
+
+/// Descends the group B-tree from `source` to return the candidate symbol table node address for
+/// `target`.
+pub(crate) fn find_symbol_table_node_from_source(
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
+    btree_address: RelativeAddress,
+    widths: FormatWidths,
+    names: LocalHeapDataSegment<'_>,
+    target: &[u8],
+) -> Result<Option<RelativeAddress>, FormatError> {
+    search_group_btree(
+        |address| BTreeV1Node::parse_from_source(source, address, widths),
+        widths,
+        btree_address,
+        names,
+        target,
+    )
+}
+
+// Matches `H5B_find_helper` (`H5B.c`) and `H5G__node_cmp3` (`H5Gnode.c`) in HDF5 2.2.0:
+// child `idx` spans the half-open name interval `(keys[idx], keys[idx + 1]]`.
+fn search_group_btree(
+    mut read: impl FnMut(RelativeAddress) -> Result<BTreeV1Node, FormatError>,
+    widths: FormatWidths,
+    root: RelativeAddress,
+    names: LocalHeapDataSegment<'_>,
+    target: &[u8],
+) -> Result<Option<RelativeAddress>, FormatError> {
+    let mut visits = V1TreeVisitState::new(root, widths.offsets);
+    while let Some(admitted) = visits.next()? {
+        let raw = read(admitted.address())?;
+        let level = admitted.parse_level(raw.node_level)?;
+        let Some(child) = select_child_address(&raw.keys, &raw.children, names, target)? else {
+            return Ok(None);
+        };
+        match level {
+            V1NodeLevel::Internal(parent) => {
+                visits.push_children(parent, core::iter::once(Ok(child)))?;
+            }
+            V1NodeLevel::Leaf => return Ok(Some(child)),
+        }
+    }
+    Ok(None)
+}
+
+// Matches `H5B_find_helper` (`H5B.c`) and `H5G__node_cmp3` (`H5Gnode.c`) in HDF5 2.2.0:
+// child `i` spans the half-open name interval `(keys[i], keys[i + 1]]`, so `i + 1` is the
+// partition point of `key_name < target` over `keys`.
+fn select_child_address(
+    keys: &[u64],
+    children: &[RelativeAddress],
+    names: LocalHeapDataSegment<'_>,
+    target: &[u8],
+) -> Result<Option<RelativeAddress>, FormatError> {
+    if children.is_empty() {
+        return Ok(None);
+    }
+    let mut error = None;
+    let partition = keys
+        .binary_search_by(|&key_offset| match names.name_bytes(key_offset) {
+            Ok(key_name) if key_name < target => Ordering::Less,
+            Ok(_) => Ordering::Greater,
+            Err(err) => {
+                error = Some(err);
+                Ordering::Equal
+            }
+        })
+        .unwrap_or_else(|index| index);
+    if let Some(err) = error {
+        return Err(err);
+    }
+    Ok(partition
+        .checked_sub(1)
+        .and_then(|index| children.get(index).copied()))
 }
 
 fn collect_group_nodes(
