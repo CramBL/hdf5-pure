@@ -139,7 +139,7 @@ jobs:
         name: Install tools
         uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
-          tools: cargo-nextest cargo-hack just
+          tools: cargo-nextest just
 
       - name: Tests
         env:
@@ -211,7 +211,10 @@ jobs:
           save-if: false
           cache-on-failure: true
 
-      - *test-tools
+      - name: Install tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
+        with:
+          tools: cargo-nextest cargo-hack just
 
       - name: Tests and doctests by feature
         env:
