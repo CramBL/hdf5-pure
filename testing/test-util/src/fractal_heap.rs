@@ -2,7 +2,7 @@
 //! attributes: section `subsec_fmt4_infra_fractalheap`, version 4.0.
 
 use crate::bytes;
-use crate::checksum;
+use crate::checksum::{self, CorruptedChecksum};
 use crate::image::Image;
 use crate::widths::Widths;
 
@@ -437,8 +437,7 @@ impl<'a> DirectBlock<'a> {
             bytes::set_slice_at(&mut block, local_offset, object);
         }
         if self.header.has_direct_block_checksums() {
-            let sum = checksum::lookup3(&block);
-            bytes::set_slice_at(&mut block, header_len, &sum.to_le_bytes());
+            checksum::restamp_embedded(&mut block, header_len);
         }
         block
     }
@@ -531,6 +530,290 @@ impl<'a> IndirectBlock<'a> {
         }
         checksum::append(&mut block);
         block
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ChecksummedDirectBlockHeap {
+    header: Header,
+    header_len: usize,
+    image: Vec<u8>,
+    indirect_block_address: Option<u64>,
+    indirect_block_len: usize,
+    direct_block_address: u64,
+    direct_block_size: u64,
+    direct_block_prefix_len: usize,
+    direct_block_checksum_offset: usize,
+}
+
+impl ChecksummedDirectBlockHeap {
+    pub fn builder<'a>(block_size: u64) -> ChecksummedDirectBlockHeapBuilder<'a> {
+        ChecksummedDirectBlockHeapBuilder::new(block_size)
+    }
+
+    pub fn image_mut(&mut self) -> &mut [u8] {
+        &mut self.image
+    }
+
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "this unpublished test helper is called only by workspace tests"
+    )]
+    pub fn direct_block_bytes_mut(&mut self) -> &mut [u8] {
+        let start = usize::try_from(self.direct_block_address).unwrap();
+        let len = usize::try_from(self.direct_block_size).unwrap();
+        &mut self.image[start..start + len]
+    }
+
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "this unpublished test helper is called only by workspace tests"
+    )]
+    pub fn corrupt_direct_block_byte(&mut self, local_offset: usize) -> CorruptedChecksum {
+        let checksum_offset = self.direct_block_checksum_offset;
+        checksum::corrupt_embedded(self.direct_block_bytes_mut(), checksum_offset, |block| {
+            assert!(
+                local_offset < block.len(),
+                "local offset {local_offset} exceeds direct block size {}",
+                block.len()
+            );
+            block[local_offset] ^= 1;
+        })
+    }
+
+    pub fn header(&self) -> &Header {
+        &self.header
+    }
+
+    pub fn header_bytes(&self) -> &[u8] {
+        &self.image[..self.header_len]
+    }
+
+    pub fn image(&self) -> &[u8] {
+        &self.image
+    }
+
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "this unpublished test helper is called only by workspace tests"
+    )]
+    pub fn direct_block_bytes(&self) -> &[u8] {
+        let start = usize::try_from(self.direct_block_address).unwrap();
+        let len = usize::try_from(self.direct_block_size).unwrap();
+        &self.image[start..start + len]
+    }
+
+    pub fn indirect_block_address(&self) -> Option<u64> {
+        self.indirect_block_address
+    }
+
+    pub fn indirect_block_len(&self) -> usize {
+        self.indirect_block_len
+    }
+
+    pub fn direct_block_address(&self) -> u64 {
+        self.direct_block_address
+    }
+
+    pub fn direct_block_size(&self) -> u64 {
+        self.direct_block_size
+    }
+
+    pub fn direct_block_prefix_len(&self) -> usize {
+        self.direct_block_prefix_len
+    }
+
+    pub fn direct_block_checksum_offset(&self) -> usize {
+        self.direct_block_checksum_offset
+    }
+
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "this unpublished test helper is called only by workspace tests"
+    )]
+    pub fn data_offset(&self) -> u64 {
+        u64::try_from(self.direct_block_prefix_len).unwrap()
+    }
+
+    pub fn encode_managed_id(&self, heap_offset: u64, length: u64) -> Vec<u8> {
+        self.header.encode_managed_id(heap_offset, length)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ChecksummedDirectBlockHeapBuilder<'a> {
+    block_size: u64,
+    indirect_root: bool,
+    indirect_block_address: u64,
+    direct_block_address: u64,
+    table_width: u16,
+    objects: Vec<&'a [u8]>,
+    placed: Vec<(usize, &'a [u8])>,
+}
+
+impl<'a> ChecksummedDirectBlockHeapBuilder<'a> {
+    pub fn new(block_size: u64) -> Self {
+        Self {
+            block_size,
+            indirect_root: false,
+            indirect_block_address: 0x100,
+            direct_block_address: 0x200,
+            table_width: 2,
+            objects: Vec::new(),
+            placed: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn indirect_root(mut self, indirect: bool) -> Self {
+        self.indirect_root = indirect;
+        self
+    }
+
+    #[must_use]
+    pub fn indirect_block_address(mut self, address: u64) -> Self {
+        self.indirect_block_address = address;
+        self
+    }
+
+    #[must_use]
+    pub fn direct_block_address(mut self, address: u64) -> Self {
+        self.direct_block_address = address;
+        self
+    }
+
+    #[must_use]
+    pub fn table_width(mut self, width: u16) -> Self {
+        self.table_width = width;
+        self
+    }
+
+    #[must_use]
+    pub fn object(mut self, bytes: &'a [u8]) -> Self {
+        self.objects.push(bytes);
+        self
+    }
+
+    #[must_use]
+    pub fn object_at(mut self, local_offset: usize, bytes: &'a [u8]) -> Self {
+        self.placed.push((local_offset, bytes));
+        self
+    }
+
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "this unpublished test helper is called only by workspace tests"
+    )]
+    pub fn build(&self, widths: Widths) -> ChecksummedDirectBlockHeap {
+        assert!(
+            self.block_size.is_power_of_two(),
+            "direct block size must be a power of two, got {}",
+            self.block_size
+        );
+        assert!(
+            self.table_width.is_power_of_two(),
+            "table width must be a power of two, got {}",
+            self.table_width
+        );
+        let block_size_usize =
+            usize::try_from(self.block_size).expect("direct block size fits usize");
+        let max_managed_object_size =
+            u32::try_from(self.block_size).expect("direct block size fits u32");
+        let first_row_bits =
+            self.block_size.trailing_zeros() + u64::from(self.table_width).trailing_zeros();
+        let max_heap_size = u16::try_from(first_row_bits.max(16)).unwrap();
+
+        let indirect_block_address = self.indirect_root.then_some(self.indirect_block_address);
+        let root_address = indirect_block_address.unwrap_or(self.direct_block_address);
+        let managed_space = if self.indirect_root {
+            self.block_size
+                .checked_mul(u64::from(self.table_width))
+                .expect("managed space fits u64")
+        } else {
+            self.block_size
+        };
+        let object_count = u64::try_from(self.objects.len() + self.placed.len()).unwrap();
+
+        let mut header = Header::new(root_address)
+            .direct_blocks_checksummed(true)
+            .max_managed_object_size(max_managed_object_size)
+            .managed_space(managed_space)
+            .allocated_managed_space(self.block_size)
+            .managed_object_count(object_count)
+            .table_width(self.table_width)
+            .starting_block_size(self.block_size)
+            .max_direct_block_size(self.block_size)
+            .max_heap_size(max_heap_size)
+            .starting_root_rows(1);
+        let heap_id_len = u16::try_from(
+            (1 + header.block_offset_width() + header.managed_id_length_width()).max(7),
+        )
+        .unwrap();
+        header = header.heap_id_length(heap_id_len);
+        if self.indirect_root {
+            header = header.root_indirect_rows(1);
+        }
+        let header_bytes = header.build(widths);
+        let header_len = header_bytes.len();
+        let direct_block_prefix_len = header.direct_block_prefix_len(widths);
+        let direct_block_checksum_offset = direct_block_prefix_len - checksum::CHECKSUM;
+
+        let mut direct_block = DirectBlock::new(&header, 0, block_size_usize);
+        for &object in &self.objects {
+            direct_block = direct_block.object(object);
+        }
+        for &(local_offset, object) in &self.placed {
+            direct_block = direct_block.object_at(local_offset, object);
+        }
+        let direct_block_bytes = direct_block.build(widths);
+
+        let direct_start =
+            usize::try_from(self.direct_block_address).expect("direct block address fits usize");
+        let direct_end = direct_start
+            .checked_add(direct_block_bytes.len())
+            .expect("direct block range fits usize");
+        assert!(
+            direct_start >= header_len,
+            "direct block at {direct_start} overlaps the {header_len}-byte heap header"
+        );
+
+        let mut image = Image::starting_with(&header_bytes);
+        let indirect_block_len = if let Some(address) = indirect_block_address {
+            let indirect_bytes = IndirectBlock::new(&header, 0)
+                .rows(1)
+                .children([Some(self.direct_block_address)])
+                .build(widths);
+            let indirect_start =
+                usize::try_from(address).expect("indirect block address fits usize");
+            let indirect_end = indirect_start
+                .checked_add(indirect_bytes.len())
+                .expect("indirect block range fits usize");
+            assert!(
+                indirect_start >= header_len,
+                "indirect block at {indirect_start} overlaps the {header_len}-byte heap header"
+            );
+            assert!(
+                indirect_end <= direct_start || direct_end <= indirect_start,
+                "indirect block ({indirect_start}..{indirect_end}) overlaps direct block ({direct_start}..{direct_end})"
+            );
+            image.place(indirect_start, &indirect_bytes);
+            indirect_bytes.len()
+        } else {
+            0
+        };
+        image.place(direct_start, &direct_block_bytes);
+
+        ChecksummedDirectBlockHeap {
+            header,
+            header_len,
+            image: image.build(),
+            indirect_block_address,
+            indirect_block_len,
+            direct_block_address: self.direct_block_address,
+            direct_block_size: self.block_size,
+            direct_block_prefix_len,
+            direct_block_checksum_offset,
+        }
     }
 }
 
@@ -891,8 +1174,9 @@ mod tests {
     use crate::bytes;
     use crate::checksum;
     use crate::fractal_heap::{
-        self, BLOCK_VERSION, DIRECT_BLOCK_SIGNATURE, DIRECT_BLOCKS_CHECKSUMMED, DirectBlock,
-        HUGE_OBJECT_IDS_WRAPPED, Header, INDIRECT_BLOCK_SIGNATURE, IndirectBlock, SIGNATURE,
+        self, BLOCK_VERSION, ChecksummedDirectBlockHeap, DIRECT_BLOCK_SIGNATURE,
+        DIRECT_BLOCKS_CHECKSUMMED, DirectBlock, HUGE_OBJECT_IDS_WRAPPED, Header,
+        INDIRECT_BLOCK_SIGNATURE, IndirectBlock, SIGNATURE,
     };
     use crate::widths::Widths;
 
@@ -1089,5 +1373,74 @@ mod tests {
     fn encode_managed_id_rejects_length_above_max_managed_object_size() {
         let header = Header::new(0x100);
         header.encode_managed_id(15, 65);
+    }
+
+    #[test]
+    fn checksummed_direct_block_heap_builds_direct_and_indirect_roots_and_corrupts_bytes() {
+        let mut direct = ChecksummedDirectBlockHeap::builder(512 * 1024)
+            .object(b"xyz")
+            .object_at(512 * 1024 - 4, b"tail")
+            .build(Widths::EIGHT);
+        assert_eq!(direct.indirect_block_address(), None);
+        assert_eq!(direct.indirect_block_len(), 0);
+        assert_eq!(direct.direct_block_address(), 0x200);
+        assert_eq!(direct.direct_block_size(), 512 * 1024);
+        assert_eq!(direct.direct_block_prefix_len(), 20);
+        assert_eq!(direct.direct_block_checksum_offset(), 16);
+        assert_eq!(direct.data_offset(), 20);
+        assert_eq!(&direct.header_bytes()[..4], SIGNATURE);
+        assert_eq!(fractal_heap::root_indirect_rows(direct.header_bytes()), 0);
+        assert_eq!(&direct.direct_block_bytes()[..4], DIRECT_BLOCK_SIGNATURE);
+        assert_eq!(&direct.direct_block_bytes()[20..23], b"xyz");
+        assert_eq!(&direct.direct_block_bytes()[512 * 1024 - 4..], b"tail");
+        assert_eq!(
+            direct.encode_managed_id(direct.data_offset(), 3),
+            vec![0, 20, 0, 0, 3, 0, 0]
+        );
+
+        let corrupted = direct.corrupt_direct_block_byte(512 * 1024 - 1);
+        assert_ne!(corrupted.stored, corrupted.computed);
+        assert_eq!(
+            bytes::u32_at(
+                direct.direct_block_bytes(),
+                direct.direct_block_checksum_offset()
+            ),
+            corrupted.stored
+        );
+
+        let indirect = ChecksummedDirectBlockHeap::builder(2 * 1024 * 1024)
+            .indirect_root(true)
+            .indirect_block_address(0x180)
+            .direct_block_address(0x300)
+            .table_width(4)
+            .object(b"abc")
+            .build(Widths::EIGHT);
+        assert_eq!(indirect.indirect_block_address(), Some(0x180));
+        assert_eq!(indirect.direct_block_address(), 0x300);
+        assert_eq!(indirect.direct_block_size(), 2 * 1024 * 1024);
+        assert_eq!(fractal_heap::root_indirect_rows(indirect.header_bytes()), 1);
+        assert_eq!(&indirect.image()[0x180..0x184], INDIRECT_BLOCK_SIGNATURE);
+        assert_eq!(
+            bytes::u64_at(indirect.image(), 0x180 + 4 + 1 + 8 + 3),
+            0x300
+        );
+        assert_eq!(
+            bytes::u64_at(indirect.image(), 0x180 + 4 + 1 + 8 + 3 + 8),
+            u64::MAX
+        );
+        assert_eq!(
+            indirect.encode_managed_id(indirect.data_offset(), 3).len(),
+            7
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "overlaps direct block")]
+    fn checksummed_direct_block_heap_rejects_overlapping_indirect_and_direct_blocks() {
+        ChecksummedDirectBlockHeap::builder(128)
+            .indirect_root(true)
+            .indirect_block_address(0x100)
+            .direct_block_address(0x110)
+            .build(Widths::EIGHT);
     }
 }

@@ -117,6 +117,86 @@ pub fn v2_many_links() -> Vec<u8> {
     finish(image, root)
 }
 
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "this unpublished test helper is called only by workspace tests"
+)]
+pub fn dense_group_with_checksummed_direct_block(block_size: usize) -> Vec<u8> {
+    assert!(
+        block_size.is_power_of_two(),
+        "direct block size must be a power of two, got {block_size}"
+    );
+    let block_size_u64 = u64::try_from(block_size).expect("direct block size fits u64");
+    let first_row_bits = block_size_u64.trailing_zeros() + 1;
+    let max_heap_size = u16::try_from(first_row_bits.max(16)).unwrap();
+
+    let mut image = Image::starting_with(&[0; SUPERBLOCK_SIZE]);
+    let first_dataset = dataset(&mut image, Values::I32(&[42]));
+    let tail_dataset = dataset(&mut image, Values::I32(&[99]));
+    let first_link = HardLink::new("first", first_dataset).build(Widths::EIGHT);
+    let tail_link = HardLink::new("tail", tail_dataset).build(Widths::EIGHT);
+
+    let make_header = |root_block_address| {
+        fractal_heap::Header::new(root_block_address)
+            .heap_id_length(HEAP_ID_LENGTH)
+            .direct_blocks_checksummed(true)
+            .max_managed_object_size(MAX_MANAGED_SIZE)
+            .managed_space(block_size_u64)
+            .allocated_managed_space(block_size_u64)
+            .managed_object_count(2)
+            .table_width(2)
+            .starting_block_size(block_size_u64)
+            .max_direct_block_size(block_size_u64)
+            .max_heap_size(max_heap_size)
+            .starting_root_rows(1)
+    };
+    let placeholder = make_header(0);
+    let heap_at = image.append(&placeholder.build(Widths::EIGHT)) as u64;
+
+    let first_offset = placeholder.direct_block_prefix_len(Widths::EIGHT);
+    let tail_offset = block_size
+        .checked_sub(tail_link.len())
+        .expect("tail link fits in direct block");
+    assert!(
+        first_offset + first_link.len() <= tail_offset,
+        "direct block of {block_size} bytes is too small for fixture links"
+    );
+    let block = fractal_heap::DirectBlock::new(&placeholder, heap_at, block_size)
+        .object(&first_link)
+        .object_at(tail_offset, &tail_link)
+        .build(Widths::EIGHT);
+    let block_at = image.append(&block) as u64;
+    image.place(
+        usize::try_from(heap_at).unwrap(),
+        &make_header(block_at).build(Widths::EIGHT),
+    );
+
+    let mut records: Vec<Vec<u8>> = [
+        ("first", first_offset, first_link.len()),
+        ("tail", tail_offset, tail_link.len()),
+    ]
+    .into_iter()
+    .map(|(name, offset, len)| {
+        let mut record = checksum::lookup3(name.as_bytes()).to_le_bytes().to_vec();
+        record.extend_from_slice(
+            &placeholder
+                .encode_managed_id(u64::try_from(offset).unwrap(), u64::try_from(len).unwrap()),
+        );
+        record
+    })
+    .collect();
+    records.sort_by_key(|record| bytes::u32_at(record, 0));
+
+    let mut leaf = btree_v2::leaf(LINK_NAME_INDEX, &records);
+    leaf.resize(BTREE_NODE_SIZE, 0);
+    let leaf_at = image.append(&leaf) as u64;
+    let index_at = image.append(
+        &btree_v2::Header::new(LINK_NAME_INDEX, LINK_RECORD_SIZE, leaf_at, 2).build(Widths::EIGHT),
+    ) as u64;
+    let root = image.append(&group_header(Some((heap_at, index_at))).build()) as u64;
+    finish(image, root)
+}
+
 /// Builds a compact group `g` with hard, soft, and external links that track creation order.
 ///
 /// In creation order, `g` links the dataset `d`, the group `σ` with the dataset `v`, the soft
@@ -432,3 +512,30 @@ const HUGE_HEAP_ID_LENGTH: u16 = 7;
 // H5HF__huge_init in H5HFhuge.c, HDF5 2.2.0, uses the smaller of the heap-ID
 // payload and sizeof(hsize_t), leaving six key bytes in a seven-byte ID.
 const HUGE_KEY_SIZE: usize = 6;
+
+#[cfg(test)]
+mod tests {
+    use crate::bytes;
+    use crate::fractal_heap;
+    use crate::modern;
+
+    #[test]
+    fn dense_group_with_checksummed_direct_block_encodes_a_checksummed_heap() {
+        let image = modern::dense_group_with_checksummed_direct_block(1024);
+        assert!(fractal_heap::has_fractal_heap(&image));
+        assert_eq!(fractal_heap::managed_object_count(&image), 2);
+        assert_eq!(fractal_heap::root_indirect_rows(&image), 0);
+        let header_at = fractal_heap::header_offsets(&image)[0];
+        assert_eq!(
+            bytes::u8_at(&image, header_at + 9),
+            fractal_heap::DIRECT_BLOCKS_CHECKSUMMED
+        );
+        assert!(bytes::find_signature(&image, fractal_heap::DIRECT_BLOCK_SIGNATURE).is_some());
+    }
+
+    #[test]
+    #[should_panic(expected = "direct block size must be a power of two")]
+    fn dense_group_with_checksummed_direct_block_rejects_non_power_of_two_size() {
+        modern::dense_group_with_checksummed_direct_block(1000);
+    }
+}
