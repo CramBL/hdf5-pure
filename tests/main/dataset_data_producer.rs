@@ -138,23 +138,19 @@ fn primitive_and_compound_produced_datasets_match_materialized_bytes_across_fina
                     blocks: Arc::clone(f64_blocks),
                 }),
             )
-            .unwrap()
             .set_attr("unit", AttrValue::String("volts".into()))
             .set_attr(
                 "tags",
                 AttrValue::VarLenAsciiCharArray(vec!["ch0".into(), "ch1".into()]),
             );
-        builder
-            .create_dataset("spectrum")
-            .with_data_producer(
-                complex_dt.clone(),
-                &[11],
-                NonZeroU64::new(5).unwrap(),
-                Box::new(ComplexPairProducer {
-                    blocks: Arc::clone(complex_blocks),
-                }),
-            )
-            .unwrap();
+        builder.create_dataset("spectrum").with_data_producer(
+            complex_dt.clone(),
+            &[11],
+            NonZeroU64::new(5).unwrap(),
+            Box::new(ComplexPairProducer {
+                blocks: Arc::clone(complex_blocks),
+            }),
+        );
         builder
     };
 
@@ -266,17 +262,14 @@ fn geometry_variants_match_materialized_output_and_callback_schedule(
 
     let blocks = Arc::new(Mutex::new(Vec::new()));
     let mut produced = FileBuilder::new();
-    produced
-        .create_dataset("data")
-        .with_data_producer(
-            Datatype::f64(),
-            shape,
-            NonZeroU64::new(block_elements).unwrap(),
-            Box::new(RecordingRampF64 {
-                blocks: Arc::clone(&blocks),
-            }),
-        )
-        .unwrap();
+    produced.create_dataset("data").with_data_producer(
+        Datatype::f64(),
+        shape,
+        NonZeroU64::new(block_elements).unwrap(),
+        Box::new(RecordingRampF64 {
+            blocks: Arc::clone(&blocks),
+        }),
+    );
     let actual_bytes = produced.finish().unwrap();
     assert_eq!(actual_bytes, expected_bytes);
     assert_eq!(
@@ -308,15 +301,12 @@ fn paged_and_libver_18_files_support_produced_datasets() {
     let blocks = Arc::new(Mutex::new(Vec::new()));
     let mut prod_paged = FileBuilder::new();
     prod_paged.with_file_space_settings(FileSpaceSettings::page());
-    prod_paged
-        .create_dataset("d")
-        .with_data_producer(
-            Datatype::f64(),
-            &[50],
-            NonZeroU64::new(16).unwrap(),
-            Box::new(RecordingRampF64 { blocks }),
-        )
-        .unwrap();
+    prod_paged.create_dataset("d").with_data_producer(
+        Datatype::f64(),
+        &[50],
+        NonZeroU64::new(16).unwrap(),
+        Box::new(RecordingRampF64 { blocks }),
+    );
     assert_eq!(prod_paged.finish().unwrap(), expected_paged);
 
     let mut mat_v18 = FileBuilder::new();
@@ -327,15 +317,12 @@ fn paged_and_libver_18_files_support_produced_datasets() {
     let blocks = Arc::new(Mutex::new(Vec::new()));
     let mut prod_v18 = FileBuilder::new();
     prod_v18.with_libver_bounds(LibVer::Earliest, LibVer::V18);
-    prod_v18
-        .create_dataset("d")
-        .with_data_producer(
-            Datatype::f64(),
-            &[50],
-            NonZeroU64::new(16).unwrap(),
-            Box::new(RecordingRampF64 { blocks }),
-        )
-        .unwrap();
+    prod_v18.create_dataset("d").with_data_producer(
+        Datatype::f64(),
+        &[50],
+        NonZeroU64::new(16).unwrap(),
+        Box::new(RecordingRampF64 { blocks }),
+    );
     assert_eq!(prod_v18.finish().unwrap(), expected_v18);
 }
 
@@ -373,17 +360,14 @@ fn emitter_reuses_one_cleared_output_buffer_across_blocks() {
 
     let observations = Arc::new(Mutex::new(Vec::new()));
     let file = file_builder::build_and_open(|builder| {
-        builder
-            .create_dataset("reused")
-            .with_data_producer(
-                Datatype::u8(),
-                &[100],
-                NonZeroU64::new(32).unwrap(),
-                Box::new(BufferReuseInspector {
-                    observations: Arc::clone(&observations),
-                }),
-            )
-            .unwrap();
+        builder.create_dataset("reused").with_data_producer(
+            Datatype::u8(),
+            &[100],
+            NonZeroU64::new(32).unwrap(),
+            Box::new(BufferReuseInspector {
+                observations: Arc::clone(&observations),
+            }),
+        );
     });
     assert_eq!(
         file.dataset("reused").unwrap().read::<u8>().unwrap().len(),
@@ -431,19 +415,16 @@ fn wrong_length_block_response_stops_emission_with_data_size_mismatch(
 
     let calls = Arc::new(Mutex::new(Vec::new()));
     let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("bad")
-        .with_data_producer(
-            Datatype::i32(),
-            &[9],
-            NonZeroU64::new(4).unwrap(),
-            Box::new(WrongLengthProducer {
-                bad_block,
-                bad_len,
-                calls: Arc::clone(&calls),
-            }),
-        )
-        .unwrap();
+    builder.create_dataset("bad").with_data_producer(
+        Datatype::i32(),
+        &[9],
+        NonZeroU64::new(4).unwrap(),
+        Box::new(WrongLengthProducer {
+            bad_block,
+            bad_len,
+            calls: Arc::clone(&calls),
+        }),
+    );
     let error = builder.finish().unwrap_err();
     let expected_len = if bad_block == 2 { 4 } else { 16 };
     assert!(
@@ -478,17 +459,14 @@ fn provider_error_propagates_and_stops_further_callbacks() {
 
     let calls = Arc::new(Mutex::new(Vec::new()));
     let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("failing")
-        .with_data_producer(
-            Datatype::i32(),
-            &[12],
-            NonZeroU64::new(4).unwrap(),
-            Box::new(FailingProducer {
-                calls: Arc::clone(&calls),
-            }),
-        )
-        .unwrap();
+    builder.create_dataset("failing").with_data_producer(
+        Datatype::i32(),
+        &[12],
+        NonZeroU64::new(4).unwrap(),
+        Box::new(FailingProducer {
+            calls: Arc::clone(&calls),
+        }),
+    );
     let mut sink = Vec::new();
     let error = builder.finish_to(&mut sink).unwrap_err();
     assert!(
@@ -525,17 +503,14 @@ fn sink_io_error_propagates_and_stops_further_callbacks() {
 
     let calls = Arc::new(Mutex::new(Vec::new()));
     let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("large")
-        .with_data_producer(
-            Datatype::u8(),
-            &[65_536],
-            NonZeroU64::new(4_096).unwrap(),
-            Box::new(RecordingBytesProducer {
-                calls: Arc::clone(&calls),
-            }),
-        )
-        .unwrap();
+    builder.create_dataset("large").with_data_producer(
+        Datatype::u8(),
+        &[65_536],
+        NonZeroU64::new(4_096).unwrap(),
+        Box::new(RecordingBytesProducer {
+            calls: Arc::clone(&calls),
+        }),
+    );
     let error = builder
         .finish_to(FailingSink {
             limit: 12_000,
@@ -602,19 +577,23 @@ fn with_data_producer_rejects_non_self_contained_datatypes_without_callbacks() {
         array_ref,
     ] {
         let calls = Arc::new(AtomicUsize::new(0));
+        let writes = Arc::new(AtomicUsize::new(0));
         let mut builder = FileBuilder::new();
-        let error = builder
-            .create_dataset("d")
-            .with_data_producer(
-                datatype,
-                &[4],
-                NonZeroU64::new(2).unwrap(),
-                Box::new(UncalledProducer(Arc::clone(&calls))),
-            )
-            .err()
-            .unwrap();
+        builder.create_dataset("d").with_data_producer(
+            datatype,
+            &[4],
+            NonZeroU64::new(2).unwrap(),
+            Box::new(UncalledProducer(Arc::clone(&calls))),
+        );
+        let Error::Format(error) = builder
+            .finish_to(CountingSink::new(Arc::clone(&writes)))
+            .unwrap_err()
+        else {
+            panic!("expected a format error");
+        };
         assert_eq!(error, FormatError::DatasetProducerDatatypeUnsupported);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(writes.load(Ordering::SeqCst), 0);
     }
 }
 
@@ -705,23 +684,29 @@ fn incompatible_builder_state_before_with_data_producer_is_rejected_without_call
 
     for case in cases {
         let calls = Arc::new(AtomicUsize::new(0));
+        let writes = Arc::new(AtomicUsize::new(0));
         let mut builder = FileBuilder::new();
         let ds = builder.create_dataset("d");
         (case.mutate)(ds);
-        let error = ds
-            .with_data_producer(
-                Datatype::f64(),
-                &[4],
-                NonZeroU64::new(2).unwrap(),
-                Box::new(UncalledProducer(Arc::clone(&calls))),
-            )
-            .err()
-            .unwrap();
+        ds.with_data_producer(
+            Datatype::f64(),
+            &[4],
+            NonZeroU64::new(2).unwrap(),
+            Box::new(UncalledProducer(Arc::clone(&calls))),
+        );
+        let Error::Format(error) = builder
+            .finish_to(CountingSink::new(Arc::clone(&writes)))
+            .unwrap_err()
+        else {
+            panic!("expected a format error");
+        };
         assert_eq!(error, case.expected);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(writes.load(Ordering::SeqCst), 0);
     }
 
     let calls = Arc::new(AtomicUsize::new(0));
+    let writes = Arc::new(AtomicUsize::new(0));
     let mut builder = FileBuilder::new();
     let ds = builder.create_dataset("d");
     ds.with_data_producer(
@@ -729,19 +714,22 @@ fn incompatible_builder_state_before_with_data_producer_is_rejected_without_call
         &[4],
         NonZeroU64::new(2).unwrap(),
         Box::new(UncalledProducer(Arc::clone(&calls))),
-    )
-    .unwrap();
-    let error = ds
-        .with_data_producer(
-            Datatype::f64(),
-            &[4],
-            NonZeroU64::new(2).unwrap(),
-            Box::new(UncalledProducer(Arc::clone(&calls))),
-        )
-        .err()
-        .unwrap();
+    );
+    ds.with_data_producer(
+        Datatype::f64(),
+        &[4],
+        NonZeroU64::new(2).unwrap(),
+        Box::new(UncalledProducer(Arc::clone(&calls))),
+    );
+    let Error::Format(error) = builder
+        .finish_to(CountingSink::new(Arc::clone(&writes)))
+        .unwrap_err()
+    else {
+        panic!("expected a format error");
+    };
     assert_eq!(error, FormatError::ConflictingDatasetStorage);
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -833,8 +821,7 @@ fn incompatible_builder_modifiers_after_with_data_producer_fail_before_producer_
             &[4],
             NonZeroU64::new(2).unwrap(),
             Box::new(UncalledProducer(Arc::clone(&calls))),
-        )
-        .unwrap();
+        );
         (case.mutate)(ds);
         let error = builder
             .finish_to(CountingSink::new(Arc::clone(&writes)))
@@ -853,8 +840,9 @@ fn incompatible_builder_modifiers_after_with_data_producer_fail_before_producer_
 #[test]
 fn provenance_with_data_producer_is_rejected_in_both_orders_without_callbacks() {
     let calls = Arc::new(AtomicUsize::new(0));
+    let writes = Arc::new(AtomicUsize::new(0));
     let mut builder = FileBuilder::new();
-    let error = builder
+    builder
         .create_dataset("d")
         .with_provenance("tester", "2026-01-01T00:00:00Z", None)
         .with_data_producer(
@@ -862,11 +850,16 @@ fn provenance_with_data_producer_is_rejected_in_both_orders_without_callbacks() 
             &[4],
             NonZeroU64::new(2).unwrap(),
             Box::new(UncalledProducer(Arc::clone(&calls))),
-        )
-        .err()
-        .unwrap();
+        );
+    let Error::Format(error) = builder
+        .finish_to(CountingSink::new(Arc::clone(&writes)))
+        .unwrap_err()
+    else {
+        panic!("expected a format error");
+    };
     assert_eq!(error, FormatError::DatasetProducerProvenanceUnsupported);
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
 
     let calls = Arc::new(AtomicUsize::new(0));
     let writes = Arc::new(AtomicUsize::new(0));
@@ -879,7 +872,6 @@ fn provenance_with_data_producer_is_rejected_in_both_orders_without_callbacks() 
             NonZeroU64::new(2).unwrap(),
             Box::new(UncalledProducer(Arc::clone(&calls))),
         )
-        .unwrap()
         .with_provenance("tester", "2026-01-01T00:00:00Z", None);
     let error = builder
         .finish_to(CountingSink::new(Arc::clone(&writes)))
@@ -893,6 +885,24 @@ fn provenance_with_data_producer_is_rejected_in_both_orders_without_callbacks() 
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert_eq!(writes.load(Ordering::SeqCst), 0);
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("d")
+        .with_provenance("tester", "2026-01-01T00:00:00Z", None)
+        .with_data_producer(
+            Datatype::f64(),
+            &[4],
+            NonZeroU64::new(2).unwrap(),
+            Box::new(UncalledProducer(Arc::clone(&calls))),
+        )
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
+    let Error::Format(error) = builder.finish().unwrap_err() else {
+        panic!("expected a format error");
+    };
+    assert_eq!(error, FormatError::DatasetProducerProvenanceUnsupported);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -901,15 +911,12 @@ fn file_width_and_libver_constraints_reject_produced_datasets_before_producer_or
     let writes = Arc::new(AtomicUsize::new(0));
     let mut builder = FileBuilder::new();
     builder.with_length_width(LengthWidth::Two);
-    builder
-        .create_dataset("too_long")
-        .with_data_producer(
-            Datatype::u8(),
-            &[70_000],
-            NonZeroU64::new(1024).unwrap(),
-            Box::new(UncalledProducer(Arc::clone(&calls))),
-        )
-        .unwrap();
+    builder.create_dataset("too_long").with_data_producer(
+        Datatype::u8(),
+        &[70_000],
+        NonZeroU64::new(1024).unwrap(),
+        Box::new(UncalledProducer(Arc::clone(&calls))),
+    );
     let error = builder
         .finish_to(CountingSink::new(Arc::clone(&writes)))
         .unwrap_err();
@@ -924,15 +931,12 @@ fn file_width_and_libver_constraints_reject_produced_datasets_before_producer_or
     let writes = Arc::new(AtomicUsize::new(0));
     let mut builder = FileBuilder::new();
     builder.with_offset_width(OffsetWidth::Two);
-    builder
-        .create_dataset("too_far")
-        .with_data_producer(
-            Datatype::u8(),
-            &[65_500],
-            NonZeroU64::new(1024).unwrap(),
-            Box::new(UncalledProducer(Arc::clone(&calls))),
-        )
-        .unwrap();
+    builder.create_dataset("too_far").with_data_producer(
+        Datatype::u8(),
+        &[65_500],
+        NonZeroU64::new(1024).unwrap(),
+        Box::new(UncalledProducer(Arc::clone(&calls))),
+    );
     let error = builder
         .finish_to(CountingSink::new(Arc::clone(&writes)))
         .unwrap_err();
@@ -947,20 +951,17 @@ fn file_width_and_libver_constraints_reject_produced_datasets_before_producer_or
     let path = temp::temp_path("dataset_data_producer_libver_reject.h5");
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::Earliest, LibVer::V110);
-    builder
-        .create_dataset("native_complex")
-        .with_data_producer(
-            Datatype::Complex(
-                ComplexType::new(FloatingPointType::ieee754_binary64(
-                    hdf5_pure::DatatypeByteOrder::LittleEndian,
-                ))
-                .unwrap(),
-            ),
-            &[4],
-            NonZeroU64::new(2).unwrap(),
-            Box::new(UncalledProducer(Arc::clone(&calls))),
-        )
-        .unwrap();
+    builder.create_dataset("native_complex").with_data_producer(
+        Datatype::Complex(
+            ComplexType::new(FloatingPointType::ieee754_binary64(
+                hdf5_pure::DatatypeByteOrder::LittleEndian,
+            ))
+            .unwrap(),
+        ),
+        &[4],
+        NonZeroU64::new(2).unwrap(),
+        Box::new(UncalledProducer(Arc::clone(&calls))),
+    );
     let error = builder.write(&path).unwrap_err();
     assert!(
         matches!(
@@ -990,8 +991,7 @@ fn in_place_editor_rejects_produced_datasets_before_invoking_producer() {
                 &[4],
                 NonZeroU64::new(2).unwrap(),
                 Box::new(UncalledProducer(Arc::clone(&calls))),
-            )
-            .unwrap();
+            );
         })
         .unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
@@ -1002,6 +1002,112 @@ fn in_place_editor_rejects_produced_datasets_before_invoking_producer() {
     drop(root);
     file.close().unwrap();
     std::fs::remove_file(&path).unwrap();
+}
+
+#[rstest]
+#[case::unsupported_datatype(
+    |b: &mut DatasetBuilder, calls: &Arc<AtomicUsize>| {
+        b.with_data_producer(
+            Datatype::VariableLength(VariableLengthType::string(
+                StringPadding::NullTerminate,
+                CharacterSet::Utf8,
+            )),
+            &[4],
+            NonZeroU64::new(2).unwrap(),
+            Box::new(UncalledProducer(Arc::clone(calls))),
+        );
+    },
+    FormatError::DatasetProducerDatatypeUnsupported,
+)]
+#[case::chunked_before_producer(
+    |b: &mut DatasetBuilder, calls: &Arc<AtomicUsize>| {
+        b.with_chunks(&[2]).with_data_producer(
+            Datatype::f64(),
+            &[4],
+            NonZeroU64::new(2).unwrap(),
+            Box::new(UncalledProducer(Arc::clone(calls))),
+        );
+    },
+    FormatError::DatasetProducerRequiresContiguousStorage,
+)]
+#[case::conflicting_storage(
+    |b: &mut DatasetBuilder, calls: &Arc<AtomicUsize>| {
+        b.with_data::<f64>(&[1.0, 2.0]).with_data_producer(
+            Datatype::f64(),
+            &[4],
+            NonZeroU64::new(2).unwrap(),
+            Box::new(UncalledProducer(Arc::clone(calls))),
+        );
+    },
+    FormatError::ConflictingDatasetStorage,
+)]
+#[case::unlimited_dimension(
+    |b: &mut DatasetBuilder, calls: &Arc<AtomicUsize>| {
+        b.with_data_producer(
+            Datatype::f64(),
+            &[u64::MAX],
+            NonZeroU64::new(2).unwrap(),
+            Box::new(UncalledProducer(Arc::clone(calls))),
+        );
+    },
+    FormatError::DatasetDimensionUnlimited { dimension: 0 },
+)]
+fn deferred_data_producer_errors_surface_across_write_and_edit_paths_and_persist_after_later_setters(
+    #[case] stage: fn(&mut DatasetBuilder, &Arc<AtomicUsize>),
+    #[case] expected: FormatError,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let write_path = dir.path().join("producer_write.h5");
+    let edit_path = dir.path().join("producer_edit.h5");
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut fb = FileBuilder::new();
+    let ds = fb.create_dataset("d");
+    stage(ds, &calls);
+    ds.with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
+    let Error::Format(actual) = fb.finish().unwrap_err() else {
+        panic!("expected a format error from finish");
+    };
+    assert_eq!(actual, expected);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut fb = FileBuilder::new();
+    let ds = fb.create_dataset("d");
+    stage(ds, &calls);
+    ds.with_unallocated_storage(Datatype::f64(), &[4]);
+    let Error::Format(actual) = fb.write(&write_path).unwrap_err() else {
+        panic!("expected a format error from write");
+    };
+    assert_eq!(actual, expected);
+    assert!(!write_path.exists());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    let mut seed = FileBuilder::new();
+    seed.create_dataset("existing")
+        .with_data::<f64>(&[1.0, 2.0]);
+    seed.write(&edit_path).unwrap();
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let file = session::open_rw(&edit_path).unwrap();
+    let root = file.root();
+    let Error::Format(actual) = root
+        .create_dataset("created", |b| stage(b, &calls))
+        .unwrap_err()
+    else {
+        panic!("expected a format error from Group::create_dataset");
+    };
+    assert_eq!(actual, expected);
+    drop(root);
+
+    let mut existing = file.dataset("existing").unwrap();
+    let Error::Format(actual) = existing.write_staged(|b| stage(b, &calls)).unwrap_err() else {
+        panic!("expected a format error from Dataset::write_staged");
+    };
+    assert_eq!(actual, expected);
+    drop(existing);
+    file.close().unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
 #[test]

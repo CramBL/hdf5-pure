@@ -1161,7 +1161,6 @@ mod tests {
                     NonZeroU64::new(1).unwrap(),
                     Box::new(UnreadProvider),
                 )
-                .unwrap()
                 .with_fill_value([1_u8; 4]);
         }
         let Err(error) = PreparedDataset::parse(LengthWidth::Eight, builder) else {

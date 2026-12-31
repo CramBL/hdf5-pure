@@ -12,6 +12,7 @@ use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_io::__private::ByteWriter;
 use hdf5_pure_io::__private::EmissionError;
 
+use crate::dataset_request::PreparedStorage;
 use crate::error::FormatError;
 
 use super::{DatasetBuilder, DatasetContents, MAX_DATASET_RANK, UNLIMITED_DIMENSION};
@@ -102,26 +103,29 @@ impl DatasetBuilder {
     /// reports as [`FormatError::ConflictingDatasetStorage`], or as the error of that call if it
     /// failed.
     ///
-    /// # Errors
+    /// File finalization and editor staging return a deferred error before opening the output sink
+    /// or invoking `producer`, and no later call clears the error. If the builder already holds a
+    /// deferred error from an earlier call, that earlier error stays permanent. Otherwise, file
+    /// finalization and editor staging return:
     ///
-    /// - Returns [`FormatError::ConflictingDatasetStorage`] if the builder already has element
-    ///   data, unallocated storage, a producer, or the deferred error of a data setter or
-    ///   declaration.
-    /// - Returns [`FormatError::DatasetProducerRequiresContiguousStorage`] if chunking, filters,
-    ///   partial-edge filtering, or a maximum shape is configured.
-    /// - Returns [`FormatError::DatasetProducerProvenanceUnsupported`] if an element checksum is
-    ///   configured.
-    /// - Returns [`FormatError::DatasetProducerDatatypeUnsupported`] if `datatype` contains a
-    ///   variable-length or reference element at any depth.
-    /// - Returns [`FormatError::ZeroSizedDatatype`] or another datatype size error if `datatype`
-    ///   has an invalid stored size.
-    /// - Returns [`FormatError::DatasetRankUnsupported`] if `shape` exceeds the supported maximum
-    ///   rank, or [`FormatError::DatasetDimensionUnlimited`] if `shape` contains [`u64::MAX`].
-    /// - Returns [`FormatError::DatasetSizeOverflow`] if the dataset extent or a block's byte
-    ///   length overflows `u64`, or [`FormatError::ValueTooLargeForPlatform`] if the
-    ///   element size, block count, or block byte length exceeds `usize::MAX`.
+    /// - [`FormatError::ConflictingDatasetStorage`] if the builder already has element data,
+    ///   unallocated storage, or a producer
+    /// - [`FormatError::DatasetProducerRequiresContiguousStorage`] if chunking, filters,
+    ///   partial-edge filtering, or a maximum shape is configured
+    /// - [`FormatError::DatasetProducerProvenanceUnsupported`] if an element checksum is
+    ///   configured
+    /// - [`FormatError::DatasetProducerDatatypeUnsupported`] if `datatype` contains a
+    ///   variable-length or reference element at any depth
+    /// - [`FormatError::ZeroSizedDatatype`] or another datatype size error if `datatype` has an
+    ///   invalid stored size
+    /// - [`FormatError::DatasetRankUnsupported`] if `shape` exceeds the supported maximum rank, or
+    ///   [`FormatError::DatasetDimensionUnlimited`] if `shape` contains [`u64::MAX`]
+    /// - [`FormatError::DatasetSizeOverflow`] if the dataset extent or a block's byte length
+    ///   overflows `u64`, or [`FormatError::ValueTooLargeForPlatform`] if the element size, block
+    ///   count, or block byte length exceeds `usize::MAX`
     ///
-    /// A rejected call leaves the builder unchanged.
+    /// Editor staging returns [`Error::EditUnsupported`](crate::Error::EditUnsupported) for a valid
+    /// producer-backed dataset without invoking `producer`.
     ///
     /// # Examples
     ///
@@ -150,7 +154,7 @@ impl DatasetBuilder {
     ///     &[5],
     ///     NonZeroU64::new(2).unwrap(),
     ///     Box::new(SequenceProducer),
-    /// )?;
+    /// );
     ///
     /// let bytes = builder.finish()?;
     /// assert_eq!(&bytes[..4], b"\x89HDF");
@@ -162,10 +166,29 @@ impl DatasetBuilder {
         shape: &[u64],
         block_elements: NonZeroU64,
         producer: Box<dyn DatasetDataProducer>,
-    ) -> Result<&mut Self, FormatError> {
-        self.check_data_producer_compatible()?;
-        let plan = ContiguousProductionPlan::new(datatype, shape, block_elements)?;
-        super::DatasetBuilderExt::with_planned_data_producer(self, plan, producer)
+    ) -> &mut Self {
+        match self
+            .check_data_producer_compatible()
+            .and_then(|()| ContiguousProductionPlan::new(datatype, shape, block_elements))
+        {
+            Ok(plan) => self.stage_planned_data_producer(plan, producer),
+            Err(error) => self.stage_contents(DatasetContents::Invalid {
+                replaced_by: None,
+                error,
+            }),
+        }
+    }
+
+    pub(super) fn stage_planned_data_producer(
+        &mut self,
+        plan: ContiguousProductionPlan,
+        producer: Box<dyn DatasetDataProducer>,
+    ) -> &mut Self {
+        self.shape = Some(plan.shape().to_vec());
+        self.stage_contents(DatasetContents::Staged {
+            datatype: plan.datatype().clone(),
+            storage: PreparedStorage::Produced(ProducedPayload::new(plan, producer)),
+        })
     }
 
     pub(super) fn check_data_producer_compatible(&self) -> Result<(), FormatError> {

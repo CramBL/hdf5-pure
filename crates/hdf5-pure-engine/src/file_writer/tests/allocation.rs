@@ -78,18 +78,15 @@ fn paged_creation_bounds_metadata_and_reads_each_payload_once(
     let mut writer = FileWriter::new();
     writer.with_file_space_settings(settings);
     for (index, name) in names.iter().enumerate() {
-        writer
-            .create_dataset(name)
-            .with_data_producer(
-                Datatype::i32(),
-                &[4],
-                NonZeroU64::new(4).unwrap(),
-                Box::new(CountingProvider {
-                    value: i32::try_from(index).unwrap(),
-                    reads: Arc::clone(&reads),
-                }),
-            )
-            .unwrap();
+        writer.create_dataset(name).with_data_producer(
+            Datatype::i32(),
+            &[4],
+            NonZeroU64::new(4).unwrap(),
+            Box::new(CountingProvider {
+                value: i32::try_from(index).unwrap(),
+                reads: Arc::clone(&reads),
+            }),
+        );
     }
     assert_eq!(reads.load(Ordering::Relaxed), 0);
     allocation::assert_profiler_active(control_region, 1024);

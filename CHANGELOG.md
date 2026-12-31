@@ -9,6 +9,15 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `DatasetBuilder::with_compound_values` and the fixed-width string and data-producer setters
+  replace their `Result` return type with `&mut Self` and defer validation, encoding, and
+  conflict errors to file finalization or editor staging. Later element-data setters replace
+  deferred errors from earlier element-data setters, while deferred errors from the
+  data-producer setter remain permanent
+  ([#1817](https://github.com/hdf5-pure/hdf5-pure/pull/1817)).
+
 ### Added
 
 - `Group::links` and the matching single-link, ordered, creation-order, and object-opening

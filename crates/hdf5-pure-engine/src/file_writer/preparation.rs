@@ -1498,9 +1498,12 @@ mod tests {
                 provider,
             );
         } else {
-            builder
-                .with_data_producer(Datatype::i32(), &[4], NonZeroU64::new(2).unwrap(), provider)
-                .unwrap();
+            builder.with_data_producer(
+                Datatype::i32(),
+                &[4],
+                NonZeroU64::new(2).unwrap(),
+                provider,
+            );
         }
         let (dataset, heaps) = PreparedDataset::prepare_with_widths(
             widths,
