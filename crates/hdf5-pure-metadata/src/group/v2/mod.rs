@@ -3,9 +3,12 @@
 //! Mixed-format readers parse the original image with its captured address map. Dense-storage
 //! readers read at stored coordinates relative to the opened image's effective base.
 
+mod cursor;
 mod resolve;
 pub mod storage;
 
+pub use self::cursor::DenseGroupLinkCursor;
+pub use self::cursor::DenseLinkIndexKind;
 pub use self::resolve::ChildLookup;
 pub use self::resolve::ChildTarget;
 pub use self::resolve::GroupEntryProjection;
