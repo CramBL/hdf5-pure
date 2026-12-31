@@ -14,7 +14,6 @@ use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::BTreeV2CollectionRoot;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::BTreeV2Node;
@@ -26,7 +25,7 @@ use hdf5_pure_format::__private::Narrow as _;
 
 use crate::view::StoredBytes;
 
-use super::visit::{V2TreeVisitState, V2WalkKind};
+use super::cursor::{BTreeV2Cursor, BTreeV2ReadPolicy};
 
 /// A metadata source for version 2 B-trees with stored-coordinate offsets.
 ///
@@ -210,8 +209,7 @@ pub fn collect_btree_v2_storage_extents(
     }
 
     let layout = BTreeV2Layout::for_collection(&header, widths.offsets)?;
-    let root = layout.root().ok_or(FormatError::InvalidBTreeV2Signature)?;
-    walk_nodes(root, widths.offsets, V2WalkKind::Storage, |node| {
+    BTreeV2Cursor::for_storage_walk(layout).walk_storage(|node| {
         let extent = extent_in_source(source, node.address(), u64::from(header.node_size))?;
         let bytes =
             source.read_metadata(node.address(), u64::from(header.node_size).to_usize()?)?;
@@ -291,16 +289,15 @@ pub fn collect_btree_v2_records(
     offset_width: OffsetWidth,
 ) -> Result<Vec<BTreeV2Record>, FormatError> {
     let layout = BTreeV2Layout::for_collection(header, offset_width)?;
-    let root = match layout.collection_root() {
-        BTreeV2CollectionRoot::Empty | BTreeV2CollectionRoot::LegacyEmpty => return Ok(Vec::new()),
-        BTreeV2CollectionRoot::NonEmpty(root) => root,
-    };
-    walk_nodes(root, offset_width, V2WalkKind::Records, |node| {
-        let file_data = source.metadata_frame().bytes();
-        let start = node.address().get().to_usize()?;
-        hdf5_pure_format::__private::ensure_len(file_data, start, 0)?;
-        Ok(&file_data[start..])
-    })
+    let mut cursor = BTreeV2Cursor::new(layout, BTreeV2ReadPolicy::ClampedNodeSize);
+    let mut records = Vec::new();
+    while let Some(record) = cursor.peek_record_from_bytes(source)? {
+        records.push(BTreeV2Record {
+            data: record.to_vec(),
+        });
+        cursor.advance();
+    }
+    Ok(records)
 }
 
 /// Reads all records in tree order through a stored-coordinate view.
@@ -321,33 +318,13 @@ pub fn collect_btree_v2_records_from_source(
     offset_width: OffsetWidth,
 ) -> Result<Vec<BTreeV2Record>, FormatError> {
     let layout = BTreeV2Layout::for_collection(header, offset_width)?;
-    let root = match layout.collection_root() {
-        BTreeV2CollectionRoot::Empty | BTreeV2CollectionRoot::LegacyEmpty => return Ok(Vec::new()),
-        BTreeV2CollectionRoot::NonEmpty(root) => root,
-    };
-    walk_nodes(root, offset_width, V2WalkKind::Records, |node| {
-        let address = node.address();
-        let node_len = u64::from(header.node_size)
-            .min(
-                RelativeAddress::new(source.len())
-                    .checked_distance_from(address)
-                    .unwrap_or(0),
-            )
-            .to_usize()?;
-        source.read_metadata(address, node_len)
-    })
-}
-
-/// Acquires each node once through `read_node` with a shared traversal work allowance.
-///
-/// # Errors
-///
-/// Returns errors from [`V2TreeVisitState::walk`], including `read_node` errors.
-fn walk_nodes<'layout, B: AsRef<[u8]>>(
-    root: BTreeV2Node<'layout>,
-    offset_width: OffsetWidth,
-    kind: V2WalkKind,
-    read_node: impl FnMut(BTreeV2Node<'layout>) -> Result<B, FormatError>,
-) -> Result<Vec<BTreeV2Record>, FormatError> {
-    V2TreeVisitState::new(root, offset_width, kind).walk(read_node)
+    let mut cursor = BTreeV2Cursor::new(layout, BTreeV2ReadPolicy::ClampedNodeSize);
+    let mut records = Vec::new();
+    while let Some(record) = cursor.peek_record(source)? {
+        records.push(BTreeV2Record {
+            data: record.to_vec(),
+        });
+        cursor.advance();
+    }
+    Ok(records)
 }
