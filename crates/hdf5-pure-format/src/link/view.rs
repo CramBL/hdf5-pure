@@ -3,7 +3,7 @@
 use core::ops::Range;
 
 use hdf5_pure_core::__private as core_private;
-use hdf5_pure_core::UserLinkKind;
+use hdf5_pure_core::{Link, LinkTarget, UserDefinedLink, UserLinkKind};
 
 use super::error::LinkWireError;
 use super::wire::{EXTERNAL_LINK, HARD_LINK, SOFT_LINK};
@@ -143,6 +143,61 @@ impl<'a> LinkMessageView<'a> {
     pub fn hard_link_address_range(&self) -> Option<Range<usize>> {
         matches!(self.target, LinkTargetView::Hard { .. })
             .then_some(self.target_start..self.consumed)
+    }
+
+    /// Converts the decoded Link message to an owned [`Link`], defaulting an omitted character
+    /// set to ASCII.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "LinkMessageView::parse_prefix validates every field invariant before to_link runs, so the internal expects cannot panic"
+    )]
+    #[must_use]
+    pub fn to_link(&self) -> Link {
+        #[expect(
+            clippy::expect_used,
+            reason = "LinkMessageView::parse_prefix checks the link name component before construction"
+        )]
+        let name = core_private::link_name_from_bytes(self.name)
+            .expect("parsed link name satisfies component invariants");
+        let target = match self.target {
+            LinkTargetView::Hard { .. } => LinkTarget::Hard,
+            LinkTargetView::Soft { target_path } => {
+                #[expect(
+                    clippy::expect_used,
+                    reason = "LinkMessageView::parse_prefix checks that soft targets are nonempty, NUL-free, and fit in u16"
+                )]
+                let soft = core_private::soft_link_from_bytes(target_path)
+                    .expect("parsed soft link target satisfies wire invariants");
+                LinkTarget::Soft(soft)
+            }
+            LinkTargetView::External {
+                filename,
+                object_path,
+            } => {
+                #[expect(
+                    clippy::expect_used,
+                    reason = "LinkMessageView::parse_prefix checks that external paths are nonempty, NUL-free, and fit in u16 with framing"
+                )]
+                let external = core_private::external_link_from_bytes(filename, object_path)
+                    .expect("parsed external link target satisfies wire invariants");
+                LinkTarget::External(external)
+            }
+            LinkTargetView::UserDefined { kind, value } => {
+                #[expect(
+                    clippy::expect_used,
+                    reason = "LinkMessageView::parse_prefix reads user-defined payloads from a u16 length field"
+                )]
+                let user_defined = UserDefinedLink::new(kind, value)
+                    .expect("parsed user-defined link payload fits in u16");
+                LinkTarget::UserDefined(user_defined)
+            }
+        };
+        core_private::link_from_parts(
+            name,
+            target,
+            self.creation_order,
+            self.charset.unwrap_or(CharacterSet::Ascii),
+        )
     }
 }
 

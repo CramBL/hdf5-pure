@@ -1,6 +1,10 @@
 use core::error::Error as _;
 
-use hdf5_pure_core::{CharacterSet, FormatError, OffsetWidth, RelativeAddress};
+use hdf5_pure_core::{
+    CharacterSet, ExternalLink, FormatError, LinkTarget as CoreLinkTarget, OffsetWidth,
+    RelativeAddress, SoftLink, UserDefinedLink as CoreUserDefinedLink,
+    UserLinkKind as CoreUserLinkKind,
+};
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
     LinkMessage, LinkMessageV1, LinkMessageView, LinkName, LinkOutputTooSmall, LinkProjectionError,
@@ -794,4 +798,184 @@ fn user(kind: u8, value: &[u8]) -> LinkTargetV1 {
         kind: UserLinkKind::new(kind).unwrap(),
         value: UserLinkValue::new(value.to_vec()).unwrap(),
     }
+}
+
+#[test]
+fn format_user_link_kind_is_the_core_type() {
+    const _: Option<UserLinkKind> = None::<CoreUserLinkKind>;
+}
+
+#[test]
+fn write_link_soft_encodes_canonical_bytes_and_rejects_invalid_inputs() {
+    let encoded = write::Link::soft("alias", "/group/data", Some(9), CharacterSet::Utf8).unwrap();
+    let expected = SymbolicLink::soft("alias", "/group/data")
+        .creation_order(9)
+        .character_set(test_util::link_message::CharacterSet::UTF8)
+        .build();
+    assert_eq!(encoded.hard_link_address_range(), None);
+    assert_bounded(&encoded, &expected);
+
+    let ascii = write::Link::soft("s", "rel/path", None, CharacterSet::Ascii).unwrap();
+    assert_bounded(&ascii, &SymbolicLink::soft("s", "rel/path").build());
+
+    let bytes = encoded.to_bytes();
+    let core_link = LinkMessageView::parse(&bytes, OffsetWidth::Eight)
+        .unwrap()
+        .to_link();
+    assert_eq!(core_link.name().as_str(), Ok("alias"));
+    assert_eq!(
+        core_link.target(),
+        &CoreLinkTarget::Soft(SoftLink::new("/group/data").unwrap())
+    );
+    assert_eq!(core_link.creation_order(), Some(9));
+    assert_eq!(core_link.charset(), CharacterSet::Utf8);
+
+    assert_eq!(
+        write::Link::soft(".", "/target", None, CharacterSet::Ascii).unwrap_err(),
+        FormatError::InvalidLinkName(".".into())
+    );
+    assert_eq!(
+        write::Link::soft("a", "", None, CharacterSet::Ascii).unwrap_err(),
+        FormatError::InvalidLinkTarget
+    );
+    assert_eq!(
+        write::Link::soft("a", "/x\0y", None, CharacterSet::Ascii).unwrap_err(),
+        FormatError::InvalidLinkTarget
+    );
+    let oversized = "t".repeat(usize::from(u16::MAX) + 1);
+    assert_eq!(
+        write::Link::soft("a", &oversized, None, CharacterSet::Ascii).unwrap_err(),
+        FormatError::LengthTooLarge {
+            length: u64::from(u16::MAX) + 1,
+            length_size: 2,
+        }
+    );
+}
+
+#[test]
+fn write_link_external_encodes_canonical_bytes_and_rejects_invalid_inputs() {
+    let encoded =
+        write::Link::external("ext", "other.h5", "/dataset", Some(4), CharacterSet::Utf8).unwrap();
+    let expected = SymbolicLink::external("ext", "other.h5", "/dataset")
+        .creation_order(4)
+        .character_set(test_util::link_message::CharacterSet::UTF8)
+        .build();
+    assert_eq!(encoded.hard_link_address_range(), None);
+    assert_bounded(&encoded, &expected);
+
+    let ascii = write::Link::external("e", "a.h5", "/b", None, CharacterSet::Ascii).unwrap();
+    assert_bounded(&ascii, &SymbolicLink::external("e", "a.h5", "/b").build());
+
+    let bytes = encoded.to_bytes();
+    let core_link = LinkMessageView::parse(&bytes, OffsetWidth::Eight)
+        .unwrap()
+        .to_link();
+    assert_eq!(core_link.name().as_str(), Ok("ext"));
+    assert_eq!(
+        core_link.target(),
+        &CoreLinkTarget::External(ExternalLink::new("other.h5", "/dataset").unwrap())
+    );
+    assert_eq!(core_link.creation_order(), Some(4));
+    assert_eq!(core_link.charset(), CharacterSet::Utf8);
+
+    assert_eq!(
+        write::Link::external("a/b", "f.h5", "/d", None, CharacterSet::Ascii).unwrap_err(),
+        FormatError::InvalidLinkName("a/b".into())
+    );
+    assert_eq!(
+        write::Link::external("e", "", "/d", None, CharacterSet::Ascii).unwrap_err(),
+        FormatError::InvalidLinkTarget
+    );
+    assert_eq!(
+        write::Link::external("e", "f.h5", "", None, CharacterSet::Ascii).unwrap_err(),
+        FormatError::InvalidLinkTarget
+    );
+    assert_eq!(
+        write::Link::external("e", "f\0.h5", "/d", None, CharacterSet::Ascii).unwrap_err(),
+        FormatError::InvalidLinkTarget
+    );
+    let oversized_filename = "f".repeat(usize::from(u16::MAX) - 3);
+    assert_eq!(
+        write::Link::external("e", &oversized_filename, "o", None, CharacterSet::Ascii)
+            .unwrap_err(),
+        FormatError::LengthTooLarge {
+            length: u64::from(u16::MAX) + 1,
+            length_size: 2,
+        }
+    );
+}
+
+#[test]
+fn link_message_view_to_link_converts_all_kinds_and_preserves_non_utf8_bytes() {
+    let hard_bytes = HardLink::from_bytes(b"h\xff", 0x1234)
+        .creation_order(11)
+        .build(Widths::new(2, 8));
+    let hard_link = LinkMessageView::parse(&hard_bytes, OffsetWidth::Two)
+        .unwrap()
+        .to_link();
+    assert_eq!(hard_link.name().as_bytes(), b"h\xff");
+    assert_eq!(hard_link.name().as_str().unwrap_err().valid_up_to(), 1);
+    assert_eq!(hard_link.name().to_string(), "h\\xff");
+    assert_eq!(format!("{:?}", hard_link.name()), "\"h\\xff\"");
+    assert_eq!(hard_link.target(), &CoreLinkTarget::Hard);
+    assert_eq!(hard_link.creation_order(), Some(11));
+    assert_eq!(hard_link.charset(), CharacterSet::Ascii);
+
+    let soft_bytes = SymbolicLink::soft_bytes("s", b"/\xff/target")
+        .character_set(test_util::link_message::CharacterSet::UTF8)
+        .build();
+    let soft_link = LinkMessageView::parse(&soft_bytes, OffsetWidth::Two)
+        .unwrap()
+        .to_link();
+    assert_eq!(soft_link.name().as_str(), Ok("s"));
+    assert_eq!(soft_link.creation_order(), None);
+    assert_eq!(soft_link.charset(), CharacterSet::Utf8);
+    let CoreLinkTarget::Soft(soft) = soft_link.target() else {
+        panic!("expected soft target, got {:?}", soft_link.target());
+    };
+    assert_eq!(soft.as_bytes(), b"/\xff/target");
+    assert_eq!(soft.as_str().unwrap_err().valid_up_to(), 1);
+    assert_eq!(soft.to_string(), "/\\xff/target");
+    assert_eq!(format!("{soft:?}"), "SoftLink(\"/\\xff/target\")");
+
+    let ext_bytes = SymbolicLink::external_bytes("e", b"\xff.h5", b"/\xfe").build();
+    let ext_link = LinkMessageView::parse(&ext_bytes, OffsetWidth::Two)
+        .unwrap()
+        .to_link();
+    assert_eq!(ext_link.name().as_str(), Ok("e"));
+    assert_eq!(ext_link.charset(), CharacterSet::Ascii);
+    let CoreLinkTarget::External(external) = ext_link.target() else {
+        panic!("expected external target, got {:?}", ext_link.target());
+    };
+    assert_eq!(external.filename_bytes(), b"\xff.h5");
+    assert_eq!(external.filename().unwrap_err().valid_up_to(), 0);
+    assert_eq!(external.object_path_bytes(), b"/\xfe");
+    assert_eq!(external.object_path().unwrap_err().valid_up_to(), 1);
+    assert_eq!(external.to_string(), "\\xff.h5:/\\xfe");
+    assert_eq!(
+        format!("{external:?}"),
+        "ExternalLink { filename: \"\\xff.h5\", object_path: \"/\\xfe\" }"
+    );
+
+    let ud_bytes = LinkMessageV1::new(
+        LinkName::new(b"u\xfe".to_vec()).unwrap(),
+        user(200, b"\x00\xff\x01"),
+        Some(3),
+        None,
+    )
+    .unwrap()
+    .serialize(OffsetWidth::Two)
+    .unwrap();
+    let ud_link = LinkMessageView::parse(&ud_bytes, OffsetWidth::Two)
+        .unwrap()
+        .to_link();
+    assert_eq!(ud_link.name().as_bytes(), b"u\xfe");
+    assert_eq!(ud_link.creation_order(), Some(3));
+    assert_eq!(ud_link.charset(), CharacterSet::Ascii);
+    assert_eq!(
+        ud_link.target(),
+        &CoreLinkTarget::UserDefined(
+            CoreUserDefinedLink::new(CoreUserLinkKind::new(200).unwrap(), b"\x00\xff\x01").unwrap()
+        )
+    );
 }

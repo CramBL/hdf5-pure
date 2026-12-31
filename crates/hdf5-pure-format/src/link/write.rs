@@ -138,6 +138,52 @@ impl<'a> Link<'a> {
         )
     }
 
+    /// Builds a soft Link message encoding from a borrowed name and target path.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private link encoder behind #[doc(hidden)] __private"
+    )]
+    pub fn soft(
+        name: &'a str,
+        target_path: &'a str,
+        creation_order: Option<u64>,
+        charset: CharacterSet,
+    ) -> Result<Self, FormatError> {
+        Self::from_text_fields(
+            OffsetWidth::Eight,
+            name,
+            creation_order,
+            &charset,
+            LinkTargetView::Soft {
+                target_path: target_path.as_bytes(),
+            },
+        )
+    }
+
+    /// Builds an external Link message encoding from a borrowed name, file name, and object path.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private link encoder behind #[doc(hidden)] __private"
+    )]
+    pub fn external(
+        name: &'a str,
+        filename: &'a str,
+        object_path: &'a str,
+        creation_order: Option<u64>,
+        charset: CharacterSet,
+    ) -> Result<Self, FormatError> {
+        Self::from_text_fields(
+            OffsetWidth::Eight,
+            name,
+            creation_order,
+            &charset,
+            LinkTargetView::External {
+                filename: filename.as_bytes(),
+                object_path: object_path.as_bytes(),
+            },
+        )
+    }
+
     /// Returns the exact body length, excluding object header padding.
     pub fn encoded_size(&self) -> usize {
         self.encoded_len()
