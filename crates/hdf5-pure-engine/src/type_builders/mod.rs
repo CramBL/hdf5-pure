@@ -2587,8 +2587,9 @@ impl GroupBuilder {
     ///
     /// The writer replaces a staged attribute with the same name and preserves its first insertion
     /// position. The replacement includes its value and datatype information.
-    pub fn set_attr(&mut self, name: &str, value: AttrValue) {
+    pub fn set_attr(&mut self, name: &str, value: AttrValue) -> &mut Self {
         self.contents.set_attr(name, value);
+        self
     }
 
     /// Stages an attribute using the committed datatype at `path`.
@@ -2597,8 +2598,9 @@ impl GroupBuilder {
     /// When producing output, the writer returns [`FormatError::InvalidLinkName`] if any
     /// component of `path` contains a NUL byte.
     /// See [`Self::set_attr`] for replacement and ordering.
-    pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) {
+    pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) -> &mut Self {
         self.contents.set_attr_committed(name, value, path);
+        self
     }
 
     /// Commits `datatype` in this group under `name`, the way `H5Tcommit` does.
@@ -2611,8 +2613,9 @@ impl GroupBuilder {
     /// The write reports
     /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
     /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
-    pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
+    pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) -> &mut Self {
         self.contents.commit_datatype(name, datatype);
+        self
     }
 
     /// Consumes this builder and returns a [`FinishedGroup`] to attach to a parent group or

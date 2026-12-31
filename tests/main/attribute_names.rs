@@ -125,8 +125,20 @@ fn named_attribute_builder(owner: Owner, name: &str, dense: bool) -> FileBuilder
                 dense,
             );
         }
-        Owner::Group => stage_attributes(|name, value| group.set_attr(name, value), name, dense),
-        Owner::Root => stage_attributes(|name, value| builder.set_attr(name, value), name, dense),
+        Owner::Group => stage_attributes(
+            |name, value| {
+                group.set_attr(name, value);
+            },
+            name,
+            dense,
+        ),
+        Owner::Root => stage_attributes(
+            |name, value| {
+                builder.set_attr(name, value);
+            },
+            name,
+            dense,
+        ),
     }
     builder.add_group(group.finish());
     builder
