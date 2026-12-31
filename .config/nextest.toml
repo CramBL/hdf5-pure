@@ -31,8 +31,7 @@ failure-output = "immediate-final"
 slow-timeout = { period = "30s", terminate-after = 3 }
 
 [profile.ci]
-# Keep running tests within a selected domain after one fails. The workflow also
-# continues to later domains, so one matrix cell reports every failing subsystem.
+# Keep running the suite after a test fails, so one CI run reports every failure.
 fail-fast = false
 
 [profile.ci.junit]
