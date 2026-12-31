@@ -296,6 +296,9 @@ fn a_dereference_returns_the_targets_of_an_edit_before_its_only_session_acquisit
             let addresses = objects.iter().map(|object| match object {
                 Object::Dataset(dataset) => ("dataset", dataset.header_address().unwrap()),
                 Object::Group(group) => ("group", group.header_address().unwrap()),
+                Object::NamedDatatype(datatype) => {
+                    panic!("unexpected named datatype: {datatype:?}")
+                }
             });
             format!("{:?}", addresses.collect::<Vec<_>>())
         },

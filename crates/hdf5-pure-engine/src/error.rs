@@ -365,6 +365,12 @@ pub enum Error {
         /// groups a repack writes.
         maximum: usize,
     },
+    /// The object header at this path is not a group, dataset, or committed datatype.
+    ///
+    /// Returned by [`File::object`](crate::File::object) and
+    /// [`Group::object`](crate::Group::object) when the resolved object header does not classify
+    /// as a supported object kind. Contains the resolved object's path.
+    UnknownObjectKind(String),
 }
 
 impl fmt::Display for Error {
@@ -439,6 +445,7 @@ impl fmt::Display for Error {
             Self::NotADataset(path) => write!(f, "not a dataset: {path:?}"),
             Self::NotAGroup(path) => write!(f, "not a group: {path:?}"),
             Self::NotANamedDatatype(path) => write!(f, "not a named datatype: {path:?}"),
+            Self::UnknownObjectKind(path) => write!(f, "unknown object kind: {path:?}"),
             Self::MissingMessage(mt) => write!(f, "missing required message: {mt}"),
             Self::Shape(msg) => write!(f, "array shape error: {msg}"),
             Self::SwmrUnsupported => {
@@ -1110,5 +1117,12 @@ mod tests {
             panic!("expected Error::Io, got {mapped:?}");
         };
         assert_eq!(io_error.raw_os_error(), Some(13));
+    }
+
+    #[test]
+    fn unknown_object_kind_formats_quoted_path_without_source() {
+        let error = Error::UnknownObjectKind("a/b\nc".into());
+        assert_eq!(error.to_string(), "unknown object kind: \"a/b\\nc\"");
+        assert!(CoreError::source(&error).is_none());
     }
 }

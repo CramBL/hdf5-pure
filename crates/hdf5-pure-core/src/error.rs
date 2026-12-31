@@ -1225,11 +1225,11 @@ pub enum FormatError {
     InvalidObjectHeaderSignature,
     /// Invalid object header version.
     InvalidObjectHeaderVersion(u8),
-    /// An HDF5 object reference (`H5R_OBJECT`) is invalid or targets neither a group nor a dataset.
+    /// An HDF5 object reference (`H5R_OBJECT`) is invalid or targets an unsupported object kind.
     ///
     /// Contains the stored base-relative address when it is zero, at or above the file's
-    /// undefined address (`HADDR_UNDEF`), or when the object header at that address is neither a
-    /// group nor a dataset.
+    /// undefined address (`HADDR_UNDEF`), or when the object header at that address is not a
+    /// group, dataset, or committed datatype.
     InvalidObjectReference(u64),
     /// Invalid offset size (must be 2, 4, or 8).
     InvalidOffsetSize(u8),

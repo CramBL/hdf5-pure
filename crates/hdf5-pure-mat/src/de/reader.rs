@@ -523,7 +523,7 @@ fn read_object(
     match obj {
         Object::Dataset(ds) => read_dataset(ds, mcos, in_heap, depth),
         Object::Group(group) => read_group_as_value(group, mcos, in_heap, depth),
-        _ => Err(MatError::Custom(String::from(
+        Object::NamedDatatype(_) | _ => Err(MatError::Custom(String::from(
             "unsupported HDF5 object kind referenced from MAT file",
         ))),
     }

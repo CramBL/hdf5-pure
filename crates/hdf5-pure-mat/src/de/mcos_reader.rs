@@ -56,7 +56,7 @@ impl Mcos {
                     "#subsystem#/MCOS cell 0 is a group; expected the FileWrapper metadata blob",
                 )));
             }
-            Some(_) => {
+            Some(Object::NamedDatatype(_) | _) => {
                 return Err(MatError::Custom(String::from(
                     "#subsystem#/MCOS cell 0 is not a dataset; expected the FileWrapper metadata \
                      blob",
@@ -240,7 +240,7 @@ impl Mcos {
                 "MCOS saveobj heap value {} is a group; expected a dataset",
                 index.0
             ))),
-            _ => Err(MatError::Custom(format!(
+            Object::NamedDatatype(_) | _ => Err(MatError::Custom(format!(
                 "MCOS saveobj heap value {} is not a dataset",
                 index.0
             ))),
