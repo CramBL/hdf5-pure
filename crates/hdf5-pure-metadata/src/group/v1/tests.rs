@@ -1500,50 +1500,17 @@ fn find_v1_group_link_rejects_invalid_matched_entry() {
 
 #[derive(Clone, Copy, Debug)]
 enum LookupBTreeCorruption {
-    SelfLoop,
     AncestorCycle,
-    WrongChildLevel,
-    UndefinedChild,
-    WrongNodeType,
     KeyOffsetOutOfBounds,
     KeyUnterminated,
+    SelfLoop,
+    UndefinedChild,
+    WrongChildLevel,
+    WrongNodeType,
 }
 
-#[rstest]
-#[case::self_loop(LookupBTreeCorruption::SelfLoop, FormatError::InvalidBTreeSignature)]
-#[case::ancestor_cycle(
-    LookupBTreeCorruption::AncestorCycle,
-    FormatError::InvalidBTreeSignature
-)]
-#[case::wrong_child_level(
-    LookupBTreeCorruption::WrongChildLevel,
-    FormatError::InvalidBTreeSignature
-)]
-#[case::undefined_child(
-    LookupBTreeCorruption::UndefinedChild,
-    FormatError::InvalidBTreeSignature
-)]
-#[case::wrong_node_type(
-    LookupBTreeCorruption::WrongNodeType,
-    FormatError::InvalidBTreeNodeType(1)
-)]
-#[case::key_offset_out_of_bounds(
-    LookupBTreeCorruption::KeyOffsetOutOfBounds,
-    FormatError::InvalidLocalHeapNameOffset {
-        offset: 99,
-        data_segment_size: 3,
-    }
-)]
-#[case::key_unterminated(
-    LookupBTreeCorruption::KeyUnterminated,
-    FormatError::UnterminatedLocalHeapName { offset: 1 }
-)]
-fn lookup_rejects_malformed_and_cyclic_btrees(
-    #[case] corruption: LookupBTreeCorruption,
-    #[case] expected: FormatError,
-) {
+fn build_corrupted_btree_group(corruption: LookupBTreeCorruption) -> (Vec<u8>, SymbolTableMessage) {
     let widths = Widths::EIGHT;
-    let fmt_widths = format_widths(widths);
     let mut heap_bytes = match corruption {
         LookupBTreeCorruption::KeyUnterminated => b"\0zz".to_vec(),
         LookupBTreeCorruption::SelfLoop
@@ -1653,11 +1620,50 @@ fn lookup_rejects_malformed_and_cyclic_btrees(
         }
     }
 
-    let bytes = image.build();
-    let message = SymbolTableMessage {
-        btree_address: RelativeAddress::new(root_at),
-        local_heap_address: RelativeAddress::ZERO,
-    };
+    (
+        image.build(),
+        SymbolTableMessage {
+            btree_address: RelativeAddress::new(root_at),
+            local_heap_address: RelativeAddress::ZERO,
+        },
+    )
+}
+
+#[rstest]
+#[case::self_loop(LookupBTreeCorruption::SelfLoop, FormatError::InvalidBTreeSignature)]
+#[case::ancestor_cycle(
+    LookupBTreeCorruption::AncestorCycle,
+    FormatError::InvalidBTreeSignature
+)]
+#[case::wrong_child_level(
+    LookupBTreeCorruption::WrongChildLevel,
+    FormatError::InvalidBTreeSignature
+)]
+#[case::undefined_child(
+    LookupBTreeCorruption::UndefinedChild,
+    FormatError::InvalidBTreeSignature
+)]
+#[case::wrong_node_type(
+    LookupBTreeCorruption::WrongNodeType,
+    FormatError::InvalidBTreeNodeType(1)
+)]
+#[case::key_offset_out_of_bounds(
+    LookupBTreeCorruption::KeyOffsetOutOfBounds,
+    FormatError::InvalidLocalHeapNameOffset {
+        offset: 99,
+        data_segment_size: 3,
+    }
+)]
+#[case::key_unterminated(
+    LookupBTreeCorruption::KeyUnterminated,
+    FormatError::UnterminatedLocalHeapName { offset: 1 }
+)]
+fn lookup_rejects_malformed_and_cyclic_btrees(
+    #[case] corruption: LookupBTreeCorruption,
+    #[case] expected: FormatError,
+) {
+    let fmt_widths = format_widths(Widths::EIGHT);
+    let (bytes, message) = build_corrupted_btree_group(corruption);
     let target = PathComponent::new("a").unwrap();
     assert_eq!(
         find_link_from_bytes(
@@ -1678,4 +1684,198 @@ fn lookup_rejects_malformed_and_cyclic_btrees(
     if matches!(corruption, LookupBTreeCorruption::SelfLoop) {
         assert_eq!(source.reads.into_inner().len(), 4);
     }
+}
+
+const _: fn() = || {
+    fn require_owned_send_sync<T: Send + Sync + 'static>() {}
+    require_owned_send_sync::<V1GroupLinkCursor>();
+};
+
+#[rstest]
+fn cursor_streams_multilevel_links_in_sorted_order_and_stops_lazily(#[values(0, 512)] base: u64) {
+    let (snods, group) = sixty_four_children_in_sixteen_snods();
+    let expected: Vec<Link> = snods.iter().flatten().map(RawChild::core_link).collect();
+    let widths = format_widths(Widths::EIGHT);
+
+    let early_source = PlacedSource::new(base, group.bytes.clone());
+    let mut early = V1GroupLinkCursor::new(group.message, widths, k(2));
+    assert_eq!(early_source.reads.borrow().len(), 0);
+
+    let first = early
+        .next_link(early_source.physical(widths))
+        .unwrap()
+        .unwrap();
+    assert_eq!(first, expected[0]);
+    assert_eq!(first.creation_order(), None);
+    assert_eq!(first.charset(), CharacterSet::Ascii);
+    let first_reads = early_source.reads.borrow().len();
+    assert_eq!(first_reads, 2 + 2 * group.depth + 2);
+    let snod_reads = early_source
+        .reads
+        .borrow()
+        .iter()
+        .filter(|&&(addr, _)| group.snod_addresses.contains(&(addr - base)))
+        .count();
+    assert_eq!(snod_reads, 1);
+
+    for expected_link in &expected[1..4] {
+        assert_eq!(
+            early
+                .next_link(early_source.physical(widths))
+                .unwrap()
+                .unwrap(),
+            *expected_link
+        );
+    }
+    assert_eq!(early_source.reads.borrow().len(), first_reads);
+
+    assert_eq!(
+        early
+            .next_link(early_source.physical(widths))
+            .unwrap()
+            .unwrap(),
+        expected[4]
+    );
+    assert_eq!(early_source.reads.borrow().len(), first_reads + 2);
+
+    let full_source = PlacedSource::new(base, group.bytes.clone());
+    let mut streaming = V1GroupLinkCursor::new(group.message, widths, k(2));
+    let mut actual_streaming = Vec::new();
+    while let Some(link) = streaming.next_link(full_source.physical(widths)).unwrap() {
+        actual_streaming.push(link);
+    }
+    assert_eq!(actual_streaming, expected);
+    let final_reads = full_source.reads.borrow().len();
+    assert_eq!(
+        streaming.next_link(full_source.physical(widths)).unwrap(),
+        None
+    );
+    assert_eq!(full_source.reads.borrow().len(), final_reads);
+
+    let resident = group.file(base);
+    let physical = PhysicalBytes::new(&resident, addresses(base));
+    let mut buffered = V1GroupLinkCursor::new(group.message, widths, k(2));
+    let mut actual_buffered = Vec::new();
+    while let Some(link) = buffered.next_link_from_bytes(physical).unwrap() {
+        actual_buffered.push(link);
+    }
+    assert_eq!(actual_buffered, expected);
+    assert_eq!(buffered.next_link_from_bytes(physical).unwrap(), None);
+}
+
+#[test]
+fn cursor_preserves_non_utf8_names_and_soft_targets_and_skips_empty_snods() {
+    let snod0: [RawChild; 0] = [];
+    let snod1 = [
+        RawChild::Uncached(b"a\xff".to_vec(), 0x100),
+        RawChild::Soft(b"b\xfe".to_vec(), b"/dir/\x80target".to_vec()),
+    ];
+    let snod2 = [RawChild::CachedGroup(b"c".to_vec(), 0x200)];
+    let group = build_multilevel_group(&[&snod0, &snod1, &snod2], 2, Widths::EIGHT);
+    let expected: Vec<Link> = snod1
+        .iter()
+        .chain(snod2.iter())
+        .map(RawChild::core_link)
+        .collect();
+    let widths = format_widths(Widths::EIGHT);
+
+    let source = PlacedSource::new(0, group.bytes.clone());
+    let mut streaming = V1GroupLinkCursor::new(group.message, widths, k(2));
+    let mut actual_streaming = Vec::new();
+    while let Some(link) = streaming.next_link(source.physical(widths)).unwrap() {
+        actual_streaming.push(link);
+    }
+    assert_eq!(actual_streaming, expected);
+
+    let physical = PhysicalBytes::new(&group.bytes, addresses(0));
+    let mut buffered = V1GroupLinkCursor::new(group.message, widths, k(2));
+    let mut actual_buffered = Vec::new();
+    while let Some(link) = buffered.next_link_from_bytes(physical).unwrap() {
+        actual_buffered.push(link);
+    }
+    assert_eq!(actual_buffered, expected);
+}
+
+#[test]
+fn cursor_returns_none_for_empty_group() {
+    let group = build_multilevel_group(&[], 2, Widths::EIGHT);
+    let widths = format_widths(Widths::EIGHT);
+    let source = PlacedSource::new(0, group.bytes.clone());
+    let mut streaming = V1GroupLinkCursor::new(group.message, widths, k(2));
+    assert_eq!(streaming.next_link(source.physical(widths)).unwrap(), None);
+    let reads_after_eof = source.reads.borrow().len();
+    assert_eq!(streaming.next_link(source.physical(widths)).unwrap(), None);
+    assert_eq!(source.reads.borrow().len(), reads_after_eof);
+
+    let physical = PhysicalBytes::new(&group.bytes, addresses(0));
+    let mut buffered = V1GroupLinkCursor::new(group.message, widths, k(2));
+    assert_eq!(buffered.next_link_from_bytes(physical).unwrap(), None);
+    assert_eq!(buffered.next_link_from_bytes(physical).unwrap(), None);
+}
+
+#[rstest]
+#[case::self_loop(LookupBTreeCorruption::SelfLoop, FormatError::InvalidBTreeSignature)]
+#[case::ancestor_cycle(
+    LookupBTreeCorruption::AncestorCycle,
+    FormatError::InvalidBTreeSignature
+)]
+#[case::wrong_child_level(
+    LookupBTreeCorruption::WrongChildLevel,
+    FormatError::InvalidBTreeSignature
+)]
+#[case::undefined_child(
+    LookupBTreeCorruption::UndefinedChild,
+    FormatError::InvalidBTreeSignature
+)]
+#[case::wrong_node_type(
+    LookupBTreeCorruption::WrongNodeType,
+    FormatError::InvalidBTreeNodeType(1)
+)]
+fn cursor_rejects_cyclic_and_malformed_btrees_and_stops_after_error(
+    #[case] corruption: LookupBTreeCorruption,
+    #[case] expected: FormatError,
+) {
+    let fmt_widths = format_widths(Widths::EIGHT);
+    let (bytes, message) = build_corrupted_btree_group(corruption);
+
+    let source = PlacedSource::new(0, bytes.clone());
+    let mut streaming = V1GroupLinkCursor::new(message, fmt_widths, k(2));
+    assert_eq!(
+        streaming
+            .next_link(source.physical(fmt_widths))
+            .unwrap_err(),
+        expected
+    );
+    let reads_after_err = source.reads.borrow().len();
+    assert_eq!(
+        streaming.next_link(source.physical(fmt_widths)).unwrap(),
+        None
+    );
+    assert_eq!(source.reads.borrow().len(), reads_after_err);
+
+    let physical = PhysicalBytes::new(&bytes, addresses(0));
+    let mut buffered = V1GroupLinkCursor::new(message, fmt_widths, k(2));
+    assert_eq!(
+        buffered.next_link_from_bytes(physical).unwrap_err(),
+        expected
+    );
+    assert_eq!(buffered.next_link_from_bytes(physical).unwrap(), None);
+}
+
+#[test]
+fn cursor_enforces_work_limit() {
+    let (_, group) = sixty_four_children_in_sixteen_snods();
+    let widths = format_widths(Widths::EIGHT);
+    let source = PlacedSource::new(0, group.bytes.clone());
+    let mut cursor = V1GroupLinkCursor::with_work_limit(group.message, widths, k(2), 1);
+    assert_eq!(
+        cursor.next_link(source.physical(widths)).unwrap_err(),
+        FormatError::ResourceLimit {
+            limit: 1,
+            required: 2,
+        }
+    );
+    let reads_after_err = source.reads.borrow().len();
+    assert_eq!(cursor.next_link(source.physical(widths)).unwrap(), None);
+    assert_eq!(source.reads.borrow().len(), reads_after_err);
 }

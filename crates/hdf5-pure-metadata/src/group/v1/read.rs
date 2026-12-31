@@ -869,7 +869,7 @@ impl<'a> SoftValue<'a> {
 /// # Errors
 ///
 /// Returns the errors of [`LocalHeapLocator::parse`] and of [`RangeReader::read_range`].
-fn read_local_heap(
+pub(super) fn read_local_heap(
     file: &(impl RangeReader + ?Sized),
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
@@ -893,7 +893,7 @@ fn read_local_heap(
 /// Returns the errors of [`SymbolTableNodeLocator::parse`], of
 /// [`SymbolTableEntriesRef::parse`](hdf5_pure_format::__private::SymbolTableEntriesRef::parse),
 /// and of [`RangeReader::read_range`].
-fn read_symbol_table_node(
+pub(super) fn read_symbol_table_node(
     file: &(impl RangeReader + ?Sized),
     widths: FormatWidths,
     addresses: AddressMap,
