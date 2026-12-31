@@ -27,7 +27,7 @@ use test_util_io::{FailRule, FailingReadAt};
 use super::read::{self, CACHED_GROUP, LinkRef, SYMBOLIC_LINK};
 use super::*;
 use crate::address::{AddressMap, ImageFormat};
-use crate::object_path::LinkName;
+use crate::object_path::PathComponent;
 use crate::placed_source::PlacedSource;
 use crate::view::{PhysicalBytes, PhysicalView};
 
@@ -341,7 +341,7 @@ fn look_up_both(
     name: &str,
 ) -> [Result<Option<LinkTarget>, FormatError>; 2] {
     let widths = format_widths(widths);
-    let name = LinkName::new(name).unwrap();
+    let name = PathComponent::new(name).unwrap();
     [
         find_link_from_bytes(
             PhysicalBytes::new(&group.file(base), addresses(base)),
@@ -881,7 +881,7 @@ fn locating_entry_reports_exact_tail_range_for_hard_links_and_distinguishes_soft
         ("alias", Some(LocatedSymbolTableEntry::Soft)),
         ("missing", None),
     ] {
-        let link = LinkName::new(name).unwrap();
+        let link = PathComponent::new(name).unwrap();
         let from_bytes = locate_v1_group_entry_from_bytes(
             PhysicalBytes::new(&group.file(base), addresses(base)),
             &group.message,

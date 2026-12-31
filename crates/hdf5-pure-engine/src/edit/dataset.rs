@@ -98,7 +98,7 @@ use crate::error::{Error, FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::file_writer;
 use crate::file_writer::DenseAttrCreationOrder;
 use crate::filter_pipeline::FilterPipeline;
-use crate::object_path::{LinkNameBuf, ObjectPathBuf};
+use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::source::OpenedSource;
 use crate::source::{OriginalSource as _, Source as _};
 use crate::type_builders::{self, DatasetBuilder, VlStringStaging};
@@ -1544,7 +1544,7 @@ impl AppendIndex {
 
 /// A staged dataset's values, metadata, and unresolved references.
 pub(super) struct FlatDataset {
-    pub(super) name: LinkNameBuf,
+    pub(super) name: PathComponentBuf,
     pub(super) dt: Datatype,
     pub(super) ds: Dataspace,
     pub(super) storage: PreparedElements,
@@ -1616,7 +1616,7 @@ struct StagedProvenance {
 pub(super) fn flatten_dataset(
     widths: FormatWidths,
     db: DatasetBuilder,
-    name: LinkNameBuf,
+    name: PathComponentBuf,
 ) -> Result<FlatDataset, Error> {
     let InPlaceDataset {
         metadata,

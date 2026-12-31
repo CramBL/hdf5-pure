@@ -50,7 +50,7 @@ use crate::edit::StagedObject;
 use crate::edit::WriteEngine;
 use crate::error::{Error, FormatError};
 use crate::file_writer::source::AttributeReconstruction;
-use crate::object_path::{LinkName, ObjectPath, ObjectPathBuf};
+use crate::object_path::{ObjectPath, ObjectPathBuf, PathComponent};
 use crate::source::OpenedSource;
 use crate::source::OriginalSource as _;
 use crate::source::SourceReader;
@@ -233,7 +233,7 @@ impl<'a> ReadSection<'a> {
     pub(super) fn find_child(
         &self,
         group_address: u64,
-        name: LinkName<'_>,
+        name: PathComponent<'_>,
     ) -> Result<ChildLookup, FormatError> {
         let k = group_v1::group_leaf_node_k(self.superblock);
         let physical = self.source.physical_view();

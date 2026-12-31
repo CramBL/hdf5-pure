@@ -11,7 +11,7 @@ use crate::chunked_write;
 use crate::chunked_write::CompressedChunkSet;
 use crate::dataset_request::PreparedFill;
 use crate::file_writer;
-use crate::object_path::LinkNameBuf;
+use crate::object_path::PathComponentBuf;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 
 pub(in crate::edit) mod lifecycle;
@@ -126,8 +126,12 @@ pub(super) fn prepared(creation: Creation, filtered: bool) -> CompressedChunkSet
         fill_time,
         #[cfg(feature = "provenance")]
             provenance: _,
-    } = super::flatten_dataset(file_writer::WIDTHS, builder, LinkNameBuf::new("d").unwrap())
-        .unwrap();
+    } = super::flatten_dataset(
+        file_writer::WIDTHS,
+        builder,
+        PathComponentBuf::new("d").unwrap(),
+    )
+    .unwrap();
     let dimensions = chunk_options.resolve_chunk_dims(ds.dimensions());
     let context = hdf5_pure_data::__private::chunk_context_from_datatype(
         &dimensions,

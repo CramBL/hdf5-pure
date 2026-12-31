@@ -56,8 +56,8 @@ use crate::edit::test_util as edit_test_util;
 use crate::edit::{AppendBuilder, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
-use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectPathBuf;
+use crate::object_path::PathComponentBuf;
 use crate::source::BytesSource;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::MetadataCacheConfig;
@@ -173,7 +173,7 @@ fn empty_page_creation_reserves_only_defined_index_storage(
     let mut flat = super::flatten_dataset(
         engine.context.widths(),
         dataset,
-        LinkNameBuf::new("d").unwrap(),
+        PathComponentBuf::new("d").unwrap(),
     )
     .unwrap();
     let id = engine.write_chunked_dataset_in_sector(&mut flat).unwrap();
@@ -520,7 +520,7 @@ fn staging_preserves_payload_allocation_with_stored_variable_length_sizes(
         AttrValue::VarLenStringArray(vec!["one".into(), "two".into()]),
     );
     let mut prepared =
-        super::flatten_dataset(widths, builder, LinkNameBuf::new("values").unwrap()).unwrap();
+        super::flatten_dataset(widths, builder, PathComponentBuf::new("values").unwrap()).unwrap();
     let stride = VariableLengthDescriptor::serialized_size(offsets);
     assert_eq!(prepared.extent, u64::try_from(3 * stride).unwrap());
     assert_eq!(prepared.storage.raw().len(), 3 * stride);
@@ -581,7 +581,7 @@ fn staged_declarations_reject_unrepresentable_length_fields(
             lengths: LengthWidth::Two,
         },
         builder,
-        LinkNameBuf::new("values").unwrap(),
+        PathComponentBuf::new("values").unwrap(),
     );
     let Err(error) = result else {
         panic!("the unrepresentable declaration must fail");
@@ -611,7 +611,7 @@ fn staged_declarations_store_an_unlimited_maximum_as_the_length_width_maximum(
             lengths,
         },
         builder,
-        LinkNameBuf::new("values").unwrap(),
+        PathComponentBuf::new("values").unwrap(),
     )
     .unwrap();
     assert_eq!(staged.ds.dimensions(), [3, 4]);
@@ -677,7 +677,8 @@ fn preparation_error(widths: FormatWidths, builder: DatasetBuilder, overwrite: b
             .map(|_| ())
             .map_err(Error::Format)
     } else {
-        super::flatten_dataset(widths, builder, LinkNameBuf::new("values").unwrap()).map(|_| ())
+        super::flatten_dataset(widths, builder, PathComponentBuf::new("values").unwrap())
+            .map(|_| ())
     };
     let Err(error) = result else {
         panic!("the unrepresentable preparation must fail");

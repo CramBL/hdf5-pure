@@ -50,10 +50,10 @@ use crate::creation_order::CreationOrder;
 use crate::dataset_request::{PreparedBytes, PreparedElements, PreparedStorage, StagedFill};
 use crate::error::FormatError;
 use crate::filter_pipeline::RetainedFilterPipeline;
-use crate::object_path::LinkName;
-use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectPathBuf;
 use crate::object_path::ObjectTarget;
+use crate::object_path::PathComponent;
+use crate::object_path::PathComponentBuf;
 
 mod contents;
 mod link_order;
@@ -2399,7 +2399,7 @@ impl fmt::Debug for DatasetBuilder {
 #[must_use = "finish the builder and add the group to its parent, or use create_group_with"]
 pub struct GroupBuilder {
     /// The parsed link name, or the error to return when writing a detached group.
-    name: Result<LinkNameBuf, FormatError>,
+    name: Result<PathComponentBuf, FormatError>,
     link_phase_change: LinkPhaseChange,
     link_creation_order: CreationOrder,
     datasets: Vec<DatasetBuilder>,
@@ -2411,7 +2411,7 @@ pub struct GroupBuilder {
 
 impl GroupBuilder {
     /// Initializes an empty detached builder with a parsed name or deferred name error.
-    fn from_name(name: Result<LinkNameBuf, FormatError>) -> Self {
+    fn from_name(name: Result<PathComponentBuf, FormatError>) -> Self {
         Self {
             name,
             link_phase_change: LinkPhaseChange::default(),
@@ -2650,12 +2650,18 @@ impl GroupBuilder {
         name: &str,
         configure: impl FnOnce(&mut Self) -> Result<(), FormatError>,
     ) -> Result<FinishedGroup, FormatError> {
-        let name =
-            LinkName::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_owned()))?;
-        let mut builder = Self::from_name(Ok(LinkNameBuf::from(name)));
+        let name = PathComponent::new(name)
+            .ok_or_else(|| FormatError::InvalidLinkName(name.to_owned()))?;
+        let mut builder = Self::from_name(Ok(PathComponentBuf::from(name)));
         configure(&mut builder)?;
-        if builder.name.as_ref().ok().map(LinkNameBuf::as_link_name) != Some(name) {
-            builder.name = Ok(LinkNameBuf::from(name));
+        if builder
+            .name
+            .as_ref()
+            .ok()
+            .map(PathComponentBuf::as_component)
+            != Some(name)
+        {
+            builder.name = Ok(PathComponentBuf::from(name));
         }
         Ok(builder.finish())
     }
@@ -2703,7 +2709,8 @@ pub trait GroupBuilderExt: Sized {
 impl GroupBuilderExt for GroupBuilder {
     fn new(name: &str) -> Self {
         Self::from_name(
-            LinkNameBuf::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_owned())),
+            PathComponentBuf::new(name)
+                .ok_or_else(|| FormatError::InvalidLinkName(name.to_owned())),
         )
     }
 
@@ -2756,7 +2763,7 @@ impl fmt::Debug for GroupBuilder {
 #[must_use = "add the finished group to its parent"]
 pub struct FinishedGroup {
     /// The parsed link name, or the error to return when writing a detached group.
-    pub(crate) name: Result<LinkNameBuf, FormatError>,
+    pub(crate) name: Result<PathComponentBuf, FormatError>,
     pub(crate) link_phase_change: LinkPhaseChange,
     pub(crate) link_creation_order: CreationOrder,
     pub(crate) datasets: Vec<DatasetBuilder>,
@@ -2769,7 +2776,7 @@ pub struct FinishedGroup {
 /// The owned fields extracted from a [`FinishedGroup`] through [`FinishedGroupExt::into_parts`].
 pub(crate) struct FinishedGroupParts {
     /// The parsed link name, or the error to return when writing a detached group.
-    pub name: Result<LinkNameBuf, FormatError>,
+    pub name: Result<PathComponentBuf, FormatError>,
     pub link_phase_change: LinkPhaseChange,
     pub link_creation_order: CreationOrder,
     pub datasets: Vec<DatasetBuilder>,

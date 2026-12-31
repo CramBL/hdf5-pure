@@ -62,7 +62,7 @@ use crate::filter_pipeline::FILTER_DEFLATE;
 use crate::filter_pipeline::FilterDescription;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::filter_pipeline::FilterPipeline;
-use crate::object_path::{LinkName, ObjectPathBuf};
+use crate::object_path::{ObjectPathBuf, PathComponent};
 use crate::reader::{File, FileAccessProperties};
 use crate::source::PhysicalBytes;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -306,7 +306,7 @@ fn creation_backends_preserve_common_request_causes(
     let result = edit::dataset::flatten_dataset(
         crate::file_writer::WIDTHS,
         builder,
-        LinkName::new("values").unwrap().into(),
+        PathComponent::new("values").unwrap().into(),
     );
     let Err(Error::Format(error)) = result else {
         panic!("expected the same format error from in-place creation");
@@ -1042,7 +1042,7 @@ fn in_place_creation_rejects_provider_sources(
     let result = edit::dataset::flatten_dataset(
         crate::file_writer::WIDTHS,
         builder,
-        LinkName::new("provider").unwrap().into(),
+        PathComponent::new("provider").unwrap().into(),
     );
     let Err(error) = result else {
         panic!("expected an unsupported provider source");
@@ -1064,7 +1064,7 @@ fn in_place_creation_preserves_the_missing_data_cause() {
     let result = edit::dataset::flatten_dataset(
         crate::file_writer::WIDTHS,
         builder,
-        LinkName::new("missing").unwrap().into(),
+        PathComponent::new("missing").unwrap().into(),
     );
     let Err(error) = result else {
         panic!("expected a missing data error");

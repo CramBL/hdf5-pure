@@ -94,7 +94,7 @@ use crate::libver::{LibVer, WritableTarget};
 use crate::link_phase_change::LinkPhaseChangeExt as _;
 use crate::link_phase_change::LinkStorage;
 use crate::object_path::ObjectTarget;
-use crate::object_path::{LinkNameBuf, ObjectPathBuf};
+use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::type_builders::{
     self, AttrSpec, AttributeSpecs, ChildLink, ChildLinkCounts, ChildLinkOrder, CommittedDatatype,
     DatasetBuilder, DatasetBuilderExt as _, FinishedGroup, FinishedGroupExt as _,
@@ -942,8 +942,8 @@ impl HeaderOptions<'_> {
 ///
 /// Returns [`FormatError::InvalidLinkName`] if `name` is the empty name, `.`, or a name
 /// holding `/`.
-fn link_name(name: String) -> Result<LinkNameBuf, FormatError> {
-    match LinkNameBuf::new(&name) {
+fn link_name(name: String) -> Result<PathComponentBuf, FormatError> {
+    match PathComponentBuf::new(&name) {
         Some(link_name) => Ok(link_name),
         None => Err(FormatError::InvalidLinkName(name)),
     }
@@ -3058,7 +3058,7 @@ impl fmt::Debug for FileWriter {
 
 struct GrpFlat {
     /// Link name in the owning group.
-    name: LinkNameBuf,
+    name: PathComponentBuf,
     link_phase_change: LinkPhaseChange,
     link_creation_order: CreationOrder,
     attrs: Vec<AttributeMessage>,
@@ -3073,7 +3073,7 @@ struct GrpFlat {
 /// One committed datatype object, flattened out of the group tree.
 struct CtFlat {
     /// Link name in the owning group.
-    name: LinkNameBuf,
+    name: PathComponentBuf,
     dt: Datatype,
 }
 

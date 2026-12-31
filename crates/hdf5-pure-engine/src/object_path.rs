@@ -2,10 +2,10 @@
 
 use core::fmt;
 
-pub use hdf5_pure_metadata::__private::LinkName;
-pub use hdf5_pure_metadata::__private::LinkNameBuf;
 pub use hdf5_pure_metadata::__private::ObjectPath;
 pub(crate) use hdf5_pure_metadata::__private::ObjectPathBuf;
+pub use hdf5_pure_metadata::__private::PathComponent;
+pub use hdf5_pure_metadata::__private::PathComponentBuf;
 
 use hdf5_pure_core::FormatError;
 

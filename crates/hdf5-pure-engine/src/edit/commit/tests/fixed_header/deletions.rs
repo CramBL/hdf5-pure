@@ -1443,7 +1443,7 @@ fn surviving_hard_linked_session_local_vlen_dataset_keeps_heap() {
     let mut root_region = OhRegion::from_chunks(&root_chunks, widths).unwrap();
     root_region = edit::group::remove_links_from_region(
         &root_region,
-        [crate::object_path::LinkNameBuf::new("vl").unwrap()].iter(),
+        [crate::object_path::PathComponentBuf::new("vl").unwrap()].iter(),
     )
     .unwrap();
     let link_a = write::Link::hard(
