@@ -11,6 +11,9 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Breaking changes
 
+- `LinkPhaseChange::builder` and its builder types are replaced by direct compile-time and
+  runtime constructors on `LinkPhaseChange` and its threshold type
+  ([#1819](https://github.com/hdf5-pure/hdf5-pure/pull/1819)).
 - `DatasetBuilder::with_compound_values` and the fixed-width string and data-producer setters
   replace their `Result` return type with `&mut Self` and defer validation, encoding, and
   conflict errors to file finalization or editor staging. Later element-data setters replace

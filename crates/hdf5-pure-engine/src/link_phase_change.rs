@@ -25,17 +25,15 @@ use hdf5_pure_format::__private::Parsed;
 /// ```
 /// use hdf5_pure_engine::LinkPhaseChange;
 ///
-/// const POLICY: LinkPhaseChange = LinkPhaseChange::builder()
-///     .max_compact::<12>()
-///     .min_dense::<8>()
-///     .build();
+/// const POLICY: LinkPhaseChange = LinkPhaseChange::from_constants::<12, 8>();
 /// assert_eq!((POLICY.max_compact(), POLICY.min_dense()), (12, 8));
 ///
-/// const ONE_WAY: LinkPhaseChange = LinkPhaseChange::builder()
-///     .max_compact::<12>()
-///     .disable_compact_reversion()
-///     .build();
+/// const ONE_WAY: LinkPhaseChange = LinkPhaseChange::from_constants::<12, 0>();
 /// assert_eq!((ONE_WAY.max_compact(), ONE_WAY.min_dense()), (12, 0));
+///
+/// let runtime = LinkPhaseChange::new(12, 8)?;
+/// assert_eq!(runtime, POLICY);
+/// # Ok::<(), hdf5_pure_core::FormatError>(())
 /// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LinkPhaseChange {
@@ -46,13 +44,86 @@ pub enum LinkPhaseChange {
 }
 
 impl LinkPhaseChange {
-    /// Starts construction of a policy with positive compact thresholds.
+    /// Creates a link phase-change policy from constants checked at compile time.
     ///
-    /// Choose a maximum with [`LinkPhaseChangeBuilder::max_compact`], then a reversion policy
-    /// with [`LinkThresholdsBuilder::min_dense`] or
-    /// [`LinkThresholdsBuilder::disable_compact_reversion`].
-    pub const fn builder() -> LinkPhaseChangeBuilder {
-        LinkPhaseChangeBuilder { _private: () }
+    /// `MIN` must not exceed `MAX`. Returns [`Self::AlwaysDense`] when both constants are zero,
+    /// and [`Self::Thresholds`] with [`CompactReversion::Disabled`] when `MAX` is positive and
+    /// `MIN` is zero.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_engine::LinkPhaseChange;
+    ///
+    /// const ALWAYS_DENSE: LinkPhaseChange = LinkPhaseChange::from_constants::<0, 0>();
+    /// assert_eq!(ALWAYS_DENSE, LinkPhaseChange::AlwaysDense);
+    ///
+    /// const POLICY: LinkPhaseChange = LinkPhaseChange::from_constants::<12, 8>();
+    /// assert_eq!((POLICY.max_compact(), POLICY.min_dense()), (12, 8));
+    /// ```
+    ///
+    /// The compiler rejects a `MIN` greater than `MAX`:
+    ///
+    /// ```compile_fail,E0080
+    /// use hdf5_pure_engine::LinkPhaseChange;
+    ///
+    /// const POLICY: LinkPhaseChange = LinkPhaseChange::from_constants::<12, 13>();
+    /// ```
+    ///
+    /// ```compile_fail,E0080
+    /// use hdf5_pure_engine::LinkPhaseChange;
+    ///
+    /// const POLICY: LinkPhaseChange = LinkPhaseChange::from_constants::<0, 1>();
+    /// ```
+    ///
+    /// The compiler rejects constants outside [`u16`]:
+    ///
+    /// ```compile_fail
+    /// use hdf5_pure_engine::LinkPhaseChange;
+    ///
+    /// const POLICY: LinkPhaseChange = LinkPhaseChange::from_constants::<65_537, 1>();
+    /// ```
+    pub const fn from_constants<const MAX: u16, const MIN: u16>() -> Self {
+        Self::from_phase_change(GroupPhaseChange::from_constants::<MAX, MIN>())
+    }
+
+    /// Creates a link phase-change policy with `min_dense` at most `max_compact`.
+    ///
+    /// Returns [`Self::AlwaysDense`] when both arguments are zero, and [`Self::Thresholds`] with
+    /// [`CompactReversion::Disabled`] when `max_compact` is positive and `min_dense` is zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidGroupInfoThresholds`] if `min_dense` exceeds `max_compact`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::FormatError;
+    /// use hdf5_pure_engine::LinkPhaseChange;
+    ///
+    /// assert_eq!(LinkPhaseChange::new(0, 0)?, LinkPhaseChange::AlwaysDense);
+    ///
+    /// let policy = LinkPhaseChange::new(12, 8)?;
+    /// assert_eq!((policy.max_compact(), policy.min_dense()), (12, 8));
+    ///
+    /// assert_eq!(
+    ///     LinkPhaseChange::new(8, 9),
+    ///     Err(FormatError::InvalidGroupInfoThresholds {
+    ///         max_compact: 8,
+    ///         min_dense: 9,
+    ///     })
+    /// );
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    pub const fn new(max_compact: u16, min_dense: u16) -> Result<Self, FormatError> {
+        match GroupPhaseChange::try_new(max_compact, min_dense) {
+            Some(phase_change) => Ok(Self::from_phase_change(phase_change)),
+            None => Err(FormatError::InvalidGroupInfoThresholds {
+                max_compact,
+                min_dense,
+            }),
+        }
     }
 
     /// Returns the maximum compact link count, or zero for [`Self::AlwaysDense`].
@@ -65,6 +136,13 @@ impl LinkPhaseChange {
     /// Returns zero for [`Self::AlwaysDense`] as well.
     pub const fn min_dense(self) -> u16 {
         self.as_group_phase_change().min_dense()
+    }
+
+    const fn from_phase_change(value: GroupPhaseChange) -> Self {
+        match value.thresholds() {
+            Some(thresholds) => Self::Thresholds(LinkThresholds { thresholds }),
+            None => Self::AlwaysDense,
+        }
     }
 
     const fn as_group_phase_change(self) -> GroupPhaseChange {
@@ -130,10 +208,7 @@ pub(crate) trait LinkPhaseChangeExt: Sized {
 
 impl LinkPhaseChangeExt for LinkPhaseChange {
     fn from_group_phase_change(value: GroupPhaseChange) -> Self {
-        match value.thresholds() {
-            Some(thresholds) => Self::Thresholds(LinkThresholds { thresholds }),
-            None => Self::AlwaysDense,
-        }
+        Self::from_phase_change(value)
     }
 
     fn stored_group_info(
@@ -189,14 +264,71 @@ impl LinkPhaseChangeExt for LinkPhaseChange {
 
 /// A positive compact threshold and a checked compact reversion policy.
 ///
-/// Construct this value through [`LinkPhaseChange::builder`]. A positive minimum dense count is
-/// at most the maximum compact count.
+/// [`LinkThresholds::new`] checks that a [`CompactReversion::Below`] threshold is at most the
+/// maximum compact count.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LinkThresholds {
     thresholds: GroupThresholds,
 }
 
 impl LinkThresholds {
+    /// Creates checked link thresholds from a positive compact limit and a reversion policy.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidGroupInfoThresholds`] if `compact_reversion` is
+    /// [`CompactReversion::Below`] with a count exceeding `max_compact`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use core::num::NonZeroU16;
+    ///
+    /// use hdf5_pure_core::FormatError;
+    /// use hdf5_pure_engine::{CompactReversion, LinkPhaseChange, LinkThresholds};
+    ///
+    /// let max_compact = NonZeroU16::new(12).unwrap();
+    /// let min_dense = NonZeroU16::new(8).unwrap();
+    /// let thresholds = LinkThresholds::new(max_compact, CompactReversion::Below(min_dense))?;
+    /// assert_eq!(thresholds.max_compact(), max_compact);
+    /// assert_eq!(thresholds.compact_reversion(), CompactReversion::Below(min_dense));
+    /// assert_eq!(
+    ///     LinkPhaseChange::Thresholds(thresholds),
+    ///     LinkPhaseChange::from_constants::<12, 8>()
+    /// );
+    ///
+    /// let disabled = LinkThresholds::new(max_compact, CompactReversion::Disabled)?;
+    /// assert_eq!(disabled.compact_reversion(), CompactReversion::Disabled);
+    ///
+    /// assert_eq!(
+    ///     LinkThresholds::new(
+    ///         NonZeroU16::new(8).unwrap(),
+    ///         CompactReversion::Below(NonZeroU16::new(9).unwrap()),
+    ///     ),
+    ///     Err(FormatError::InvalidGroupInfoThresholds {
+    ///         max_compact: 8,
+    ///         min_dense: 9,
+    ///     })
+    /// );
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    pub const fn new(
+        max_compact: NonZeroU16,
+        compact_reversion: CompactReversion,
+    ) -> Result<Self, FormatError> {
+        let min_dense = match compact_reversion {
+            CompactReversion::Below(min_dense) => min_dense.get(),
+            CompactReversion::Disabled => 0,
+        };
+        match GroupThresholds::new(max_compact, min_dense) {
+            Some(thresholds) => Ok(Self { thresholds }),
+            None => Err(FormatError::InvalidGroupInfoThresholds {
+                max_compact: max_compact.get(),
+                min_dense,
+            }),
+        }
+    }
+
     /// Returns the largest link count that permits compact storage.
     pub const fn max_compact(self) -> NonZeroU16 {
         self.thresholds.max_compact()
@@ -218,129 +350,6 @@ pub enum CompactReversion {
     Below(NonZeroU16),
     /// Keeps dense storage regardless of the link count.
     Disabled,
-}
-
-/// A link policy builder awaiting its maximum compact count.
-///
-/// Construct this builder with [`LinkPhaseChange::builder`].
-///
-/// # Examples
-///
-/// A policy requires a maximum and a reversion choice before it can be built:
-///
-/// ```compile_fail,E0599
-/// use hdf5_pure_engine::LinkPhaseChange;
-///
-/// const POLICY: LinkPhaseChange = LinkPhaseChange::builder().build();
-/// ```
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct LinkPhaseChangeBuilder {
-    _private: (),
-}
-
-impl LinkPhaseChangeBuilder {
-    /// Sets the largest link count that permits compact storage.
-    ///
-    /// `MAX` must be positive. An invalid argument is rejected at compile time.
-    ///
-    /// # Examples
-    ///
-    /// Zero is excluded:
-    ///
-    /// ```compile_fail,E0080
-    /// use hdf5_pure_engine::LinkPhaseChange;
-    ///
-    /// const POLICY: LinkPhaseChange = LinkPhaseChange::builder()
-    ///     .max_compact::<0>().min_dense::<1>().build();
-    /// ```
-    ///
-    /// The maximum must fit in a [`u16`]:
-    ///
-    /// ```compile_fail
-    /// use hdf5_pure_engine::LinkPhaseChange;
-    ///
-    /// const POLICY: LinkPhaseChange = LinkPhaseChange::builder()
-    ///     .max_compact::<65_537>().min_dense::<1>().build();
-    /// ```
-    pub const fn max_compact<const MAX: u16>(self) -> LinkThresholdsBuilder<MAX> {
-        LinkThresholdsBuilder {
-            thresholds: GroupThresholds::from_constants::<MAX, 0>(),
-        }
-    }
-}
-
-/// A link policy builder with a positive maximum compact count.
-///
-/// `COMPLETE` records whether a compact reversion policy has been chosen. Only a complete builder
-/// has a [`build`](Self::build) method.
-///
-/// # Examples
-///
-/// ```compile_fail,E0599
-/// use hdf5_pure_engine::LinkPhaseChange;
-///
-/// const POLICY: LinkPhaseChange = LinkPhaseChange::builder().max_compact::<12>().build();
-/// ```
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct LinkThresholdsBuilder<const MAX: u16, const COMPLETE: bool = false> {
-    thresholds: GroupThresholds,
-}
-
-impl<const MAX: u16> LinkThresholdsBuilder<MAX> {
-    /// Enables compact reversion below `MIN` links.
-    ///
-    /// `MIN` must be positive and at most `MAX`. An invalid argument is rejected at compile time.
-    ///
-    /// # Examples
-    ///
-    /// Zero is excluded. Use [`Self::disable_compact_reversion`] to disable reversion:
-    ///
-    /// ```compile_fail,E0080
-    /// use hdf5_pure_engine::LinkPhaseChange;
-    ///
-    /// const POLICY: LinkPhaseChange = LinkPhaseChange::builder()
-    ///     .max_compact::<12>().min_dense::<0>().build();
-    /// ```
-    ///
-    /// The minimum cannot exceed the maximum:
-    ///
-    /// ```compile_fail,E0080
-    /// use hdf5_pure_engine::LinkPhaseChange;
-    ///
-    /// const POLICY: LinkPhaseChange = LinkPhaseChange::builder()
-    ///     .max_compact::<12>().min_dense::<13>().build();
-    /// ```
-    ///
-    /// The minimum must fit in a [`u16`]:
-    ///
-    /// ```compile_fail
-    /// use hdf5_pure_engine::LinkPhaseChange;
-    ///
-    /// const POLICY: LinkPhaseChange = LinkPhaseChange::builder()
-    ///     .max_compact::<65_535>().min_dense::<65_537>().build();
-    /// ```
-    pub const fn min_dense<const MIN: u16>(self) -> LinkThresholdsBuilder<MAX, true> {
-        const { assert!(MIN > 0, "min_dense must be positive") };
-        LinkThresholdsBuilder {
-            thresholds: GroupThresholds::from_constants::<MAX, MIN>(),
-        }
-    }
-
-    /// Keeps dense storage regardless of the link count after a transition to dense storage.
-    pub const fn disable_compact_reversion(self) -> LinkThresholdsBuilder<MAX, true> {
-        LinkThresholdsBuilder {
-            thresholds: GroupThresholds::from_constants::<MAX, 0>(),
-        }
-    }
-}
-
-impl<const MAX: u16> LinkThresholdsBuilder<MAX, true> {
-    /// Completes the policy with the chosen maximum and reversion condition.
-    pub const fn build(self) -> LinkPhaseChange {
-        LinkPhaseChange::Thresholds(LinkThresholds {
-            thresholds: self.thresholds,
-        })
-    }
 }
 
 #[cfg(test)]
@@ -405,19 +414,19 @@ mod tests {
         LinkStorage::Dense
     )]
     #[case::one_way_keeps_dense(
-        LinkPhaseChange::builder().max_compact::<12>().disable_compact_reversion().build(),
+        LinkPhaseChange::from_constants::<12, 0>(),
         LinkStorage::Dense,
         0,
         LinkStorage::Dense
     )]
     #[case::one_way_compact_at_max(
-        LinkPhaseChange::builder().max_compact::<12>().disable_compact_reversion().build(),
+        LinkPhaseChange::from_constants::<12, 0>(),
         LinkStorage::Compact,
         12,
         LinkStorage::Compact
     )]
     #[case::one_way_dense_above_max(
-        LinkPhaseChange::builder().max_compact::<12>().disable_compact_reversion().build(),
+        LinkPhaseChange::from_constants::<12, 0>(),
         LinkStorage::Compact,
         13,
         LinkStorage::Dense
@@ -439,14 +448,14 @@ mod tests {
 
     #[rstest]
     #[case::omitted(&[0, 0], LinkPhaseChange::default())]
-    #[case::thresholds(&[0, 1, 12, 0, 8, 0], LinkPhaseChange::builder().max_compact::<12>().min_dense::<8>().build())]
+    #[case::thresholds(&[0, 1, 12, 0, 8, 0], LinkPhaseChange::from_constants::<12, 8>())]
     #[case::always_dense(&[0, 1, 0, 0, 0, 0], LinkPhaseChange::AlwaysDense)]
-    #[case::one_way(&[0, 1, 12, 0, 0, 0], LinkPhaseChange::builder().max_compact::<12>().disable_compact_reversion().build())]
-    #[case::equal(&[0, 1, 12, 0, 12, 0], LinkPhaseChange::builder().max_compact::<12>().min_dense::<12>().build())]
-    #[case::maximum(&[0, 1, 255, 255, 255, 255], LinkPhaseChange::builder().max_compact::<65_535>().min_dense::<65_535>().build())]
-    #[case::maximum_one_way(&[0, 1, 255, 255, 0, 0], LinkPhaseChange::builder().max_compact::<65_535>().disable_compact_reversion().build())]
-    #[case::minimum_positive(&[0, 1, 1, 0, 1, 0], LinkPhaseChange::builder().max_compact::<1>().min_dense::<1>().build())]
-    #[case::minimum_one_way(&[0, 1, 1, 0, 0, 0], LinkPhaseChange::builder().max_compact::<1>().disable_compact_reversion().build())]
+    #[case::one_way(&[0, 1, 12, 0, 0, 0], LinkPhaseChange::from_constants::<12, 0>())]
+    #[case::equal(&[0, 1, 12, 0, 12, 0], LinkPhaseChange::from_constants::<12, 12>())]
+    #[case::maximum(&[0, 1, 255, 255, 255, 255], LinkPhaseChange::from_constants::<65_535, 65_535>())]
+    #[case::maximum_one_way(&[0, 1, 255, 255, 0, 0], LinkPhaseChange::from_constants::<65_535, 0>())]
+    #[case::minimum_positive(&[0, 1, 1, 0, 1, 0], LinkPhaseChange::from_constants::<1, 1>())]
+    #[case::minimum_one_way(&[0, 1, 1, 0, 0, 0], LinkPhaseChange::from_constants::<1, 0>())]
     fn parsed_group_info_converts_to_effective_policy(
         #[case] bytes: &[u8],
         #[case] expected: LinkPhaseChange,

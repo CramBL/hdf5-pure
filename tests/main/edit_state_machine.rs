@@ -149,10 +149,7 @@ fn append_immediate_churn_reclaims_space_and_matches_sync_policies(
         offset_width: OffsetWidth::Eight,
         length_width: LengthWidth::Eight,
         userblock_size: None,
-        root_link_phase_change: LinkPhaseChange::builder()
-            .max_compact::<2>()
-            .min_dense::<1>()
-            .build(),
+        root_link_phase_change: LinkPhaseChange::from_constants::<2, 1>(),
     };
     let barrier = barrier_mode.to_edit_op(file_space);
     let mut pair = DualPolicyRun::new("state_machine_append_churn", &config);

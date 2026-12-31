@@ -17,13 +17,7 @@ fn a_link_phase_change_query_returns_the_policy_of_an_edit_before_its_only_sessi
         |builder| {
             for (name, policy) in [
                 ("group", LinkPhaseChange::default()),
-                (
-                    "replacement",
-                    LinkPhaseChange::builder()
-                        .max_compact::<12>()
-                        .min_dense::<8>()
-                        .build(),
-                ),
+                ("replacement", LinkPhaseChange::from_constants::<12, 8>()),
             ] {
                 builder
                     .create_group_with(name, |group| {

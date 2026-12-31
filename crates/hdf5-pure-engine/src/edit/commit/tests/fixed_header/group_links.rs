@@ -424,12 +424,7 @@ fn creating_under_dense_parent_transitions_from_compact_reclaims_old_link_storag
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     let mut parent = builder.create_group("parent");
-    parent.with_link_phase_change(
-        LinkPhaseChange::builder()
-            .max_compact::<4>()
-            .min_dense::<2>()
-            .build(),
-    );
+    parent.with_link_phase_change(LinkPhaseChange::from_constants::<4, 2>());
     for index in 0..4 {
         parent
             .create_dataset(&format!("seed_{index}"))

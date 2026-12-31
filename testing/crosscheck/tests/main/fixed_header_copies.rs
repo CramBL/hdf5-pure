@@ -305,12 +305,7 @@ fn cross_file_copy_into_symbol_table_and_dense_destination_parents_is_editable_b
     let mut dense_builder = FileBuilder::new();
     dense_builder.with_libver_bounds(LibVer::V110, LibVer::V114);
     let mut dense_parent = dense_builder.create_group("dense_parent");
-    dense_parent.with_link_phase_change(
-        LinkPhaseChange::builder()
-            .max_compact::<4>()
-            .min_dense::<2>()
-            .build(),
-    );
+    dense_parent.with_link_phase_change(LinkPhaseChange::from_constants::<4, 2>());
     for index in 0..8 {
         dense_parent
             .create_dataset(&format!("sib_{index:02}"))
@@ -705,12 +700,7 @@ fn same_file_copy_into_symbol_table_and_dense_parents_and_atomic_replacement_is_
         .create_dataset("slot")
         .with_data::<i32>(&[1, 2, 3, 4]);
     let mut dense_parent = dense_builder.create_group("dense_parent");
-    dense_parent.with_link_phase_change(
-        LinkPhaseChange::builder()
-            .max_compact::<4>()
-            .min_dense::<2>()
-            .build(),
-    );
+    dense_parent.with_link_phase_change(LinkPhaseChange::from_constants::<4, 2>());
     for index in 0..8 {
         dense_parent
             .create_dataset(&format!("sib_{index:02}"))

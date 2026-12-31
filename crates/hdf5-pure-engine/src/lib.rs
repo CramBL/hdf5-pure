@@ -116,9 +116,7 @@ pub use layout_info::Layout;
 pub use libver::LibVer;
 pub use link_phase_change::CompactReversion;
 pub use link_phase_change::LinkPhaseChange;
-pub use link_phase_change::LinkPhaseChangeBuilder;
 pub use link_phase_change::LinkThresholds;
-pub use link_phase_change::LinkThresholdsBuilder;
 #[cfg(feature = "provenance")]
 pub use provenance::VerifyResult;
 pub use reader::Attribute;

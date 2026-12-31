@@ -1,6 +1,9 @@
+use core::num::NonZeroU16;
+
 use hdf5_pure_format::__private::{
     BodyOrigin, BorrowedBody, DecodeFrame as _, DecodePrefix as _, Encode as _, GroupEstimates,
-    GroupInfo, GroupInfoOutputTooSmall, GroupPhaseChange, LinkStorage, ObjectHeaderVersion,
+    GroupInfo, GroupInfoOutputTooSmall, GroupPhaseChange, GroupThresholds, LinkStorage,
+    ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
@@ -195,6 +198,51 @@ fn rejects_inverted_thresholds_at_construction(#[case] max_compact: u16, #[case]
             min_dense
         },
     );
+}
+
+#[rstest]
+#[case::always_dense(GroupPhaseChange::from_constants::<0, 0>(), 0, 0)]
+#[case::minimum_one_way(GroupPhaseChange::from_constants::<1, 0>(), 1, 0)]
+#[case::minimum_equal(GroupPhaseChange::from_constants::<1, 1>(), 1, 1)]
+#[case::one_way(GroupPhaseChange::from_constants::<12, 0>(), 12, 0)]
+#[case::thresholds(GroupPhaseChange::from_constants::<12, 8>(), 12, 8)]
+#[case::equal(GroupPhaseChange::from_constants::<12, 12>(), 12, 12)]
+#[case::maximum_one_way(GroupPhaseChange::from_constants::<{ u16::MAX }, 0>(), u16::MAX, 0)]
+#[case::maximum_equal(GroupPhaseChange::from_constants::<{ u16::MAX }, { u16::MAX }>(), u16::MAX, u16::MAX)]
+fn group_phase_change_from_constants_matches_runtime_constructors(
+    #[case] constant: GroupPhaseChange,
+    #[case] max_compact: u16,
+    #[case] min_dense: u16,
+) {
+    let runtime = GroupPhaseChange::new(max_compact, min_dense).unwrap();
+    assert_eq!(constant, runtime);
+    assert_eq!(
+        (constant.max_compact(), constant.min_dense()),
+        (max_compact, min_dense)
+    );
+    match NonZeroU16::new(max_compact) {
+        Some(max_compact) => {
+            let thresholds = GroupThresholds::new(max_compact, min_dense).unwrap();
+            assert_eq!(constant.thresholds(), Some(thresholds));
+            assert_eq!(thresholds.max_compact(), max_compact);
+            assert_eq!(thresholds.min_dense(), min_dense);
+        }
+        None => {
+            assert_eq!(constant, GroupPhaseChange::ALWAYS_DENSE);
+            assert_eq!(constant.thresholds(), None);
+        }
+    }
+}
+
+#[rstest]
+#[case::inverted(8, 9)]
+#[case::near_maximum(u16::MAX - 1, u16::MAX)]
+fn group_thresholds_new_rejects_min_dense_above_max_compact(
+    #[case] max_compact: u16,
+    #[case] min_dense: u16,
+) {
+    let max_compact_nonzero = NonZeroU16::new(max_compact).unwrap();
+    assert_eq!(GroupThresholds::new(max_compact_nonzero, min_dense), None);
 }
 
 #[rstest]

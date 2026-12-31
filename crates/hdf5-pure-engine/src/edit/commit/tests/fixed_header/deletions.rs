@@ -237,12 +237,7 @@ fn deleting_nested_subtree_with_dense_and_chunked_storage_reclaims_contiguous_st
         .with_data::<i32>(&[1, 2, 3]);
 
     let mut top = builder.create_group("subtree");
-    top.with_link_phase_change(
-        LinkPhaseChange::builder()
-            .max_compact::<2>()
-            .min_dense::<1>()
-            .build(),
-    );
+    top.with_link_phase_change(LinkPhaseChange::from_constants::<2, 1>());
     for i in 0..10 {
         top.set_attr(&format!("top_attr_{i:02}"), AttrValue::I64(i));
     }

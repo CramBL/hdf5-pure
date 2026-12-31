@@ -244,6 +244,16 @@ impl GroupEstimates {
 pub struct GroupPhaseChange(Option<GroupThresholds>);
 
 impl GroupPhaseChange {
+    /// Creates thresholds from constants checked at compile time.
+    pub const fn from_constants<const MAX: u16, const MIN: u16>() -> Self {
+        const {
+            match Self::try_new(MAX, MIN) {
+                Some(phase_change) => phase_change,
+                None => panic!("min_dense must not exceed max_compact"),
+            }
+        }
+    }
+
     /// Creates thresholds with a minimum dense count at most the maximum compact count.
     ///
     /// A zero maximum requires a zero minimum. A positive maximum with a zero minimum disables
@@ -253,19 +263,25 @@ impl GroupPhaseChange {
     ///
     /// Returns [`FormatError::InvalidGroupInfoThresholds`] if `min_dense` exceeds `max_compact`.
     pub const fn new(max_compact: u16, min_dense: u16) -> Result<Self, FormatError> {
-        if min_dense > max_compact {
-            return Err(FormatError::InvalidGroupInfoThresholds {
-                max_compact,
-                min_dense,
-            });
-        }
-        Ok(match NonZeroU16::new(max_compact) {
-            Some(max_compact) => Self::from_thresholds(GroupThresholds {
+        match Self::try_new(max_compact, min_dense) {
+            Some(phase_change) => Ok(phase_change),
+            None => Err(FormatError::InvalidGroupInfoThresholds {
                 max_compact,
                 min_dense,
             }),
-            None => Self::ALWAYS_DENSE,
-        })
+        }
+    }
+
+    /// Creates thresholds if `min_dense` is at most `max_compact`, or returns [`None`].
+    pub const fn try_new(max_compact: u16, min_dense: u16) -> Option<Self> {
+        match NonZeroU16::new(max_compact) {
+            Some(max_compact) => match GroupThresholds::new(max_compact, min_dense) {
+                Some(thresholds) => Some(Self::from_thresholds(thresholds)),
+                None => None,
+            },
+            None if min_dense == 0 => Some(Self::ALWAYS_DENSE),
+            None => None,
+        }
     }
 
     /// Constructs a policy that permits compact storage with the supplied thresholds.
@@ -357,6 +373,17 @@ impl GroupThresholds {
             max_compact: const { NonZeroU16::new(MAX).expect("max_compact must be positive") },
             min_dense: MIN,
         }
+    }
+
+    /// Creates thresholds if `min_dense` is at most `max_compact`, or returns [`None`].
+    pub const fn new(max_compact: NonZeroU16, min_dense: u16) -> Option<Self> {
+        if min_dense > max_compact.get() {
+            return None;
+        }
+        Some(Self {
+            max_compact,
+            min_dense,
+        })
     }
 
     /// Returns the largest link count that permits compact storage.

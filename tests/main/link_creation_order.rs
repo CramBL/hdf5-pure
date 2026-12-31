@@ -996,7 +996,4 @@ fn observed_links(storage: &GroupLinkStorage) -> Vec<(String, Option<u64>)> {
         .collect()
 }
 
-const COMPACT_LIMIT_TWO: LinkPhaseChange = LinkPhaseChange::builder()
-    .max_compact::<2>()
-    .min_dense::<1>()
-    .build();
+const COMPACT_LIMIT_TWO: LinkPhaseChange = LinkPhaseChange::from_constants::<2, 1>();

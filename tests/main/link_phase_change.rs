@@ -6,7 +6,8 @@ use hdf5_pure::FileCreateProperties;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
-    CompactReversion, Error, File, FileBuilder, FormatError, LinkPhaseChange, ReadSeekSource,
+    CompactReversion, Error, File, FileBuilder, FormatError, LinkPhaseChange, LinkThresholds,
+    ReadSeekSource,
 };
 use rstest::rstest;
 use test_util::group_info as group_info_bytes;
@@ -16,22 +17,10 @@ use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
 use test_util_io::{FailRule, FailingSource, SharedSource};
 
-const THRESHOLDS: LinkPhaseChange = LinkPhaseChange::builder()
-    .max_compact::<12>()
-    .min_dense::<8>()
-    .build();
-const ONE_WAY: LinkPhaseChange = LinkPhaseChange::builder()
-    .max_compact::<12>()
-    .disable_compact_reversion()
-    .build();
-const EQUAL: LinkPhaseChange = LinkPhaseChange::builder()
-    .max_compact::<1>()
-    .min_dense::<1>()
-    .build();
-const MAXIMUM: LinkPhaseChange = LinkPhaseChange::builder()
-    .max_compact::<65_535>()
-    .min_dense::<65_535>()
-    .build();
+const THRESHOLDS: LinkPhaseChange = LinkPhaseChange::from_constants::<12, 8>();
+const ONE_WAY: LinkPhaseChange = LinkPhaseChange::from_constants::<12, 0>();
+const EQUAL: LinkPhaseChange = LinkPhaseChange::from_constants::<1, 1>();
+const MAXIMUM: LinkPhaseChange = LinkPhaseChange::from_constants::<65_535, 65_535>();
 
 #[rstest]
 #[case::default(LinkPhaseChange::default(), 8, 6)]
@@ -65,6 +54,98 @@ fn completed_policies_have_effective_thresholds(
             );
         }
     }
+}
+
+#[rstest]
+#[case::always_dense(LinkPhaseChange::from_constants::<0, 0>(), 0, 0)]
+#[case::minimum_one_way(LinkPhaseChange::from_constants::<1, 0>(), 1, 0)]
+#[case::minimum_equal(LinkPhaseChange::from_constants::<1, 1>(), 1, 1)]
+#[case::one_way(LinkPhaseChange::from_constants::<12, 0>(), 12, 0)]
+#[case::thresholds(LinkPhaseChange::from_constants::<12, 8>(), 12, 8)]
+#[case::equal(LinkPhaseChange::from_constants::<12, 12>(), 12, 12)]
+#[case::maximum_one_way(LinkPhaseChange::from_constants::<{ u16::MAX }, 0>(), u16::MAX, 0)]
+#[case::maximum_equal(LinkPhaseChange::from_constants::<{ u16::MAX }, { u16::MAX }>(), u16::MAX, u16::MAX)]
+fn link_phase_change_and_thresholds_constructors_produce_consistent_policies(
+    #[case] constant: LinkPhaseChange,
+    #[case] max_compact: u16,
+    #[case] min_dense: u16,
+) {
+    let runtime = LinkPhaseChange::new(max_compact, min_dense).unwrap();
+    assert_eq!(runtime, constant);
+    assert_eq!(
+        (runtime.max_compact(), runtime.min_dense()),
+        (max_compact, min_dense)
+    );
+    match NonZeroU16::new(max_compact) {
+        None => assert_eq!(runtime, LinkPhaseChange::AlwaysDense),
+        Some(max_compact_nonzero) => {
+            let expected_reversion = match NonZeroU16::new(min_dense) {
+                Some(min_dense_nonzero) => CompactReversion::Below(min_dense_nonzero),
+                None => CompactReversion::Disabled,
+            };
+            let thresholds = LinkThresholds::new(max_compact_nonzero, expected_reversion).unwrap();
+            assert_eq!(thresholds.max_compact(), max_compact_nonzero);
+            assert_eq!(thresholds.compact_reversion(), expected_reversion);
+            assert_eq!(runtime, LinkPhaseChange::Thresholds(thresholds));
+        }
+    }
+}
+
+#[rstest]
+#[case::zero_maximum(0, 1)]
+#[case::inverted(8, 9)]
+#[case::near_maximum(u16::MAX - 1, u16::MAX)]
+fn link_phase_change_new_rejects_min_dense_exceeding_max_compact(
+    #[case] max_compact: u16,
+    #[case] min_dense: u16,
+) {
+    assert_eq!(
+        LinkPhaseChange::new(max_compact, min_dense).unwrap_err(),
+        FormatError::InvalidGroupInfoThresholds {
+            max_compact,
+            min_dense,
+        }
+    );
+}
+
+#[rstest]
+#[case::inverted(8, 9)]
+#[case::near_maximum(u16::MAX - 1, u16::MAX)]
+fn link_thresholds_new_rejects_min_dense_exceeding_max_compact(
+    #[case] max_compact: u16,
+    #[case] min_dense: u16,
+) {
+    let max_compact_nonzero = NonZeroU16::new(max_compact).unwrap();
+    let min_dense_nonzero = NonZeroU16::new(min_dense).unwrap();
+    assert_eq!(
+        LinkThresholds::new(
+            max_compact_nonzero,
+            CompactReversion::Below(min_dense_nonzero),
+        )
+        .unwrap_err(),
+        FormatError::InvalidGroupInfoThresholds {
+            max_compact,
+            min_dense,
+        }
+    );
+}
+
+#[test]
+fn link_phase_change_and_thresholds_constructors_evaluate_in_const_context() {
+    const ALWAYS_DENSE_CONST: LinkPhaseChange = LinkPhaseChange::from_constants::<0, 0>();
+    const ALWAYS_DENSE_RUNTIME: Result<LinkPhaseChange, FormatError> = LinkPhaseChange::new(0, 0);
+    const THRESHOLDS_RUNTIME: Result<LinkPhaseChange, FormatError> = LinkPhaseChange::new(12, 8);
+    const LINK_THRESHOLDS_RUNTIME: Result<LinkThresholds, FormatError> = LinkThresholds::new(
+        NonZeroU16::new(12).unwrap(),
+        CompactReversion::Below(NonZeroU16::new(8).unwrap()),
+    );
+    assert_eq!(ALWAYS_DENSE_CONST, LinkPhaseChange::AlwaysDense);
+    assert_eq!(ALWAYS_DENSE_RUNTIME.unwrap(), LinkPhaseChange::AlwaysDense);
+    assert_eq!(THRESHOLDS_RUNTIME.unwrap(), THRESHOLDS);
+    assert_eq!(
+        LinkPhaseChange::Thresholds(LINK_THRESHOLDS_RUNTIME.unwrap()),
+        THRESHOLDS
+    );
 }
 
 #[rstest]

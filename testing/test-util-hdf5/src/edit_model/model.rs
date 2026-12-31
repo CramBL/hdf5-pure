@@ -670,10 +670,7 @@ mod tests {
             offset_width: OffsetWidth::Four,
             length_width: LengthWidth::Eight,
             userblock_size: None,
-            root_link_phase_change: LinkPhaseChange::builder()
-                .max_compact::<2>()
-                .min_dense::<1>()
-                .build(),
+            root_link_phase_change: LinkPhaseChange::from_constants::<2, 1>(),
         }
     }
 

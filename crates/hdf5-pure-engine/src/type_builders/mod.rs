@@ -2467,7 +2467,7 @@ impl GroupBuilder {
     /// ```
     /// use hdf5_pure_engine::{FileBuilder, LinkPhaseChange};
     ///
-    /// let policy = LinkPhaseChange::builder().max_compact::<2>().min_dense::<1>().build();
+    /// let policy = LinkPhaseChange::from_constants::<2, 1>();
     /// let mut builder = FileBuilder::new();
     /// builder.create_group_with("records", |group| {
     ///     group.with_link_phase_change(policy);

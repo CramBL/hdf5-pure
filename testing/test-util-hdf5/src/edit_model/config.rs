@@ -169,10 +169,7 @@ pub fn initial_config_strategy() -> BoxedStrategy<InitialConfig> {
         .boxed()
 }
 
-pub(super) const LOW_LINK_PHASE_CHANGE: LinkPhaseChange = LinkPhaseChange::builder()
-    .max_compact::<2>()
-    .min_dense::<1>()
-    .build();
+pub(super) const LOW_LINK_PHASE_CHANGE: LinkPhaseChange = LinkPhaseChange::from_constants::<2, 1>();
 
 const USERBLOCK_MARKER: &[u8] = b"edit-model-userblock";
 
