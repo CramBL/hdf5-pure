@@ -228,6 +228,9 @@ fn every_write_entry_point_declares_what_it_changes() {
         ("File::sync", Change::Nothing, |f| {
             f.sync().unwrap();
         }),
+        ("File::discard_staged_edits", Change::Nothing, |f| {
+            f.discard_staged_edits().unwrap();
+        }),
         ("Dataset::chunk_cache_stats", Change::Nothing, |f| {
             assert_eq!(
                 f.dataset("log").unwrap().chunk_cache_stats(),

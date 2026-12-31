@@ -258,10 +258,24 @@ const USER_DEFINED_MIN: u8 = 65;
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_linkinfo
 pub fn dense_storage(name: &[u8], body: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    dense_storage_at(0, name, body)
+}
+
+/// Builds a managed-heap image and version 0 Link Info body starting at `at` for one Link
+/// message.
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "panic documentation is omitted on this test fixture builder"
+)]
+pub fn dense_storage_at(at: u64, name: &[u8], body: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let widths = Widths::EIGHT;
-    let heap = fractal_heap::Header::new(256).managed_object_count(1);
+    let heap_at = at;
+    let direct_at = at + 256;
+    let btree_at = at + 512;
+    let leaf_at = at + 1024;
+    let heap = fractal_heap::Header::new(direct_at).managed_object_count(1);
     let mut image = Image::starting_with(&heap.build(widths));
-    let mut block = heap.direct_block(0, body, widths);
+    let mut block = heap.direct_block(heap_at, body, widths);
     let object_offset = u16::try_from(block.len() - body.len()).unwrap();
     block.resize(usize::try_from(heap.direct_block_size()).unwrap(), 0);
     image.place(256, &block);
@@ -269,12 +283,12 @@ pub fn dense_storage(name: &[u8], body: &[u8]) -> (Vec<u8>, Vec<u8>) {
     record.extend_from_slice(&heap.managed_id(object_offset, u8::try_from(body.len()).unwrap()));
     image.place(
         512,
-        &btree::Header::new(LINK_NAME_INDEX, LINK_NAME_RECORD_SIZE, 1024, 1).build(widths),
+        &btree::Header::new(LINK_NAME_INDEX, LINK_NAME_RECORD_SIZE, leaf_at, 1).build(widths),
     );
     image.place(1024, &btree::leaf(LINK_NAME_INDEX, &[record]));
     let mut info = vec![LINK_INFO_VERSION, 0];
-    bytes::push_address(&mut info, Some(0), widths.offset);
-    bytes::push_address(&mut info, Some(512), widths.offset);
+    bytes::push_address(&mut info, Some(heap_at), widths.offset);
+    bytes::push_address(&mut info, Some(btree_at), widths.offset);
     (image.build(), info)
 }
 

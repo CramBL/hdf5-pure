@@ -29,6 +29,9 @@ use hdf5_pure_core::FilterId;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::H5Compound;
 use hdf5_pure_core::Hyperslab;
+use hdf5_pure_core::Link;
+use hdf5_pure_core::LinkName;
+use hdf5_pure_core::LinkOrder;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 #[cfg(not(feature = "std"))]
@@ -161,12 +164,14 @@ mod dataset_state;
 #[cfg(feature = "fs")]
 mod fs;
 mod header_messages;
+mod links;
 mod parsed_header;
 mod read_section;
 mod sync;
 
 #[cfg(feature = "fs")]
 pub use self::fs::is_hdf5;
+pub use self::links::Links;
 pub(crate) use parsed_header::ParsedHeader;
 
 #[cfg(test)]
@@ -1474,7 +1479,7 @@ impl FileInner {
     /// How many times a write session has been given the chance to move an
     /// object header. An address worked out at this value still names its
     /// object.
-    fn address_revision(&self) -> u64 {
+    pub(super) fn address_revision(&self) -> u64 {
         self.address_revision.load()
     }
 
@@ -2727,8 +2732,9 @@ impl File {
     /// Returns [`Error::FileClosed`] if the file was closed with [`close`](Self::close).
     /// Returns [`Error::SwmrUnsupported`] if the file was opened without `File::open_swmr` or
     /// `File::open_swmr_with_options`.
-    /// Returns [`Error::HandlesOutstanding`] if an owned object handle or a clone of this file
-    /// is alive.
+    /// Returns [`Error::HandlesOutstanding`] if an owned [`Dataset`], [`Group`], [`Attribute`], or
+    /// [`Links`] handle, an active [`Group::iter_datasets`] iterator, or a clone of this file is
+    /// alive.
     /// Returns `Error::Io` if querying the file's length fails, or [`Error::Format`] if
     /// superblock validation or checksum verification fails across all attempts or if reading the
     /// superblock extension or shared-message table fails.
@@ -3983,6 +3989,205 @@ impl Group {
             };
             Ok(CreationOrder::from_link_info(&info)?)
         })
+    }
+
+    /// Returns the direct link `name` in this group, or [`None`] if absent.
+    ///
+    /// Accepts a single link-name component, without `'/'`, and inspects the group's link metadata
+    /// without opening the target object. Soft, external, and user-defined links, as well as hard
+    /// links whose target address cannot be opened, are returned as [`Link`] values. Staged
+    /// creations visible in the same editing session are returned as hard links when no stored
+    /// link exists or when the staged creation replaces a deleted link.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::InvalidLinkName`] if `name` is empty, equals
+    /// `"."`, or contains `'/'` or a NUL byte (`'\0'`).
+    ///
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] for a handle reached by object reference after the file changed,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotAGroup`] if the resolved object is not a group.
+    ///
+    /// Returns [`Error::Format`] if resolving the group or reading or parsing its header, B-tree,
+    /// symbol table, fractal heap, or link message fails.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::LinkTarget;
+    /// use hdf5_pure_engine::{File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.create_dataset("data").with_data(&[1_i32, 2, 3]);
+    /// let file = File::from_bytes(builder.finish()?)?;
+    /// let root = file.root();
+    ///
+    /// let link = root.link("data")?.expect("data link exists");
+    /// assert_eq!(link.name().as_str(), Ok("data"));
+    /// assert_eq!(link.target(), &LinkTarget::Hard);
+    /// assert_eq!(root.link("missing")?, None);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn link(&self, name: &str) -> Result<Option<Link>, Error> {
+        let link_name = LinkName::new(name)?;
+        self.file.try_with_read_section(|section| {
+            self.require_creation_in(section)?;
+            let stored_group = match self.header_with_address_in(section) {
+                Ok((address, header)) => {
+                    if !header.is_group() {
+                        return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
+                    }
+                    Some((address, header))
+                }
+                Err(Error::NotCommitted(_)) => None,
+                Err(error) => return Err(error),
+            };
+            if section.has_staged_creations() {
+                match (&self.path, &stored_group) {
+                    (Some(parent), _) => {
+                        if let Some(leaf) = PathComponent::new(name)
+                            && let Some(child) = child_path_of(Some(parent), leaf)
+                            && let Some(staged) = section.staged_object(&child)
+                        {
+                            if stored_group.is_none() || staged.replaces_link {
+                                return Ok(Some(links::staged_hard_link(link_name.clone())));
+                            }
+                            if let Some((_, header)) = &stored_group
+                                && let Some(stored) =
+                                    section.find_group_link(header, link_name.as_bytes())?
+                            {
+                                return Ok(Some(stored));
+                            }
+                            return Ok(Some(links::staged_hard_link(link_name.clone())));
+                        }
+                    }
+                    (None, Some((address, _))) => {
+                        let staged = section.staged_children_at(*address);
+                        if let Some(child) = staged.iter().find(|c| c.name == name) {
+                            if child.replaces_link {
+                                return Ok(Some(links::staged_hard_link(link_name.clone())));
+                            }
+                            if let Some((_, header)) = &stored_group
+                                && let Some(stored) =
+                                    section.find_group_link(header, link_name.as_bytes())?
+                            {
+                                return Ok(Some(stored));
+                            }
+                            return Ok(Some(links::staged_hard_link(link_name.clone())));
+                        }
+                    }
+                    (None, None) => {}
+                }
+            }
+            let Some((_, header)) = &stored_group else {
+                return Ok(None);
+            };
+            Ok(section.find_group_link(header, link_name.as_bytes())?)
+        })
+    }
+
+    /// Returns a lazy iterator over the direct links in this group in native storage order.
+    ///
+    /// Equivalent to calling [`links_in_order(LinkOrder::Native)`](Self::links_in_order). Inspects
+    /// link entries without opening target objects, and reflects staged creations visible in the
+    /// current editing session.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] for a handle reached by object reference after the file changed,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotAGroup`] if the resolved object is not a group.
+    ///
+    /// Returns [`Error::Format`] if resolving the group or reading its link storage metadata
+    /// fails. Individual iterator steps may also return [`Error::LinksInvalidated`],
+    /// [`Error::FileClosed`], or [`Error::Format`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::Link;
+    /// use hdf5_pure_engine::{Error, File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.create_dataset("alpha").with_data(&[1_i32]);
+    /// builder.create_group_with("beta", |_| Ok(()))?;
+    /// let file = File::from_bytes(builder.finish()?)?;
+    ///
+    /// let mut links: Vec<Link> = file.root().links()?.collect::<Result<_, Error>>()?;
+    /// links.sort_by(|left, right| left.name().as_bytes().cmp(right.name().as_bytes()));
+    /// assert_eq!(links.len(), 2);
+    /// assert_eq!(links[0].name().as_str(), Ok("alpha"));
+    /// assert_eq!(links[1].name().as_str(), Ok("beta"));
+    /// # Ok::<(), Error>(())
+    /// ```
+    pub fn links(&self) -> Result<Links, Error> {
+        self.links_in_order(LinkOrder::Native)
+    }
+
+    /// Returns a lazy iterator over the direct links in this group in the requested `order`.
+    ///
+    /// Inspects link metadata without opening target objects, and reflects staged creations
+    /// visible in the current editing session.
+    /// [`LinkOrder::Native`] follows the group's on-disk
+    /// storage order, [`LinkOrder::Name`] orders links
+    /// lexicographically by raw name bytes, and
+    /// [`LinkOrder::CreationOrder`] orders stored links
+    /// by their creation-order index with staged creations yielded afterward.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::CreationOrderNotTracked`] if `order` is
+    /// [`LinkOrder::CreationOrder`] and the group is a
+    /// version 1 symbol-table group or does not track link creation order.
+    ///
+    /// Returns [`Error::NotCommitted`] if `order` is
+    /// [`LinkOrder::CreationOrder`] on a staged group
+    /// before [`File::commit`].
+    ///
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] for a handle reached by object reference after the file changed,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotAGroup`] if the resolved object is not a group.
+    ///
+    /// Returns [`Error::Format`] if resolving the group or reading or validating its Link Info,
+    /// B-tree, or link metadata fails (including [`FormatError::MissingLinkCreationOrder`] when
+    /// creation-order iteration encounters a link without a creation-order field). Individual
+    /// iterator steps may also return [`Error::LinksInvalidated`], [`Error::FileClosed`], or
+    /// [`Error::Format`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::{Link, LinkOrder};
+    /// use hdf5_pure_engine::{CreationOrder, Error, File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.create_group_with("ordered", |group| {
+    ///     group.with_link_creation_order(CreationOrder::Tracked);
+    ///     group.create_dataset("second").with_data(&[2_i32]);
+    ///     group.create_dataset("first").with_data(&[1_i32]);
+    ///     Ok(())
+    /// })?;
+    /// let file = File::from_bytes(builder.finish()?)?;
+    /// let ordered = file.group("ordered")?;
+    ///
+    /// let by_creation: Vec<Link> = ordered
+    ///     .links_in_order(LinkOrder::CreationOrder)?
+    ///     .collect::<Result<_, Error>>()?;
+    /// assert_eq!(by_creation[0].name().as_str(), Ok("second"));
+    /// assert_eq!(by_creation[1].name().as_str(), Ok("first"));
+    ///
+    /// let by_name: Vec<Link> = ordered
+    ///     .links_in_order(LinkOrder::Name)?
+    ///     .collect::<Result<_, Error>>()?;
+    /// assert_eq!(by_name[0].name().as_str(), Ok("first"));
+    /// assert_eq!(by_name[1].name().as_str(), Ok("second"));
+    /// # Ok::<(), Error>(())
+    /// ```
+    pub fn links_in_order(&self, order: LinkOrder) -> Result<Links, Error> {
+        Links::open(self, order)
     }
 
     /// List the names of datasets in this group.
