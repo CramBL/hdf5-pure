@@ -15,11 +15,13 @@ fn native_reader_observes_both_chunked_datasets() {
     let second: Vec<f64> = (0..30).map(|value| f64::from(value * 10)).collect();
     let mut writer = FileWriter::new();
     writer
+        .root_mut()
         .create_dataset("a")
         .with_data::<f64>(&first)
         .with_shape(&[50])
         .with_chunks(&[25]);
     writer
+        .root_mut()
         .create_dataset("b")
         .with_data::<f64>(&second)
         .with_shape(&[30])
@@ -49,6 +51,7 @@ fn native_reader_observes_chunked_values_and_string_attribute() {
     let expected: Vec<f64> = (0..50).map(f64::from).collect();
     let mut writer = FileWriter::new();
     writer
+        .root_mut()
         .create_dataset("data")
         .with_data::<f64>(&expected)
         .with_shape(&[50])

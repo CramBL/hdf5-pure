@@ -19,7 +19,7 @@ use crate::type_builders;
 #[test]
 fn dense_attrs_self_roundtrip() {
     let mut fw = FileWriter::new();
-    let ds = fw.create_dataset("data");
+    let ds = fw.root_mut().create_dataset("data");
     ds.with_data::<f64>(&[1.0, 2.0, 3.0]);
     for i in 0..20 {
         ds.set_attr(&format!("attr_{i:03}"), AttrValue::F64(f64::from(i) * 1.5));
@@ -70,9 +70,12 @@ fn dense_attrs_self_roundtrip() {
 #[test]
 fn dense_attrs_root_group_self_roundtrip() {
     let mut fw = FileWriter::new();
-    fw.create_dataset("dummy").with_data::<f64>(&[0.0]);
+    fw.root_mut()
+        .create_dataset("dummy")
+        .with_data::<f64>(&[0.0]);
     for i in 0..15 {
-        fw.set_root_attr(&format!("root_{i:02}"), AttrValue::F64(f64::from(i) * 2.0));
+        fw.root_mut()
+            .set_attr(&format!("root_{i:02}"), AttrValue::F64(f64::from(i) * 2.0));
     }
     let bytes = fw.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
@@ -406,7 +409,7 @@ fn the_root_grows_into_an_indirect_block_rather_than_a_bigger_direct_one() {
 #[test]
 fn attributes_survive_a_heap_with_nested_indirect_blocks() {
     let mut fw = FileWriter::new();
-    let ds = fw.create_dataset("data");
+    let ds = fw.root_mut().create_dataset("data");
     ds.with_data::<f64>(&[1.0]);
     // The count requires dense storage, and each value requires the largest direct block.
     let count = usize::from(attribute_policy::DEFAULT_MAX_COMPACT) + 2;

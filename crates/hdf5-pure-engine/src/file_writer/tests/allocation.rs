@@ -78,7 +78,7 @@ fn paged_creation_bounds_metadata_and_reads_each_payload_once(
     let mut writer = FileWriter::new();
     writer.with_file_space_settings(settings);
     for (index, name) in names.iter().enumerate() {
-        writer.create_dataset(name).with_data_producer(
+        writer.root_mut().create_dataset(name).with_data_producer(
             Datatype::i32(),
             &[4],
             NonZeroU64::new(4).unwrap(),

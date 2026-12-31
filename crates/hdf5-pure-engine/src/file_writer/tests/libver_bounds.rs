@@ -108,23 +108,25 @@ fn content_the_older_format_cannot_carry_is_rejected(
     fw.with_libver_bounds(LibVer::Earliest, LibVer::V18);
     match fixture {
         OlderFormatContent::Chunked => {
-            fw.create_dataset("d")
+            fw.root_mut()
+                .create_dataset("d")
                 .with_data::<i32>(&(0..100).collect::<Vec<_>>())
                 .with_chunks(&[10]);
         }
         OlderFormatContent::Paged => {
             fw.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
-            fw.create_dataset("d").with_data::<i32>(&[1]);
+            fw.root_mut().create_dataset("d").with_data::<i32>(&[1]);
         }
         OlderFormatContent::Fsm => {
             fw.with_file_space_settings(
                 FileSpaceSettings::fsm_aggr().with_page_size(FileSpacePageSize::DEFAULT),
             );
-            fw.create_dataset("d").with_data::<i32>(&[1]);
+            fw.root_mut().create_dataset("d").with_data::<i32>(&[1]);
         }
         OlderFormatContent::Resizable => {
             // An unlimited dimension requires chunked storage under the same format bound.
-            fw.create_dataset("d")
+            fw.root_mut()
+                .create_dataset("d")
                 .with_data::<i32>(&[1, 2, 3])
                 .with_shape(&[3])
                 .with_maxshape(&[MaxExtent::unlimited()]);
@@ -150,7 +152,8 @@ fn write_bounded(bounds: Option<(LibVer, LibVer)>) -> Result<Vec<u8>, FormatErro
     if let Some((low, high)) = bounds {
         fw.with_libver_bounds(low, high);
     }
-    fw.create_dataset("values")
+    fw.root_mut()
+        .create_dataset("values")
         .with_data::<f64>(&[1.0, 2.0, 3.0]);
     fw.finish()
 }

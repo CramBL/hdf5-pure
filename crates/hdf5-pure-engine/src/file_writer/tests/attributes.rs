@@ -37,7 +37,7 @@ fn inline_attribute_writer_preserves_checked_enumeration_members() {
         .into();
     let mut message = type_builders::build_attr_message("label", &AttrValue::U8(2)).unwrap();
     message.datatype = datatype.clone();
-    writer.set_root_attr_verbatim(message, None);
+    writer.root_mut().set_attr_verbatim(message, None);
 
     let file = File::from_bytes(writer.finish().unwrap()).unwrap();
     let root = file.root();
@@ -75,11 +75,14 @@ fn native_complex_attribute_creation_honors_explicit_content_ceilings(
     let mut message = type_builders::build_attr_message("complex", &AttrValue::I32(0)).unwrap();
     message.datatype = datatype.clone();
     message.raw_data = vec![0; 8];
-    let mut group = writer.create_group("group");
+    let mut group = GroupBuilder::new("group");
     let mut owner = match target {
-        AttributeTarget::Dataset => {
-            AttributeOwner::Dataset(writer.create_dataset("data").with_data::<i32>(&[1]))
-        }
+        AttributeTarget::Dataset => AttributeOwner::Dataset(
+            writer
+                .root_mut()
+                .create_dataset("data")
+                .with_data::<i32>(&[1]),
+        ),
         AttributeTarget::Group => AttributeOwner::Group(&mut group),
         AttributeTarget::Root => AttributeOwner::Root(&mut writer),
     };
@@ -93,9 +96,9 @@ fn native_complex_attribute_creation_honors_explicit_content_ceilings(
             owner.set_attr_verbatim(message, None);
         }
         AttributeOwner::Group(owner) => owner.set_attr_verbatim(message, None),
-        AttributeOwner::Root(owner) => owner.set_root_attr_verbatim(message, None),
+        AttributeOwner::Root(owner) => owner.root_mut().set_attr_verbatim(message, None),
     }
-    writer.add_group(group.finish());
+    writer.root_mut().add_group(group.finish());
     if let Some(ceiling) = ceiling {
         let mut bytes = b"previous bytes".to_vec();
         let error = writer
@@ -240,12 +243,15 @@ fn rejects_attribute_names_before_writer_output(
     #[case] dense: bool,
 ) {
     let mut writer = attribute_writer(false);
-    let mut group = writer.create_group("group");
+    let mut group = GroupBuilder::new("group");
     {
         let mut owner = match target {
-            AttributeTarget::Dataset => {
-                AttributeOwner::Dataset(writer.create_dataset("data").with_data::<i32>(&[1]))
-            }
+            AttributeTarget::Dataset => AttributeOwner::Dataset(
+                writer
+                    .root_mut()
+                    .create_dataset("data")
+                    .with_data::<i32>(&[1]),
+            ),
             AttributeTarget::Group => AttributeOwner::Group(&mut group),
             AttributeTarget::Root => AttributeOwner::Root(&mut writer),
         };
@@ -257,7 +263,7 @@ fn rejects_attribute_names_before_writer_output(
         }
         owner.insert(name, form, 42);
     }
-    writer.add_group(group.finish());
+    writer.root_mut().add_group(group.finish());
     let mut bytes = b"previous bytes".to_vec();
     let error = writer
         .finish_to_writer(&mut bytes)
@@ -312,14 +318,19 @@ fn attribute_names_retain_encoding_across_staging_forms(
     let mut writer = attribute_writer(paged);
     stage_encoded_name_attributes(AttributeOwner::Root(&mut writer), name, form, dense);
     stage_encoded_name_attributes(
-        AttributeOwner::Dataset(writer.create_dataset("data").with_data::<i32>(&[1])),
+        AttributeOwner::Dataset(
+            writer
+                .root_mut()
+                .create_dataset("data")
+                .with_data::<i32>(&[1]),
+        ),
         name,
         form,
         dense,
     );
-    let mut group = writer.create_group("group");
+    let mut group = GroupBuilder::new("group");
     stage_encoded_name_attributes(AttributeOwner::Group(&mut group), name, form, dense);
-    writer.add_group(group.finish());
+    writer.root_mut().add_group(group.finish());
     let bytes = writer.finish().unwrap();
     assert_eq!(test_util::fractal_heap::has_fractal_heap(&bytes), dense);
     let file = File::from_bytes(bytes.clone()).unwrap();
@@ -425,7 +436,7 @@ fn attribute_name_encoding_counts_toward_compact_storage_limit(
     );
     assert_eq!(needs_dense_attrs(&[message]).unwrap(), dense);
     let mut writer = attribute_writer(paged);
-    writer.set_root_attr(name, value.clone());
+    writer.root_mut().set_attr(name, value.clone());
     let bytes = writer.finish().unwrap();
     let storage = if dense {
         AttributeStorage::Dense
@@ -444,8 +455,8 @@ fn attribute_name_encoding_counts_toward_compact_storage_limit(
 #[test]
 fn repeated_root_attribute_has_one_serialized_message() {
     let mut writer = FileWriter::new();
-    writer.set_root_attr("answer", AttrValue::I32(7));
-    writer.set_root_attr("answer", AttrValue::I32(42));
+    writer.root_mut().set_attr("answer", AttrValue::I32(7));
+    writer.root_mut().set_attr("answer", AttrValue::I32(42));
     let file = File::from_bytes(writer.finish().unwrap()).unwrap();
     let messages = file.root().attr_messages().unwrap();
     assert_eq!(messages.len(), 1);
@@ -599,7 +610,7 @@ fn repeated_attributes_replace_complete_specs(
 #[test]
 fn inline_attrs_below_threshold() {
     let mut fw = FileWriter::new();
-    let ds = fw.create_dataset("data");
+    let ds = fw.root_mut().create_dataset("data");
     ds.with_data::<f64>(&[1.0]);
     for i in 0..5 {
         ds.set_attr(&format!("a{i}"), AttrValue::F64(f64::from(i)));
@@ -662,8 +673,9 @@ fn compact_attr_at_the_message_size_limit_is_written() {
     );
 
     let mut fw = FileWriter::new();
-    fw.set_root_attr("boundary", AttrValue::I64Array(vec![7i64; n]));
-    fw.create_dataset("d").with_data::<f64>(&[1.0]);
+    fw.root_mut()
+        .set_attr("boundary", AttrValue::I64Array(vec![7i64; n]));
+    fw.root_mut().create_dataset("d").with_data::<f64>(&[1.0]);
     let bytes = fw.finish().unwrap();
 
     let file = File::from_bytes(bytes).unwrap();
@@ -690,8 +702,9 @@ fn an_attr_past_the_message_size_limit_moves_to_dense_storage() {
     );
 
     let mut fw = FileWriter::new();
-    fw.set_root_attr("boundary", AttrValue::I64Array(vec![7i64; n]));
-    fw.create_dataset("d").with_data::<f64>(&[1.0]);
+    fw.root_mut()
+        .set_attr("boundary", AttrValue::I64Array(vec![7i64; n]));
+    fw.root_mut().create_dataset("d").with_data::<f64>(&[1.0]);
     let bytes = fw.finish().expect("written, not refused");
 
     let file = File::from_bytes(bytes).unwrap();
@@ -736,14 +749,19 @@ fn replacement_writer(
     let mut writer = attribute_writer(paged);
     replacement_attrs(AttributeOwner::Root(&mut writer), before, after, dense);
     replacement_attrs(
-        AttributeOwner::Dataset(writer.create_dataset("data").with_data::<i32>(&[1])),
+        AttributeOwner::Dataset(
+            writer
+                .root_mut()
+                .create_dataset("data")
+                .with_data::<i32>(&[1]),
+        ),
         before,
         after,
         dense,
     );
-    let mut group = writer.create_group("group");
+    let mut group = GroupBuilder::new("group");
     replacement_attrs(AttributeOwner::Group(&mut group), before, after, dense);
-    writer.add_group(group.finish());
+    writer.root_mut().add_group(group.finish());
     writer
 }
 
@@ -752,8 +770,10 @@ fn attribute_writer(paged: bool) -> FileWriter {
     if paged {
         writer.with_file_space_settings(FileSpaceSettings::page());
     }
-    writer.commit_datatype("integer_type", Datatype::i32());
-    writer.commit_datatype(
+    writer
+        .root_mut()
+        .commit_datatype("integer_type", Datatype::i32());
+    writer.root_mut().commit_datatype(
         "string_type",
         type_builders::build_attr_message("type", &AttrValue::VarLenString("type".into()))
             .unwrap()
@@ -827,7 +847,7 @@ impl AttributeOwner<'_> {
                     owner.set_attr(name, value);
                 }
                 Self::Group(owner) => owner.set_attr(name, value),
-                Self::Root(owner) => owner.set_root_attr(name, value),
+                Self::Root(owner) => owner.root_mut().set_attr(name, value),
             },
             AttributeForm::Committed | AttributeForm::CommittedVarLen => {
                 let path = if matches!(form, AttributeForm::CommittedVarLen) {
@@ -840,7 +860,7 @@ impl AttributeOwner<'_> {
                         owner.set_attr_committed(name, value, path);
                     }
                     Self::Group(owner) => owner.set_attr_committed(name, value, path),
-                    Self::Root(owner) => owner.set_root_attr_committed(name, value, path),
+                    Self::Root(owner) => owner.root_mut().set_attr_committed(name, value, path),
                 }
             }
             AttributeForm::CommittedVerbatim | AttributeForm::Verbatim => {
@@ -852,7 +872,7 @@ impl AttributeOwner<'_> {
                         owner.set_attr_verbatim(message, path);
                     }
                     Self::Group(owner) => owner.set_attr_verbatim(message, path),
-                    Self::Root(owner) => owner.set_root_attr_verbatim(message, path),
+                    Self::Root(owner) => owner.root_mut().set_attr_verbatim(message, path),
                 }
             }
             AttributeForm::CommittedVarLenVerbatim | AttributeForm::VarLenVerbatim => {
@@ -872,7 +892,8 @@ impl AttributeOwner<'_> {
                         .set_attr_var_len_verbatim(message, strings, path)
                         .unwrap(),
                     Self::Root(owner) => owner
-                        .set_root_attr_var_len_verbatim(message, strings, path)
+                        .root_mut()
+                        .set_attr_var_len_verbatim(message, strings, path)
                         .unwrap(),
                 }
             }

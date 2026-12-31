@@ -164,7 +164,7 @@ fn attribute_descriptors_count_payload_bytes(#[case] value: AttrValue) {
 #[case::empty_shape(true)]
 fn a_staged_count_error_reaches_finish_even_for_an_empty_shape(#[case] empty: bool) {
     let mut writer = FileWriter::new();
-    let dataset = writer.create_dataset("text");
+    let dataset = writer.root_mut().create_dataset("text");
     dataset.with_vlen_strings(&["previous"]);
     dataset.stage_elements(
         1,
@@ -187,7 +187,7 @@ fn a_staged_count_error_reaches_finish_even_for_an_empty_shape(#[case] empty: bo
 #[case::string_data(true)]
 fn replacing_element_data_clears_a_staged_count_error(#[case] strings: bool) {
     let mut writer = FileWriter::new();
-    let dataset = writer.create_dataset("text");
+    let dataset = writer.root_mut().create_dataset("text");
     dataset.stage_elements(
         1,
         type_builders::vl_element_count(4_294_967_296).map(|_| panic!("expected a count overflow")),

@@ -15,7 +15,9 @@ fn small_paged_collections_can_place_metadata_above_four_gibibytes() {
             .with_page_size(FileSpacePageSize::MAX),
     );
     for name in ["first", "second", "third"] {
-        writer.set_root_attr(name, support::unshared_string(name));
+        writer
+            .root_mut()
+            .set_attr(name, support::unshared_string(name));
     }
     let mut output = SparseWriter {
         position: 0,
@@ -71,11 +73,15 @@ fn paged_global_heaps_use_pages_disjoint_from_object_headers(
             .with_page_size(FileSpacePageSize::try_from(page_size).unwrap()),
     );
     writer.with_userblock(UserblockSize::try_from(userblock).unwrap());
-    writer.set_root_attr("root_label", AttrValue::VarLenString("root-value".into()));
     writer
+        .root_mut()
+        .set_attr("root_label", AttrValue::VarLenString("root-value".into()));
+    writer
+        .root_mut()
         .create_dataset("contiguous")
         .with_vlen_strings(&["first", "second"]);
     let chunked = writer
+        .root_mut()
         .create_dataset("chunked")
         .with_vlen_strings(&["third", "fourth"]);
     chunked.with_chunks(&[1]);

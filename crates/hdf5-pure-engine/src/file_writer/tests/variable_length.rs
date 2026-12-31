@@ -8,7 +8,8 @@ use super::super::*;
 #[test]
 fn vlen_string_dataset_roundtrips_values() {
     let mut fw = FileWriter::new();
-    fw.create_dataset("labels")
+    fw.root_mut()
+        .create_dataset("labels")
         .with_vlen_strings(&["alpha", "beta", "gamma"]);
     let bytes = fw.finish().unwrap();
     let objs = read_vl_bytes(bytes, "labels");
@@ -38,7 +39,8 @@ fn vlen_string_dataset_preserves_null_vs_empty() {
         VlStringElement::Bytes(b"end".to_vec()),
     ];
     let mut fw = FileWriter::new();
-    fw.create_dataset("mixed")
+    fw.root_mut()
+        .create_dataset("mixed")
         .with_vlen_string_elements(dt, &elements)
         .unwrap();
     let bytes = fw.finish().unwrap();
@@ -64,7 +66,8 @@ fn vlen_string_dataset_preserves_embedded_nul() {
     let payload = b"a\0b\0c".to_vec();
     let elements = vec![VlStringElement::Bytes(payload.clone())];
     let mut fw = FileWriter::new();
-    fw.create_dataset("nul")
+    fw.root_mut()
+        .create_dataset("nul")
         .with_vlen_string_elements(dt, &elements)
         .unwrap();
     let bytes = fw.finish().unwrap();
@@ -83,7 +86,8 @@ fn vlen_string_dataset_preserves_non_utf8_bytes() {
     let payload = vec![0xffu8, 0xfe, 0x80, 0x00, 0x41];
     let elements = vec![VlStringElement::Bytes(payload.clone())];
     let mut fw = FileWriter::new();
-    fw.create_dataset("raw")
+    fw.root_mut()
+        .create_dataset("raw")
         .with_vlen_string_elements(dt, &elements)
         .unwrap();
     let bytes = fw.finish().unwrap();
@@ -94,7 +98,8 @@ fn vlen_string_dataset_preserves_non_utf8_bytes() {
 #[test]
 fn vlen_string_dataset_2d_shape_roundtrips() {
     let mut fw = FileWriter::new();
-    fw.create_dataset("grid")
+    fw.root_mut()
+        .create_dataset("grid")
         .with_vlen_strings(&["a", "bb", "ccc", "dddd"])
         .with_shape(&[2, 2]);
     let bytes = fw.finish().unwrap();
@@ -117,7 +122,8 @@ fn vlen_string_dataset_all_null_no_heap() {
     let dt = type_builders::make_vlen_string_type(CharacterSet::Utf8);
     let elements = vec![VlStringElement::Null, VlStringElement::Null];
     let mut fw = FileWriter::new();
-    fw.create_dataset("nulls")
+    fw.root_mut()
+        .create_dataset("nulls")
         .with_vlen_string_elements(dt, &elements)
         .unwrap();
     let bytes = fw.finish().unwrap();
@@ -144,7 +150,8 @@ fn vlen_string_dataset_with_nulls_spans_multiple_heap_collections() {
         .collect();
     let dt = type_builders::make_vlen_string_type(CharacterSet::Utf8);
     let mut fw = FileWriter::new();
-    fw.create_dataset("mixed")
+    fw.root_mut()
+        .create_dataset("mixed")
         .with_vlen_string_elements(dt, &elements)
         .unwrap();
     let bytes = fw.finish().unwrap();
@@ -165,7 +172,8 @@ fn vlen_string_dataset_with_nulls_spans_multiple_heap_collections() {
 #[test]
 fn chunked_vlen_string_dataset_roundtrips() {
     let mut fw = FileWriter::new();
-    fw.create_dataset("chunked")
+    fw.root_mut()
+        .create_dataset("chunked")
         .with_vlen_strings(&["a", "bb", "ccc", "dddd"])
         .with_chunks(&[2]);
     let bytes = fw.finish().unwrap();
@@ -179,7 +187,8 @@ fn chunked_vlen_string_dataset_roundtrips() {
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 fn filtered_chunked_vlen_string_dataset_roundtrips() {
     let mut fw = FileWriter::new();
-    fw.create_dataset("filtered")
+    fw.root_mut()
+        .create_dataset("filtered")
         .with_vlen_strings(&["alpha", "beta", "gamma", "delta"])
         .with_chunks(&[2])
         .with_deflate(DeflateLevel::Six);
@@ -195,7 +204,8 @@ fn filtered_chunked_vlen_string_dataset_roundtrips() {
 #[test]
 fn resizable_vlen_string_dataset_roundtrips() {
     let mut fw = FileWriter::new();
-    fw.create_dataset("growable")
+    fw.root_mut()
+        .create_dataset("growable")
         .with_vlen_strings(&["one", "two", "three"])
         .with_shape(&[3])
         .with_maxshape(&[MaxExtent::unlimited()])
@@ -221,7 +231,8 @@ fn chunked_vlen_string_dataset_preserves_nulls() {
         VlStringElement::Bytes(b"tail".to_vec()),
     ];
     let mut fw = FileWriter::new();
-    fw.create_dataset("mixed")
+    fw.root_mut()
+        .create_dataset("mixed")
         .with_vlen_string_elements(dt, &elements)
         .unwrap()
         .with_chunks(&[2]);
@@ -241,7 +252,8 @@ fn chunked_vlen_string_dataset_preserves_nulls() {
 fn contiguous_vlen_file_places_root_header_after_superblock() {
     let build = || {
         let mut fw = FileWriter::new();
-        fw.create_dataset("plain")
+        fw.root_mut()
+            .create_dataset("plain")
             .with_vlen_strings(&["a", "bb", "ccc"]);
         fw.finish().unwrap()
     };
@@ -273,7 +285,8 @@ fn vlen_sequence_dataset_roundtrips_i32() {
         .map(|s| VlStringElement::Bytes(s.iter().flat_map(|v| v.to_le_bytes()).collect()))
         .collect();
     let mut fw = FileWriter::new();
-    fw.create_dataset("seq")
+    fw.root_mut()
+        .create_dataset("seq")
         .with_vlen_sequence_elements(dt, &elements)
         .unwrap();
     let bytes = fw.finish().unwrap();
@@ -316,6 +329,7 @@ fn vlen_sequence_rejects_string_datatype() {
     ));
     let mut fw = FileWriter::new();
     let res = fw
+        .root_mut()
         .create_dataset("x")
         .with_vlen_sequence_elements(dt, &[VlStringElement::Bytes(b"hi".to_vec())]);
     let Err(error) = res else {
