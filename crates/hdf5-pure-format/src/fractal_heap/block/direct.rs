@@ -421,7 +421,10 @@ impl FractalHeapDirectBlockRef<'_> {
             } else {
                 0
             };
-        if local < data_at.to_u64() || end > self.block.decoded_size {
+        if local < data_at.to_u64()
+            || local >= self.block.decoded_size
+            || end > self.block.decoded_size
+        {
             return Err(FormatError::InvalidFractalHeapGeometry);
         }
         Ok(local)
