@@ -1,5 +1,5 @@
 # `groma` configuration. Only keys that differ from the defaults need to be listed.
-# See https://github.com/CramBL/groma#configuration for every key.
+# See https://github.com/CramBK/groma#configuration for every key.
 schema_version = 1
 
 # This list replaces the default test paths, so it restates the two defaults it extends.
