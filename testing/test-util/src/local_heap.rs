@@ -24,12 +24,18 @@ pub struct Segment {
 impl Segment {
     /// The segment at `at` holding each of `names`, null-terminated, in order.
     pub fn of_names(at: u64, names: &[&str]) -> Self {
+        let raw: Vec<&[u8]> = names.iter().map(|name| name.as_bytes()).collect();
+        Self::of_byte_names(at, &raw)
+    }
+
+    /// Builds a segment at `at` holding each raw byte slice in `names`, null-terminated, in order.
+    pub fn of_byte_names(at: u64, names: &[&[u8]]) -> Self {
         let mut bytes = Vec::new();
         let offsets = names
             .iter()
             .map(|name| {
                 let offset = bytes.len() as u64;
-                bytes.extend_from_slice(name.as_bytes());
+                bytes.extend_from_slice(name);
                 bytes.push(0);
                 offset
             })

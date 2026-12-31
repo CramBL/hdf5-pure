@@ -83,6 +83,7 @@ mod fixed_strings;
 mod fuzz_regressions;
 mod generic_element;
 mod generic_large;
+mod group_links;
 mod huge_links;
 mod layout_introspection;
 mod legacy;

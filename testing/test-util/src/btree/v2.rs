@@ -115,19 +115,38 @@ pub fn replace_leaf_records(
     );
     bytes::set_u8_at(image, header_at + type_at, tree_type);
     bytes::set_u16_at(image, header_at + record_size_at, record_size);
-    let header_len = SIGNATURE.len()
-        + 4 * size_of::<u8>()
-        + size_of::<u32>()
-        + 3 * size_of::<u16>()
-        + widths.offset
-        + widths.length
-        + checksum::CHECKSUM;
-    checksum::restamp(image, header_at, header_len);
+    checksum::restamp(image, header_at, header_len(widths));
     let node = leaf(tree_type, records);
     let node_size =
         usize::try_from(bytes::u32_at(image, header_at + type_at + size_of::<u8>())).unwrap();
     assert!(node.len() <= node_size);
     bytes::set_slice_at(image, root, &node);
+}
+
+/// Updates the total-records field of a version 2 B-tree header in `image` and recomputes its
+/// checksum.
+pub fn set_header_total_records(
+    image: &mut [u8],
+    header_at: usize,
+    widths: Widths,
+    total_records: u64,
+) {
+    let length = header_len(widths);
+    let total_at = header_at + length - checksum::CHECKSUM - widths.length;
+    let mut encoded = Vec::with_capacity(widths.length);
+    bytes::push_uint(&mut encoded, total_records, widths.length);
+    bytes::set_slice_at(image, total_at, &encoded);
+    checksum::restamp(image, header_at, length);
+}
+
+fn header_len(widths: Widths) -> usize {
+    SIGNATURE.len()
+        + 4 * size_of::<u8>()
+        + size_of::<u32>()
+        + 3 * size_of::<u16>()
+        + widths.offset
+        + widths.length
+        + checksum::CHECKSUM
 }
 
 /// The bytes of a leaf node holding `records`, checksum included.

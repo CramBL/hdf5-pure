@@ -8,9 +8,13 @@ use ::test_util;
 use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_format::__private::Encode as _;
-use hdf5_pure_format::__private::{ExtensibleArrayHeader, SohmIndexKind, write};
-use hdf5_pure_format::__private::{SohmIndexHeader, SohmTable};
+use hdf5_pure_format::__private::{
+    BTreeV2Header, BTreeV2Layout, ExtensibleArrayHeader, FractalHeapBlock, FractalHeapBlockLayout,
+    SohmIndexHeader, SohmIndexKind, SohmTable, write,
+};
 use hdf5_pure_fs::__private::FileBackend;
+use hdf5_pure_metadata::__private::PhysicalBytes;
+use hdf5_pure_metadata::__private::fractal_heap::{self, HeapSource};
 use rstest::rstest;
 use test_util::object_header::{Message, MessageFlags, MessageType as WireType, v2};
 use test_util::sohm;
@@ -22,8 +26,9 @@ use super::super::*;
 use super::group_listings::Listing;
 use super::shared_fill_value;
 use crate::FileBuilder;
+use crate::FileCreateProperties;
 use crate::source::BytesSource;
-use crate::swmr_source::{RefreshableSource, RefreshedSuperblock};
+use crate::swmr_source::{RefreshableSource, RefreshedSuperblock, SWMR_METADATA_READ_ATTEMPTS};
 
 #[test]
 fn swmr_refresh_bounds_read_bytes_and_calls_on_large_dataset() {
@@ -1087,6 +1092,187 @@ fn non_swmr_opens_stop_on_first_checksum_mismatch() {
     };
     assert_eq!(format_err, index_error);
     rw.close().unwrap();
+}
+
+#[rstest]
+#[case::btree_internal(DenseLinkFaultTarget::BTreeInternal)]
+#[case::btree_leaf(DenseLinkFaultTarget::BTreeLeaf)]
+#[case::heap_indirect_block(DenseLinkFaultTarget::HeapIndirectBlock)]
+fn swmr_links_retries_transient_checksum_mismatch_without_skipping_and_fuses_on_terminal_failure(
+    #[case] target: DenseLinkFaultTarget,
+) {
+    let path = temp::temp_path("swmr-dense-links-retry.h5");
+    let count = 200usize;
+    let mut builder = FileBuilder::new();
+    builder.with_libver_bounds(LibVer::V110, LibVer::V110);
+    builder.with_create_properties(
+        FileCreateProperties::new()
+            .with_root_group_link_phase_change(LinkPhaseChange::AlwaysDense)
+            .with_root_group_link_creation_order(CreationOrder::Indexed),
+    );
+    for index in 0..count {
+        builder
+            .create_dataset(&format!("item_{index:03}"))
+            .with_data(&[i32::try_from(index).unwrap()]);
+    }
+    builder.write(&path).unwrap();
+
+    let flip_offset = dense_root_checksum_offset(&path, target);
+    let expected_orders: Vec<u64> = (0..count as u64).collect();
+
+    let transient_reads = Arc::new(AtomicUsize::new(0));
+    let transient_backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        flip_offset,
+        1,
+        Arc::clone(&transient_reads),
+    );
+    let transient_file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                transient_backend,
+                swmr_access_properties(false),
+                OpenTarget::path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    let orders: Vec<u64> = transient_file
+        .root()
+        .links_in_order(LinkOrder::CreationOrder)
+        .unwrap()
+        .map(|entry| entry.unwrap().creation_order().unwrap())
+        .collect();
+    assert_eq!(orders, expected_orders);
+    assert!(transient_reads.load(Ordering::Relaxed) >= 2);
+    transient_file.close().unwrap();
+
+    let permanent_reads = Arc::new(AtomicUsize::new(0));
+    let permanent_backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        flip_offset,
+        usize::MAX,
+        Arc::clone(&permanent_reads),
+    );
+    let permanent_file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                permanent_backend,
+                swmr_access_properties(false),
+                OpenTarget::path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    let mut links = permanent_file
+        .root()
+        .links_in_order(LinkOrder::CreationOrder)
+        .unwrap();
+    let mut terminal_error = None;
+    for entry in links.by_ref() {
+        if let Err(error) = entry {
+            terminal_error = Some(error);
+            break;
+        }
+    }
+    assert!(
+        matches!(
+            terminal_error,
+            Some(Error::Format(FormatError::ChecksumMismatch { .. }))
+        ),
+        "{terminal_error:?}"
+    );
+    assert_eq!(
+        permanent_reads.load(Ordering::Relaxed),
+        usize::try_from(SWMR_METADATA_READ_ATTEMPTS).unwrap()
+    );
+    assert!(links.next().is_none());
+    assert!(links.next().is_none());
+    assert_eq!(links.size_hint(), (0, Some(0)));
+    drop(links);
+    permanent_file.close().unwrap();
+}
+
+#[derive(Clone, Copy)]
+enum DenseLinkFaultTarget {
+    BTreeInternal,
+    BTreeLeaf,
+    HeapIndirectBlock,
+}
+
+fn dense_root_checksum_offset(path: &Path, target: DenseLinkFaultTarget) -> u64 {
+    let bytes = fs::read(path).unwrap();
+    let file = File::from_bytes(bytes.clone()).unwrap();
+    let root_address = file.root().header_address().unwrap();
+    let (heap_address, creation_btree_address) = file
+        .inner
+        .with_read_section(|section| {
+            let header = section.parse_header(root_address)?;
+            let info = section.messages(&header).link_info()?.unwrap();
+            Ok((
+                info.fractal_heap_address().unwrap(),
+                info.creation_order_index().defined_address().unwrap(),
+            ))
+        })
+        .unwrap();
+    let widths = file.widths();
+    let addresses = file.address_map();
+    file.close().unwrap();
+
+    match target {
+        DenseLinkFaultTarget::BTreeInternal => {
+            let btree_physical = addresses.to_physical(creation_btree_address).unwrap().get();
+            let btree_header =
+                BTreeV2Header::parse_at(&bytes, usize::try_from(btree_physical).unwrap(), widths)
+                    .unwrap();
+            assert!(btree_header.depth >= 1);
+            let layout = BTreeV2Layout::new(&btree_header, widths.offsets).unwrap();
+            let root_node = layout.root().unwrap();
+            let root_phys = addresses.to_physical(root_node.address()).unwrap().get();
+            root_phys + root_node.encoded_len().unwrap().to_u64() - 1
+        }
+        DenseLinkFaultTarget::BTreeLeaf => {
+            let btree_physical = addresses.to_physical(creation_btree_address).unwrap().get();
+            let btree_header =
+                BTreeV2Header::parse_at(&bytes, usize::try_from(btree_physical).unwrap(), widths)
+                    .unwrap();
+            let layout = BTreeV2Layout::new(&btree_header, widths.offsets).unwrap();
+            let mut node = layout.root().unwrap();
+            loop {
+                let phys = addresses.to_physical(node.address()).unwrap().get();
+                let view = node
+                    .parse(&bytes[usize::try_from(phys).unwrap()..])
+                    .unwrap();
+                let Some(child) = view.child(0).unwrap() else {
+                    break;
+                };
+                node = child;
+            }
+            let leaf_phys = addresses.to_physical(node.address()).unwrap().get();
+            leaf_phys + node.encoded_len().unwrap().to_u64() - 1
+        }
+        DenseLinkFaultTarget::HeapIndirectBlock => {
+            let physical = PhysicalBytes::new(&bytes, addresses);
+            let stored = physical.stored().unwrap();
+            let heap_source = HeapSource::resident(stored);
+            let (heap_header, _) =
+                fractal_heap::read_header_and_range_from_source(&heap_source, heap_address, widths)
+                    .unwrap();
+            let block_layout = FractalHeapBlockLayout::new(
+                &heap_header,
+                widths.offsets,
+                widths.lengths,
+                heap_address,
+            )
+            .unwrap();
+            let FractalHeapBlock::Indirect(indirect) = block_layout.root().unwrap().unwrap() else {
+                panic!("expected indirect root block");
+            };
+            let phys = addresses.to_physical(indirect.address()).unwrap();
+            let range = indirect.at(phys).unwrap().parse_range();
+            range.end().get() - 1
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

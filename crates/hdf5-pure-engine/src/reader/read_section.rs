@@ -8,8 +8,10 @@ use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Link;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_data::__private::{RawReadSpec, ReadRegion};
 use hdf5_pure_format::__private::AccessMode;
@@ -26,9 +28,11 @@ use hdf5_pure_format::__private::SohmTable;
 use hdf5_pure_metadata::__private::attribute;
 use hdf5_pure_metadata::__private::chunk_index::{self, ChunkInfo};
 use hdf5_pure_metadata::__private::group::v1 as group_v1;
-use hdf5_pure_metadata::__private::group::v1::GroupEntry;
+use hdf5_pure_metadata::__private::group::v1::{GroupEntry, V1GroupLinkCursor};
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::group::v2::ChildLookup;
+use hdf5_pure_metadata::__private::group::v2::DenseGroupLinkCursor;
+use hdf5_pure_metadata::__private::group::v2::DenseLinkIndexKind;
 use hdf5_pure_metadata::__private::group::v2::GroupEntryProjection;
 use hdf5_pure_metadata::__private::object_header;
 use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
@@ -270,6 +274,81 @@ impl<'a> ReadSection<'a> {
             None => {
                 group_v2::resolve_group_entries(physical, self.access_mode, header, k, projection)
             }
+        }
+    }
+
+    pub(super) fn find_group_link(
+        &self,
+        header: &ObjectHeader,
+        name: &[u8],
+    ) -> Result<Option<Link>, FormatError> {
+        let k = group_v1::group_leaf_node_k(self.superblock);
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => group_v2::find_group_link_from_bytes(
+                bytes,
+                self.access_mode,
+                header,
+                self.format_widths(),
+                k,
+                name,
+            ),
+            None => group_v2::find_group_link(physical, self.access_mode, header, k, name),
+        }
+    }
+
+    pub(super) fn open_dense_link_cursor(
+        &self,
+        heap_address: RelativeAddress,
+        btree_address: RelativeAddress,
+        index_kind: DenseLinkIndexKind,
+    ) -> Result<DenseGroupLinkCursor, FormatError> {
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => DenseGroupLinkCursor::open_from_bytes(
+                bytes.stored()?,
+                self.access_mode,
+                self.format_widths(),
+                heap_address,
+                btree_address,
+                index_kind,
+            ),
+            None => {
+                let stored = physical.stored();
+                DenseGroupLinkCursor::open(
+                    &stored,
+                    self.access_mode,
+                    self.format_widths(),
+                    heap_address,
+                    btree_address,
+                    index_kind,
+                )
+            }
+        }
+    }
+
+    pub(super) fn next_dense_link(
+        &self,
+        cursor: &mut DenseGroupLinkCursor,
+    ) -> Result<Option<Link>, FormatError> {
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => cursor.next_link_from_bytes(bytes.stored()?),
+            None => {
+                let stored = physical.stored();
+                cursor.next_link(&stored)
+            }
+        }
+    }
+
+    pub(super) fn next_v1_link(
+        &self,
+        cursor: &mut V1GroupLinkCursor,
+    ) -> Result<Option<Link>, FormatError> {
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => cursor.next_link_from_bytes(bytes),
+            None => cursor.next_link(physical),
         }
     }
 
@@ -575,6 +654,14 @@ impl<'a> ReadSection<'a> {
             at: self.revisions().at(address),
             header: self.parse_header(address)?,
         })
+    }
+
+    pub(super) fn has_staged_creations(&self) -> bool {
+        self.engine().is_some_and(WriteEngine::has_staged_creations)
+    }
+
+    pub(super) fn has_staged_edits(&self) -> bool {
+        self.engine().is_some_and(WriteEngine::has_staged_edits)
     }
 
     /// What this session has staged at `path`, if anything. See

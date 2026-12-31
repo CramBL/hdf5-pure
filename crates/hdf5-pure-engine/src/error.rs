@@ -124,6 +124,14 @@ pub enum Error {
     /// error. A handle onto a discarded creation keeps returning it after another object is
     /// created at its path. Open the path again to reach what is there.
     CreationDiscarded(String),
+    /// The group does not track link creation order.
+    ///
+    /// [`Group::links_in_order`](crate::Group::links_in_order) returns this variant for
+    /// [`LinkOrder::CreationOrder`](hdf5_pure_core::LinkOrder::CreationOrder) on version 1
+    /// symbol-table groups and on groups whose [`CreationOrder`](crate::CreationOrder) policy is
+    /// [`CreationOrder::Untracked`](crate::CreationOrder::Untracked). The payload is the group's
+    /// path, or empty when the handle was opened by object reference.
+    CreationOrderNotTracked(String),
     /// A physical bounds, overlap, or truncation conflict reported through [`EditStorageConflict`].
     ///
     /// The conflict is also available through [`core::error::Error::source`].
@@ -177,10 +185,11 @@ pub enum Error {
     /// `File::persisted_free_sections` requires a
     /// read-only handle.
     FreeSectionInspectionUnsupported,
-    /// An operation that needs exclusive access to the open file (e.g.
-    /// `File::refresh`) was requested while owned `Dataset` /
-    /// `Group` handles, or a clone of the `File`, are still
-    /// alive. Drop them and retry.
+    /// An operation that needs exclusive access to the open file (such as
+    /// [`File::refresh`](crate::File::refresh)) was requested while owned [`Dataset`](crate::Dataset),
+    /// [`Group`](crate::Group), [`Attribute`](crate::Attribute), or [`Links`](crate::Links)
+    /// handles, an active [`Group::iter_datasets`](crate::Group::iter_datasets) iterator, or a
+    /// clone of the [`File`](crate::File), remain alive. Drop them and retry.
     HandlesOutstanding,
     /// A deprecated variant for a global-heap compaction failure after tree publication.
     ///
@@ -232,6 +241,15 @@ pub enum Error {
     /// I/O error from the filesystem.
     #[cfg(feature = "std")]
     Io(std::io::Error),
+    /// The file changed while a [`Links`](crate::Links) iterator was reading it.
+    ///
+    /// Staging or committing edits, or discarding staged edits that existed when iteration began,
+    /// invalidates an active [`Links`](crate::Links) iterator. Immediate
+    /// [`Dataset::append`](crate::Dataset::append) calls do not invalidate it. After returning
+    /// this error, the iterator yields [`None`] on subsequent steps. Call
+    /// [`Group::links`](crate::Group::links) or
+    /// [`Group::links_in_order`](crate::Group::links_in_order) again to restart iteration.
+    LinksInvalidated,
     /// A required header message was not found.
     MissingMessage(MessageType),
     /// The object at this path is not a dataset.
@@ -501,6 +519,14 @@ impl fmt::Display for Error {
                 f,
                 "{path:?} does not exist because its creation was discarded before it was written\n\
                  HINT: open the path again to see what is there now"
+            ),
+            Self::CreationOrderNotTracked(path) => {
+                write!(f, "link creation order is not tracked for group {path:?}")
+            }
+            Self::LinksInvalidated => write!(
+                f,
+                "the file changed while iterating links\n\
+                 HINT: call Group::links again to restart iteration"
             ),
             Self::FileClosed => write!(
                 f,
@@ -1124,5 +1150,23 @@ mod tests {
         let error = Error::UnknownObjectKind("a/b\nc".into());
         assert_eq!(error.to_string(), "unknown object kind: \"a/b\\nc\"");
         assert!(CoreError::source(&error).is_none());
+    }
+
+    #[test]
+    fn link_iteration_errors_format_messages_without_source() {
+        let untracked = Error::CreationOrderNotTracked("group/sub\nname".into());
+        assert_eq!(
+            untracked.to_string(),
+            "link creation order is not tracked for group \"group/sub\\nname\""
+        );
+        assert!(CoreError::source(&untracked).is_none());
+
+        let invalidated = Error::LinksInvalidated;
+        assert_eq!(
+            invalidated.to_string(),
+            "the file changed while iterating links\n\
+             HINT: call Group::links again to restart iteration"
+        );
+        assert!(CoreError::source(&invalidated).is_none());
     }
 }

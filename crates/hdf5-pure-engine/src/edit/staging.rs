@@ -401,7 +401,7 @@ impl WriteEngine {
     }
 
     /// Returns whether a group or dataset creation is staged.
-    fn has_staged_creations(&self) -> bool {
+    pub(crate) fn has_staged_creations(&self) -> bool {
         !self.staged.groups.is_empty() || !self.staged.datasets.is_empty()
     }
 }

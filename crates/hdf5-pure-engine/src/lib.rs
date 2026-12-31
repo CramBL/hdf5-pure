@@ -127,6 +127,7 @@ pub use reader::DatasetAccessProperties;
 pub use reader::File;
 pub use reader::FileAccessProperties;
 pub use reader::Group;
+pub use reader::Links;
 pub use reader::Object;
 pub use reader::StagedGroup;
 #[cfg(feature = "fs")]
