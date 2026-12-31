@@ -172,6 +172,37 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
     );
 }
 
+#[rstest]
+#[case::root_attribute(false, "root attribute \"tag\"")]
+#[case::subgroup_attribute(true, "attribute \"tag\" of group \"nested\"")]
+fn committed_attribute_mismatch_identifies_root_or_subgroup(
+    #[case] nested: bool,
+    #[case] expected_user: &str,
+) {
+    let mut writer = FileWriter::new();
+    writer.root_mut().commit_datatype("schema", Datatype::f64());
+    if nested {
+        writer
+            .root_mut()
+            .create_group_with("nested", |group| {
+                group.set_attr_committed("tag", AttrValue::I32(1), "schema");
+                Ok(())
+            })
+            .unwrap();
+    } else {
+        writer
+            .root_mut()
+            .set_attr_committed("tag", AttrValue::I32(1), "schema");
+    }
+    assert_eq!(
+        writer.finish().unwrap_err(),
+        FormatError::CommittedDatatypeMismatch {
+            path: "schema".into(),
+            user: expected_user.into(),
+        }
+    );
+}
+
 /// Reads a committed datatype's reference count, returning `None` for an omitted message.
 fn committed_reference_count(bytes: &[u8], path: &str) -> Option<u32> {
     let sb = superblock::read(bytes).unwrap().superblock;

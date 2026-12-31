@@ -7,7 +7,9 @@ use alloc::string::{String, ToString as _};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
-use core::ops::Range;
+use core::iter;
+use core::ops::{Index, Range};
+use core::slice;
 
 use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::ByteLength;
@@ -97,8 +99,8 @@ use crate::link_phase_change::LinkStorage;
 use crate::object_path::ObjectTarget;
 use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::type_builders::{
-    self, ChildLink, ChildLinkOrder, CommittedDatatype, DatasetBuilder, FinishedGroup,
-    FinishedGroupExt as _, GroupContents, SharedHeapCollections,
+    self, ChildLink, ChildLinkOrder, CommittedDatatype, DatasetBuilder, FinishedGroupExt as _,
+    GroupContents, SharedHeapCollections,
 };
 #[cfg(test)]
 use crate::type_builders::{DatasetBuilderExt as _, GroupBuilder, GroupBuilderExt as _};
@@ -1333,81 +1335,28 @@ impl FileWriter {
         });
 
         let mut all_ds: Vec<PreparedDataset> = Vec::new();
-        let mut groups: Vec<GrpFlat> = Vec::new();
+        let mut subgroups: Vec<GrpFlat> = Vec::new();
         let mut committed: Vec<CtFlat> = Vec::new();
-        let mut root_ds_indices: Vec<usize> = Vec::new();
-        let mut root_group_indices: Vec<usize> = Vec::new();
 
-        let mut grp_vl: Vec<Vec<VlPatch>> = Vec::new();
+        let mut subgroup_vl: Vec<Vec<VlPatch>> = Vec::new();
         let mut ds_vl: Vec<Vec<VlPatch>> = Vec::new();
         // A collection takes at least 4096 bytes, so the strings of every attribute in the file
         // share collections, as libhdf5 shares them across objects.
         let mut attr_heap = SharedHeapCollections::new();
 
-        let GroupContents {
-            link_phase_change: root_link_phase_change,
-            link_creation_order: root_link_creation_order,
-            datasets: root_datasets,
-            sub_groups: root_sub_groups,
-            attrs: root_attr_specs,
-            committed: root_committed,
-            link_order: root_link_order,
-        } = self.root;
-
-        let root_committed_indices =
-            flatten_committed(widths.offsets, root_committed, &mut committed)?;
-
-        for db in root_datasets {
-            root_ds_indices.push(flatten_dataset(
-                widths,
-                db,
-                &mut all_ds,
-                &mut ds_vl,
-                &mut attr_heap,
-            )?);
-        }
-
-        for g in root_sub_groups {
-            root_group_indices.push(flatten_group(
-                widths,
-                g,
-                &mut all_ds,
-                &mut groups,
-                &mut committed,
-                &mut grp_vl,
-                &mut ds_vl,
-                &mut attr_heap,
-            )?);
-        }
-
-        let root_link_order = root_link_order.resolve(
-            root_link_creation_order,
-            &root_ds_indices,
-            &root_committed_indices,
-            &root_group_indices,
+        let (root_group, root_vl) = flatten_group(
+            widths,
+            None,
+            self.root,
+            &mut all_ds,
+            &mut subgroups,
+            &mut committed,
+            &mut subgroup_vl,
+            &mut ds_vl,
+            &mut attr_heap,
         )?;
-
-        require_unique_link_names(
-            root_ds_indices
-                .iter()
-                .map(|&index| all_ds[index].name.as_str())
-                .chain(
-                    root_committed_indices
-                        .iter()
-                        .map(|&index| committed[index].name.as_str()),
-                )
-                .chain(
-                    root_group_indices
-                        .iter()
-                        .map(|&index| groups[index].name.as_str()),
-                ),
-        )?;
-
-        let PreparedAttributes {
-            messages: mut root_attrs,
-            committed_datatype_targets: root_attr_committed_datatype_targets,
-            heaps: vl_root,
-        } = PreparedAttributes::with_widths(widths, &root_attr_specs, &mut attr_heap)?;
+        let mut groups = GroupTable::new(root_group, subgroups);
+        let grp_vl = GroupTable::new(root_vl, subgroup_vl);
         let attr_collections = attr_heap.finish()?;
         attribute_request::validate_collections(widths, &attr_collections)?;
 
@@ -1416,7 +1365,6 @@ impl FileWriter {
                 .iter()
                 .map(PreparedDataset::datatype)
                 .chain(committed.iter().map(|datatype| &datatype.dt))
-                .chain(root_attrs.iter().map(|attribute| &attribute.datatype))
                 .chain(
                     groups
                         .iter()
@@ -1439,31 +1387,32 @@ impl FileWriter {
             fn walk(
                 prefix: &ObjectPathBuf,
                 gi: usize,
-                groups: &[GrpFlat],
+                groups: &GroupTable<GrpFlat>,
                 committed: &[CtFlat],
                 out: &mut BTreeMap<ObjectPathBuf, usize>,
-            ) {
+            ) -> Result<(), FormatError> {
                 for &ci in &groups[gi].committed_indices {
                     out.insert(prefix.join(&committed[ci].name), ci);
                 }
                 for &sgi in &groups[gi].sub_group_indices {
-                    walk(&prefix.join(&groups[sgi].name), sgi, groups, committed, out);
+                    walk(
+                        &prefix.join(groups[sgi].link_name()?),
+                        sgi,
+                        groups,
+                        committed,
+                        out,
+                    )?;
                 }
+                Ok(())
             }
-            let root = ObjectPathBuf::root();
-            let mut out: BTreeMap<ObjectPathBuf, usize> = root_committed_indices
-                .iter()
-                .map(|&ci| (root.join(&committed[ci].name), ci))
-                .collect();
-            for &gi in &root_group_indices {
-                walk(
-                    &root.join(&groups[gi].name),
-                    gi,
-                    &groups,
-                    &committed,
-                    &mut out,
-                );
-            }
+            let mut out = BTreeMap::new();
+            walk(
+                &ObjectPathBuf::root(),
+                ROOT_GROUP_INDEX,
+                &groups,
+                &committed,
+                &mut out,
+            )?;
             out
         };
 
@@ -1475,16 +1424,6 @@ impl FileWriter {
             })
             .collect::<Result<Vec<_>, FormatError>>()?;
 
-        for (index, target) in &root_attr_committed_datatype_targets {
-            let attr = &root_attrs[*index];
-            register_committed_use(
-                &mut committed_bodies,
-                &committed_by_path,
-                target,
-                &attr.datatype,
-                || format!("root attribute {:?}", attr.name),
-            )?;
-        }
         for g in &groups {
             for (index, target) in &g.attr_committed_datatype_targets {
                 let attr = &g.attrs[*index];
@@ -1493,7 +1432,7 @@ impl FileWriter {
                     &committed_by_path,
                     target,
                     &attr.datatype,
-                    || format!("attribute {:?} of group {:?}", attr.name, g.name.as_str()),
+                    || g.committed_mismatch_user(&attr.name),
                 )?;
             }
         }
@@ -1532,24 +1471,21 @@ impl FileWriter {
         // the address it carries, so zeros give the real header size.
         let dummy_ds_addrs = vec![RelativeAddress::new(0); all_ds.len()];
         let dummy_ct_addrs = vec![RelativeAddress::new(0); committed.len()];
-        let dummy_grp_addrs = vec![RelativeAddress::new(0); groups.len()];
+        let dummy_grp_addrs = GroupTable::new(
+            RelativeAddress::new(0),
+            vec![RelativeAddress::new(0); groups.subgroup_count()],
+        );
 
-        let root_dense = needs_dense_attrs_with_widths(widths, &root_attrs)?;
-        let group_dense: Vec<bool> = groups
-            .iter()
-            .map(|g| needs_dense_attrs_with_widths(widths, &g.attrs))
-            .collect::<Result<_, _>>()?;
+        let group_dense =
+            groups.try_map_ref(|_, g| needs_dense_attrs_with_widths(widths, &g.attrs))?;
         let ds_dense: Vec<bool> = all_ds
             .iter()
             .map(|d| needs_dense_attrs_with_widths(widths, &d.attrs))
             .collect::<Result<_, _>>()?;
 
-        let root_dense_plan = prepare_dense(widths, &root_attrs, root_dense, &vl_root, None)?;
-        let group_dense_plans = groups
-            .iter()
-            .enumerate()
-            .map(|(i, group)| prepare_dense(widths, &group.attrs, group_dense[i], &grp_vl[i], None))
-            .collect::<Result<Vec<_>, _>>()?;
+        let group_dense_plans = groups.try_map_ref(|gi, group| {
+            prepare_dense(widths, &group.attrs, group_dense[gi], &grp_vl[gi], None)
+        })?;
         let ds_dense_plans = all_ds
             .iter()
             .enumerate()
@@ -1602,9 +1538,8 @@ impl FileWriter {
                 )
             };
             let addrs = place(&attr_collections)?;
-            patch_shared_vl_refs(widths.offsets, &vl_root, &mut root_attrs, &addrs)?;
-            for (gi, patches) in grp_vl.iter().enumerate() {
-                patch_shared_vl_refs(widths.offsets, patches, &mut groups[gi].attrs, &addrs)?;
+            for (group, patches) in groups.iter_mut().zip(&grp_vl) {
+                patch_shared_vl_refs(widths.offsets, patches, &mut group.attrs, &addrs)?;
             }
             for (di, patches) in ds_vl.iter().enumerate() {
                 patch_shared_vl_refs(widths.offsets, patches, &mut all_ds[di].attrs, &addrs)?;
@@ -1686,16 +1621,8 @@ impl FileWriter {
             committed_addrs: &dummy_ct_addrs,
             group_addrs: &dummy_grp_addrs,
         };
-        let mut group_oh_sizes: Vec<usize> = Vec::with_capacity(groups.len());
-        let mut group_link_lens = Vec::with_capacity(groups.len());
-        for (gi, g) in groups.iter().enumerate() {
-            let dummy_links = dummy_tables.links(
-                &g.ds_indices,
-                &g.committed_indices,
-                &g.sub_group_indices,
-                &g.link_order,
-                g.link_creation_order,
-            );
+        let (group_oh_sizes, group_link_lens) = groups.try_unzip_pair(|gi, g| {
+            let dummy_links = dummy_tables.links(g)?;
             let link_plan = dense_links_plan(
                 widths,
                 &dummy_links,
@@ -1712,12 +1639,10 @@ impl FileWriter {
                 dummy_links.len(),
                 dense_link_info.as_ref(),
             );
-            group_link_lens.push(
-                link_plan
-                    .as_ref()
-                    .map(|plan| plan.serialized_len().to_usize())
-                    .transpose()?,
-            );
+            let link_len = link_plan
+                .as_ref()
+                .map(|plan| plan.serialized_len().to_usize())
+                .transpose()?;
             let attr_info = group_dense_plans[gi]
                 .as_ref()
                 .map(|plan| plan.attribute_info_for_heap(DUMMY_DENSE_BASE))
@@ -1730,51 +1655,8 @@ impl FileWriter {
                 Some(&link_info),
                 g.link_phase_change.group_info(),
             )?;
-            group_oh_sizes.push(oh.len());
-        }
-
-        let root_dummy_links = dummy_tables.links(
-            &root_ds_indices,
-            &root_committed_indices,
-            &root_group_indices,
-            &root_link_order,
-            root_link_creation_order,
-        );
-        let root_link_plan = dense_links_plan(
-            widths,
-            &root_dummy_links,
-            root_link_phase_change.group_phase_change(),
-            root_link_creation_order,
-        )?;
-        let root_dense_link_info = root_link_plan
-            .as_ref()
-            .map(|plan| plan.link_info(DUMMY_DENSE_BASE))
-            .transpose()
-            .map_err(dense_link_error)?;
-        let root_link_info = root_link_creation_order.group_link_info(
-            widths.offsets,
-            root_dummy_links.len(),
-            root_dense_link_info.as_ref(),
-        );
-        let root_link_len = root_link_plan
-            .as_ref()
-            .map(|plan| plan.serialized_len().to_usize())
-            .transpose()?;
-        let root_attr_info = root_dense_plan
-            .as_ref()
-            .map(|plan| plan.attribute_info_for_heap(DUMMY_DENSE_BASE))
-            .transpose()?;
-        let root_oh_size = build_group_oh(
-            widths,
-            &root_dummy_links,
-            &root_attrs,
-            root_attr_info.as_ref(),
-            Some(&root_link_info),
-            root_link_phase_change.group_info(),
-        )?
-        .len();
-
-        drop(root_link_plan);
+            Ok::<_, FormatError>((oh.len(), link_len))
+        })?;
 
         // Pass 1: compute dataset object-header sizes from a dummy layout. No
         // data bytes are materialized here. The object-header size depends only
@@ -1865,36 +1747,18 @@ impl FileWriter {
                 placed_links.map(|layout::Allocation { address, length }| (address, length));
             Ok((header, header_nil_padding, attributes, links))
         };
-        let (root_group_alloc, _, root_dense_span, root_link_span) = reserve(
-            &mut allocation,
-            ByteLength::new(root_oh_size.to_u64()),
-            None,
-            root_dense_plan,
-            root_link_len.map(|length| ByteLength::new(length.to_u64())),
-        )?;
-        let root_group_addr = root_group_alloc.address;
-        let mut group_link_spans = Vec::with_capacity(groups.len());
-        let mut group_dense_spans = Vec::with_capacity(groups.len());
-        let group_addrs2: Vec<RelativeAddress> = group_oh_sizes
-            .iter()
-            .zip(group_dense_plans)
-            .enumerate()
-            .try_fold(
-                Vec::with_capacity(group_oh_sizes.len()),
-                |mut addrs, (gi, (&size, dense))| {
-                    let (header, _, attributes, links) = reserve(
-                        &mut allocation,
-                        ByteLength::new(size.to_u64()),
-                        None,
-                        dense,
-                        group_link_lens[gi].map(|length| ByteLength::new(length.to_u64())),
-                    )?;
-                    group_dense_spans.push(attributes);
-                    group_link_spans.push(links);
-                    addrs.push(header.address);
-                    Ok::<_, FormatError>(addrs)
-                },
-            )?;
+        let GroupTriple(group_addrs2, group_dense_spans, group_link_spans) = group_dense_plans
+            .try_unzip_triple(|gi, dense| {
+                let (header, _, attributes, links) = reserve(
+                    &mut allocation,
+                    ByteLength::new(group_oh_sizes[gi].to_u64()),
+                    None,
+                    dense,
+                    group_link_lens[gi].map(|length| ByteLength::new(length.to_u64())),
+                )?;
+                Ok::<_, FormatError>((header.address, attributes, links))
+            })?;
+        let root_group_addr = group_addrs2[ROOT_GROUP_INDEX];
         let committed_addrs: Vec<RelativeAddress> = committed_oh.iter().try_fold(
             Vec::with_capacity(committed_oh.len()),
             |mut addrs, header| {
@@ -1940,7 +1804,6 @@ impl FileWriter {
             )?;
 
         let dense_reservations = DenseReservations {
-            root: root_dense_span,
             groups: group_dense_spans,
             datasets: ds_dense_spans,
         };
@@ -1950,60 +1813,54 @@ impl FileWriter {
             .iter()
             .any(|d| d.storage.reference_targets().is_some())
         {
+            fn register_group(
+                prefix: &ObjectPathBuf,
+                gi: usize,
+                groups: &GroupTable<GrpFlat>,
+                ds_addrs: &[RelativeAddress],
+                grp_addrs: &GroupTable<RelativeAddress>,
+                all_ds: &[PreparedDataset],
+                map: &mut BTreeMap<ObjectPathBuf, RelativeAddress>,
+            ) -> Result<(), FormatError> {
+                map.insert(prefix.clone(), grp_addrs[gi]);
+                for &di in &groups[gi].ds_indices {
+                    map.insert(prefix.join(&all_ds[di].name), ds_addrs[di]);
+                }
+                for &sgi in &groups[gi].sub_group_indices {
+                    register_group(
+                        &prefix.join(groups[sgi].link_name()?),
+                        sgi,
+                        groups,
+                        ds_addrs,
+                        grp_addrs,
+                        all_ds,
+                        map,
+                    )?;
+                }
+                Ok(())
+            }
             // Build a path->address map for the root group, datasets, groups, and committed datatypes.
             // Root-level datasets: dataset name
             // Group-level datasets: group/dataset (recursive)
             // Groups: group (recursive)
             let mut path_map = BTreeMap::<ObjectPathBuf, RelativeAddress>::new();
-            let root = ObjectPathBuf::root();
-            // An object reference can point at the root group, which the map holds
-            // under its own path, the one with no components (repack resolves a
-            // reference to the source root group to that path).
-            path_map.insert(root.clone(), root_group_addr);
-            for &i in &root_ds_indices {
-                path_map.insert(root.join(&all_ds[i].name), ds_oh_addrs2[i]);
-            }
             // A committed datatype is an object like any other, so an object
             // reference can point at one. Its path was already computed, above.
             for (path, &ci) in &committed_by_path {
                 path_map.insert(path.clone(), committed_addrs[ci]);
             }
-            for &gi in &root_group_indices {
-                fn register_group(
-                    prefix: &ObjectPathBuf,
-                    gi: usize,
-                    groups: &[GrpFlat],
-                    ds_addrs: &[RelativeAddress],
-                    grp_addrs: &[RelativeAddress],
-                    all_ds: &[PreparedDataset],
-                    map: &mut BTreeMap<ObjectPathBuf, RelativeAddress>,
-                ) {
-                    map.insert(prefix.clone(), grp_addrs[gi]);
-                    for &di in &groups[gi].ds_indices {
-                        map.insert(prefix.join(&all_ds[di].name), ds_addrs[di]);
-                    }
-                    for &sgi in &groups[gi].sub_group_indices {
-                        register_group(
-                            &prefix.join(&groups[sgi].name),
-                            sgi,
-                            groups,
-                            ds_addrs,
-                            grp_addrs,
-                            all_ds,
-                            map,
-                        );
-                    }
-                }
-                register_group(
-                    &root.join(&groups[gi].name),
-                    gi,
-                    &groups,
-                    &ds_oh_addrs2,
-                    &group_addrs2,
-                    &all_ds,
-                    &mut path_map,
-                );
-            }
+            // An object reference can point at the root group, which the map holds
+            // under its own path, the one with no components (repack resolves a
+            // reference to the source root group to that path).
+            register_group(
+                &ObjectPathBuf::root(),
+                ROOT_GROUP_INDEX,
+                &groups,
+                &ds_oh_addrs2,
+                &group_addrs2,
+                &all_ds,
+                &mut path_map,
+            )?;
 
             // Patch reference datasets: a path target resolves to its object's
             // destination address (an unknown path falls back to the undefined
@@ -2058,7 +1915,6 @@ impl FileWriter {
                 }
                 Ok(())
             };
-            resolve_attrs(&mut root_attrs, &root_attr_committed_datatype_targets)?;
             for g in &mut groups {
                 resolve_attrs(&mut g.attrs, &g.attr_committed_datatype_targets)?;
             }
@@ -2078,45 +1934,19 @@ impl FileWriter {
             committed_addrs: &committed_addrs,
             group_addrs: &group_addrs2,
         };
-        let root_link_image = root_link_span
-            .map(|span| {
-                dense_links_image(
-                    widths,
-                    &tables.links(
-                        &root_ds_indices,
-                        &root_committed_indices,
-                        &root_group_indices,
-                        &root_link_order,
-                        root_link_creation_order,
-                    ),
-                    span,
-                    root_link_phase_change.group_phase_change(),
-                    root_link_creation_order,
-                )
-            })
-            .transpose()?;
-        let group_link_images = groups
-            .iter()
-            .zip(&group_link_spans)
-            .map(|(group, &span)| {
-                span.map(|span| {
+        let group_link_images = groups.try_map_ref(|gi, group| {
+            group_link_spans[gi]
+                .map(|span| {
                     dense_links_image(
                         widths,
-                        &tables.links(
-                            &group.ds_indices,
-                            &group.committed_indices,
-                            &group.sub_group_indices,
-                            &group.link_order,
-                            group.link_creation_order,
-                        ),
+                        &tables.links(group)?,
                         span,
                         group.link_phase_change.group_phase_change(),
                         group.link_creation_order,
                     )
                 })
                 .transpose()
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        })?;
 
         // ---- Paged file-space layout + emission ----
         // Lay the metadata (object headers, dense blobs, global heaps, the
@@ -2133,11 +1963,10 @@ impl FileWriter {
             let (
                 dense_spans,
                 DenseBlobs {
-                    root: root_dense_blob,
                     groups: group_dense_blobs,
                     datasets: ds_dense_blobs,
                 },
-            ) = dense_reservations.build(&root_attrs, &groups, &all_ds)?;
+            ) = dense_reservations.build(&groups, &all_ds)?;
             let (metadata_gaps, large_gaps) = allocation.take_paged_sections();
             collection_sections.metadata.extend(metadata_gaps);
             collection_sections.large.extend(large_gaps);
@@ -2253,7 +2082,7 @@ impl FileWriter {
             Self::put_userblock(writer, ub, &self.userblock_content)?;
             put_superblock(writer, &superblock)?;
 
-            let collections = core::iter::once(attr_collections.as_slice())
+            let collections = iter::once(attr_collections.as_slice())
                 .chain(
                     early_gcol
                         .iter()
@@ -2272,7 +2101,7 @@ impl FileWriter {
                 .put_zeros(writer.remaining_to(root_physical)?.to_usize()?)
                 .map_err(EmissionError::Writer)?;
 
-            // Root group object header and dense blob.
+            // Group object headers and dense blobs.
             let tables = LinkTables {
                 all_ds: &all_ds,
                 committed: &committed,
@@ -2281,73 +2110,15 @@ impl FileWriter {
                 committed_addrs: &committed_addrs,
                 group_addrs: &group_addrs2,
             };
-            let root_links = tables.links(
-                &root_ds_indices,
-                &root_committed_indices,
-                &root_group_indices,
-                &root_link_order,
-                root_link_creation_order,
-            );
-            let root_link_info = root_link_creation_order.group_link_info(
-                widths.offsets,
-                root_links.len(),
-                root_link_image.as_ref().map(|image| &image.info),
-            );
-            let root_oh = build_group_oh(
-                widths,
-                &root_links,
-                &root_attrs,
-                root_dense_blob.as_ref().map(|b| &b.attribute_info),
-                Some(&root_link_info),
-                root_link_phase_change.group_info(),
-            )?;
-            if root_oh.len() != root_oh_size {
-                return Err(FormatError::Internal(
-                    "the root group header differs from its reserved length".into(),
-                )
-                .into());
-            }
-            put_at(writer, base, root_group_addr, &root_oh)?;
-            put_optional_at(
-                writer,
-                base,
-                dense_spans.root,
-                root_dense_blob.as_ref().map(|blob| blob.blob.as_slice()),
-            )?;
-            put_optional_at(
-                writer,
-                base,
-                root_link_span.map(|(address, _)| address),
-                root_link_image.as_ref().map(|image| image.bytes.as_slice()),
-            )?;
-            // Group object headers and dense blobs.
             for (gi, g) in groups.iter().enumerate() {
-                let links = tables.links(
-                    &g.ds_indices,
-                    &g.committed_indices,
-                    &g.sub_group_indices,
-                    &g.link_order,
-                    g.link_creation_order,
-                );
-                let link_info = g.link_creation_order.group_link_info(
-                    widths.offsets,
-                    links.len(),
-                    group_link_images[gi].as_ref().map(|image| &image.info),
-                );
-                let oh = build_group_oh(
+                let oh = build_flat_group_oh(
                     widths,
-                    &links,
-                    &g.attrs,
+                    &tables,
+                    g,
                     group_dense_blobs[gi].as_ref().map(|b| &b.attribute_info),
-                    Some(&link_info),
-                    g.link_phase_change.group_info(),
+                    group_link_images[gi].as_ref().map(|image| &image.info),
+                    group_oh_sizes[gi],
                 )?;
-                if oh.len() != group_oh_sizes[gi] {
-                    return Err(FormatError::Internal(
-                        "a group header differs from its reserved length".into(),
-                    )
-                    .into());
-                }
                 put_at(writer, base, group_addrs2[gi], &oh)?;
                 put_optional_at(
                     writer,
@@ -2385,7 +2156,7 @@ impl FileWriter {
                     .data
                     .emit_array_at(writer, base, &array.addresses)?;
             }
-            let mut tail = core::iter::once((ext_addr, real_ext_oh.as_slice()))
+            let mut tail = iter::once((ext_addr, real_ext_oh.as_slice()))
                 .chain(managers.iter().flatten().flat_map(EncodedManager::blocks))
                 .map(|(address, bytes)| {
                     Reservation::new(base, address, ByteLength::new(bytes.len().to_u64()), bytes)
@@ -2503,9 +2274,8 @@ impl FileWriter {
                 &mut aggregate_collection_addresses,
                 aggregated,
             )?;
-            patch_shared_vl_refs(widths.offsets, &vl_root, &mut root_attrs, &addrs)?;
-            for (gi, patches) in grp_vl.iter().enumerate() {
-                patch_shared_vl_refs(widths.offsets, patches, &mut groups[gi].attrs, &addrs)?;
+            for (group, patches) in groups.iter_mut().zip(&grp_vl) {
+                patch_shared_vl_refs(widths.offsets, patches, &mut group.attrs, &addrs)?;
             }
             for (di, patches) in ds_vl.iter().enumerate() {
                 patch_shared_vl_refs(widths.offsets, patches, &mut all_ds[di].attrs, &addrs)?;
@@ -2535,11 +2305,10 @@ impl FileWriter {
         let (
             dense_spans,
             DenseBlobs {
-                root: root_dense_blob,
                 groups: group_dense_blobs,
                 datasets: ds_dense_blobs,
             },
-        ) = dense_reservations.build(&root_attrs, &groups, &all_ds)?;
+        ) = dense_reservations.build(&groups, &all_ds)?;
 
         // Build dataset object headers once attributes are patched. Only the header bytes
         // are kept here. Each dataset's data is emitted directly from
@@ -2662,38 +2431,6 @@ impl FileWriter {
             committed_addrs: &committed_addrs,
             group_addrs: &group_addrs2,
         };
-        let root_links = tables.links(
-            &root_ds_indices,
-            &root_committed_indices,
-            &root_group_indices,
-            &root_link_order,
-            root_link_creation_order,
-        );
-        let root_link_info = root_link_creation_order.group_link_info(
-            widths.offsets,
-            root_links.len(),
-            root_link_image.as_ref().map(|image| &image.info),
-        );
-        let root_oh = build_group_oh(
-            widths,
-            &root_links,
-            &root_attrs,
-            root_dense_blob.as_ref().map(|b| &b.attribute_info),
-            Some(&root_link_info),
-            root_link_phase_change.group_info(),
-        )?;
-        if root_oh.len() != root_oh_size {
-            return Err(FormatError::Internal(
-                "the root group header differs from its reserved length".into(),
-            )
-            .into());
-        }
-        let mut root_header = core::iter::once(Reservation::new(
-            base,
-            root_group_addr,
-            ByteLength::new(root_oh.len() as u64),
-            FileData::Bytes(&root_oh),
-        ));
         let mut group_headers = group_addrs2.iter().enumerate().map(|(gi, &address)| {
             Reservation::new(
                 base,
@@ -2726,14 +2463,14 @@ impl FileWriter {
                 )
             });
         let mut dense_blobs = dense_spans
-            .root
+            .groups
             .iter()
-            .chain(dense_spans.groups.iter().flatten())
+            .flatten()
             .chain(dense_spans.datasets.iter().flatten())
             .zip(
-                root_dense_blob
+                group_dense_blobs
                     .iter()
-                    .chain(group_dense_blobs.iter().flatten())
+                    .flatten()
                     .chain(ds_dense_blobs.iter().flatten()),
             )
             .map(|(span, blob)| {
@@ -2744,14 +2481,10 @@ impl FileWriter {
                     FileData::Bytes(&blob.blob),
                 )
             });
-        let mut link_blobs = root_link_span
+        let mut link_blobs = group_link_spans
             .iter()
-            .chain(group_link_spans.iter().flatten())
-            .zip(
-                root_link_image
-                    .iter()
-                    .chain(group_link_images.iter().flatten()),
-            )
+            .flatten()
+            .zip(group_link_images.iter().flatten())
             .map(|(span, image)| {
                 Reservation::new(
                     base,
@@ -2837,9 +2570,8 @@ impl FileWriter {
                     )
                 });
         let sources: [&mut dyn Iterator<Item = Result<Reservation<FileData<'_>>, FormatError>>;
-            11] = [
+            10] = [
             &mut early_collections,
-            &mut root_header,
             &mut group_headers,
             &mut committed_headers,
             &mut dataset_headers,
@@ -2853,47 +2585,25 @@ impl FileWriter {
         let emit = |writer: &mut W, emission| match emission {
             FileData::Bytes(bytes) => writer.put(bytes).map_err(EmissionError::Writer),
             FileData::Group(gi) => {
-                let g = &groups[gi];
-                let links = tables.links(
-                    &g.ds_indices,
-                    &g.committed_indices,
-                    &g.sub_group_indices,
-                    &g.link_order,
-                    g.link_creation_order,
-                );
-                let link_info = g.link_creation_order.group_link_info(
-                    widths.offsets,
-                    links.len(),
-                    group_link_images[gi].as_ref().map(|image| &image.info),
-                );
-                let oh = build_group_oh(
+                let oh = build_flat_group_oh(
                     widths,
-                    &links,
-                    &g.attrs,
+                    &tables,
+                    &groups[gi],
                     group_dense_blobs[gi].as_ref().map(|b| &b.attribute_info),
-                    Some(&link_info),
-                    g.link_phase_change.group_info(),
+                    group_link_images[gi].as_ref().map(|image| &image.info),
+                    group_oh_sizes[gi],
                 )?;
-                if oh.len() != group_oh_sizes[gi] {
-                    return Err(FormatError::Internal(
-                        "a group header differs from its reserved length".into(),
-                    )
-                    .into());
-                }
                 writer.put(&oh).map_err(EmissionError::Writer)
             }
             FileData::Dataset(i) => ds_layouts[i].data.emit(writer, base, &all_ds[i].storage),
         };
         if aggregated {
             let count = aggregate_collection_addresses.len()
-                + 1
                 + group_addrs2.len()
                 + committed_addrs.len()
                 + ds_oh_addrs2.len()
-                + usize::from(dense_spans.root.is_some())
                 + dense_spans.groups.iter().flatten().count()
                 + dense_spans.datasets.iter().flatten().count()
-                + usize::from(root_link_span.is_some())
                 + group_link_spans.iter().flatten().count()
                 + ds_layouts
                     .iter()
@@ -2927,9 +2637,160 @@ impl fmt::Debug for FileWriter {
     }
 }
 
+struct GroupTable<T> {
+    root: T,
+    subgroups: Vec<T>,
+}
+
+impl<T> GroupTable<T> {
+    fn new(root: T, subgroups: Vec<T>) -> Self {
+        Self { root, subgroups }
+    }
+
+    fn iter_mut(&mut self) -> iter::Chain<iter::Once<&mut T>, slice::IterMut<'_, T>> {
+        iter::once(&mut self.root).chain(self.subgroups.iter_mut())
+    }
+
+    fn len(&self) -> usize {
+        1 + self.subgroups.len()
+    }
+
+    fn subgroup_count(&self) -> usize {
+        self.subgroups.len()
+    }
+
+    fn iter(&self) -> iter::Chain<iter::Once<&T>, slice::Iter<'_, T>> {
+        iter::once(&self.root).chain(self.subgroups.iter())
+    }
+
+    fn try_map_ref<U, E>(
+        &self,
+        mut f: impl FnMut(usize, &T) -> Result<U, E>,
+    ) -> Result<GroupTable<U>, E> {
+        let root = f(ROOT_GROUP_INDEX, &self.root)?;
+        let mut subgroups = Vec::with_capacity(self.subgroups.len());
+        for (index, item) in self.subgroups.iter().enumerate() {
+            subgroups.push(f(index + 1, item)?);
+        }
+        Ok(GroupTable { root, subgroups })
+    }
+
+    fn try_unzip_pair<A, B, E>(
+        &self,
+        mut f: impl FnMut(usize, &T) -> Result<(A, B), E>,
+    ) -> Result<(GroupTable<A>, GroupTable<B>), E> {
+        let (root_a, root_b) = f(ROOT_GROUP_INDEX, &self.root)?;
+        let mut sub_a = Vec::with_capacity(self.subgroups.len());
+        let mut sub_b = Vec::with_capacity(self.subgroups.len());
+        for (index, item) in self.subgroups.iter().enumerate() {
+            let (a, b) = f(index + 1, item)?;
+            sub_a.push(a);
+            sub_b.push(b);
+        }
+        Ok((
+            GroupTable {
+                root: root_a,
+                subgroups: sub_a,
+            },
+            GroupTable {
+                root: root_b,
+                subgroups: sub_b,
+            },
+        ))
+    }
+
+    fn try_unzip_pair_owned<A, B, E>(
+        self,
+        mut f: impl FnMut(usize, T) -> Result<(A, B), E>,
+    ) -> Result<(GroupTable<A>, GroupTable<B>), E> {
+        let (root_a, root_b) = f(ROOT_GROUP_INDEX, self.root)?;
+        let mut sub_a = Vec::with_capacity(self.subgroups.len());
+        let mut sub_b = Vec::with_capacity(self.subgroups.len());
+        for (index, item) in self.subgroups.into_iter().enumerate() {
+            let (a, b) = f(index + 1, item)?;
+            sub_a.push(a);
+            sub_b.push(b);
+        }
+        Ok((
+            GroupTable {
+                root: root_a,
+                subgroups: sub_a,
+            },
+            GroupTable {
+                root: root_b,
+                subgroups: sub_b,
+            },
+        ))
+    }
+
+    fn try_unzip_triple<A, B, C, E>(
+        self,
+        mut f: impl FnMut(usize, T) -> Result<(A, B, C), E>,
+    ) -> Result<GroupTriple<A, B, C>, E> {
+        let (root_a, root_b, root_c) = f(ROOT_GROUP_INDEX, self.root)?;
+        let mut sub_a = Vec::with_capacity(self.subgroups.len());
+        let mut sub_b = Vec::with_capacity(self.subgroups.len());
+        let mut sub_c = Vec::with_capacity(self.subgroups.len());
+        for (index, item) in self.subgroups.into_iter().enumerate() {
+            let (a, b, c) = f(index + 1, item)?;
+            sub_a.push(a);
+            sub_b.push(b);
+            sub_c.push(c);
+        }
+        Ok(GroupTriple(
+            GroupTable {
+                root: root_a,
+                subgroups: sub_a,
+            },
+            GroupTable {
+                root: root_b,
+                subgroups: sub_b,
+            },
+            GroupTable {
+                root: root_c,
+                subgroups: sub_c,
+            },
+        ))
+    }
+}
+
+impl<T> Index<usize> for GroupTable<T> {
+    type Output = T;
+
+    fn index(&self, index: usize) -> &Self::Output {
+        if index == ROOT_GROUP_INDEX {
+            &self.root
+        } else {
+            &self.subgroups[index - 1]
+        }
+    }
+}
+
+impl<'a, T> IntoIterator for &'a GroupTable<T> {
+    type Item = &'a T;
+    type IntoIter = iter::Chain<iter::Once<&'a T>, slice::Iter<'a, T>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a, T> IntoIterator for &'a mut GroupTable<T> {
+    type Item = &'a mut T;
+    type IntoIter = iter::Chain<iter::Once<&'a mut T>, slice::IterMut<'a, T>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
+struct GroupTriple<A, B, C>(GroupTable<A>, GroupTable<B>, GroupTable<C>);
+
+const ROOT_GROUP_INDEX: usize = 0;
+
 struct GrpFlat {
-    /// Link name in the owning group.
-    name: PathComponentBuf,
+    /// Link name in the owning group, or `None` for the root group.
+    name: Option<PathComponentBuf>,
     link_phase_change: LinkPhaseChange,
     link_creation_order: CreationOrder,
     attrs: Vec<AttributeMessage>,
@@ -2939,6 +2800,21 @@ struct GrpFlat {
     sub_group_indices: Vec<usize>,
     committed_indices: Vec<usize>,
     link_order: ChildLinkOrder,
+}
+
+impl GrpFlat {
+    fn link_name(&self) -> Result<&PathComponentBuf, FormatError> {
+        self.name
+            .as_ref()
+            .ok_or_else(|| FormatError::Internal("a child group has no link name".into()))
+    }
+
+    fn committed_mismatch_user(&self, attr_name: &str) -> String {
+        match &self.name {
+            Some(name) => format!("attribute {attr_name:?} of group {:?}", name.as_str()),
+            None => format!("root attribute {attr_name:?}"),
+        }
+    }
 }
 
 /// One committed datatype object, flattened out of the group tree.
@@ -2995,27 +2871,24 @@ fn flatten_committed(
 
 fn flatten_group(
     widths: FormatWidths,
-    g: FinishedGroup,
+    name: Option<PathComponentBuf>,
+    contents: GroupContents,
     all_ds: &mut Vec<PreparedDataset>,
-    groups: &mut Vec<GrpFlat>,
+    subgroups: &mut Vec<GrpFlat>,
     committed: &mut Vec<CtFlat>,
-    grp_vl: &mut Vec<Vec<VlPatch>>,
+    subgroup_vl: &mut Vec<Vec<VlPatch>>,
     ds_vl: &mut Vec<Vec<VlPatch>>,
     attr_heap: &mut SharedHeapCollections,
-) -> Result<usize, FormatError> {
-    let (
-        name,
-        GroupContents {
-            link_phase_change,
-            link_creation_order,
-            datasets,
-            sub_groups,
-            attrs,
-            committed: group_committed,
-            link_order,
-        },
-    ) = g.into_parts();
-    let name = name?;
+) -> Result<(GrpFlat, Vec<VlPatch>), FormatError> {
+    let GroupContents {
+        link_phase_change,
+        link_creation_order,
+        datasets,
+        sub_groups,
+        attrs,
+        committed: group_committed,
+        link_order,
+    } = contents;
     let PreparedAttributes {
         messages: gattrs,
         committed_datatype_targets: attr_committed_datatype_targets,
@@ -3028,37 +2901,58 @@ fn flatten_group(
     }
     let mut sub_grp_idx = Vec::new();
     for sg in sub_groups {
-        sub_grp_idx.push(flatten_group(
-            widths, sg, all_ds, groups, committed, grp_vl, ds_vl, attr_heap,
-        )?);
+        let (sg_name, sg_contents) = sg.into_parts();
+        let sg_name = sg_name?;
+        let (flat, sg_patches) = flatten_group(
+            widths,
+            Some(sg_name),
+            sg_contents,
+            all_ds,
+            subgroups,
+            committed,
+            subgroup_vl,
+            ds_vl,
+            attr_heap,
+        )?;
+        let table_index = 1 + subgroups.len();
+        subgroups.push(flat);
+        subgroup_vl.push(sg_patches);
+        sub_grp_idx.push(table_index);
     }
     let global_link_order =
         link_order.resolve(link_creation_order, &ds_idx, &committed_idx, &sub_grp_idx)?;
     require_unique_link_names(
         ds_idx
             .iter()
-            .map(|&index| all_ds[index].name.as_str())
+            .map(|&index| Ok(all_ds[index].name.as_str()))
             .chain(
                 committed_idx
                     .iter()
-                    .map(|&index| committed[index].name.as_str()),
+                    .map(|&index| Ok(committed[index].name.as_str())),
             )
-            .chain(sub_grp_idx.iter().map(|&index| groups[index].name.as_str())),
+            .chain(sub_grp_idx.iter().map(|&index| {
+                let subgroup_index = index.checked_sub(1).ok_or_else(|| {
+                    FormatError::Internal("the root group cannot be a child link".into())
+                })?;
+                subgroups[subgroup_index]
+                    .link_name()
+                    .map(PathComponentBuf::as_str)
+            })),
     )?;
-    let gi = groups.len();
-    groups.push(GrpFlat {
-        name,
-        link_phase_change,
-        link_creation_order,
-        attrs: gattrs,
-        attr_committed_datatype_targets,
-        ds_indices: ds_idx,
-        sub_group_indices: sub_grp_idx,
-        committed_indices: committed_idx,
-        link_order: global_link_order,
-    });
-    grp_vl.push(patches);
-    Ok(gi)
+    Ok((
+        GrpFlat {
+            name,
+            link_phase_change,
+            link_creation_order,
+            attrs: gattrs,
+            attr_committed_datatype_targets,
+            ds_indices: ds_idx,
+            sub_group_indices: sub_grp_idx,
+            committed_indices: committed_idx,
+            link_order: global_link_order,
+        },
+        patches,
+    ))
 }
 
 /// Points the references of each attribute of `patches` at its strings in the shared
@@ -3153,10 +3047,10 @@ fn register_committed_use(
 struct LinkTables<'a> {
     all_ds: &'a [PreparedDataset],
     committed: &'a [CtFlat],
-    groups: &'a [GrpFlat],
+    groups: &'a GroupTable<GrpFlat>,
     ds_addrs: &'a [RelativeAddress],
     committed_addrs: &'a [RelativeAddress],
-    group_addrs: &'a [RelativeAddress],
+    group_addrs: &'a GroupTable<RelativeAddress>,
 }
 
 impl LinkTables<'_> {
@@ -3164,56 +3058,76 @@ impl LinkTables<'_> {
     ///
     /// Under [`CreationOrder::Untracked`], lists datasets, committed datatypes, then
     /// subgroups without creation-order values. Under [`CreationOrder::Tracked`] or
-    /// [`CreationOrder::Indexed`], lists children in `link_order` with zero-based
+    /// [`CreationOrder::Indexed`], lists children in `group.link_order` with zero-based
     /// creation-order values.
     ///
     /// The sizing pass and both emission paths call this method so they produce the
     /// exact same messages and header length.
-    fn links(
-        &self,
-        ds_indices: &[usize],
-        committed_indices: &[usize],
-        sub_group_indices: &[usize],
-        link_order: &ChildLinkOrder,
-        creation_order: CreationOrder,
-    ) -> Vec<LinkMessage> {
-        let tracked = creation_order != CreationOrder::Untracked;
-        if let (true, Some(entries)) = (tracked, link_order.explicit()) {
-            return entries
-                .iter()
-                .enumerate()
-                .map(|(order, &entry)| {
-                    let (name, addr) = match entry {
-                        ChildLink::Dataset(i) => (self.all_ds[i].name.as_str(), self.ds_addrs[i]),
-                        ChildLink::Committed(ci) => {
-                            (self.committed[ci].name.as_str(), self.committed_addrs[ci])
-                        }
-                        ChildLink::Group(gi) => {
-                            (self.groups[gi].name.as_str(), self.group_addrs[gi])
-                        }
-                    };
-                    make_hard_link(name, addr, Some(order.to_u64()))
-                })
-                .collect();
+    fn links(&self, group: &GrpFlat) -> Result<Vec<LinkMessage>, FormatError> {
+        let tracked = group.link_creation_order != CreationOrder::Untracked;
+        if let (true, Some(entries)) = (tracked, group.link_order.explicit()) {
+            let mut links = Vec::with_capacity(entries.len());
+            for (order, &entry) in entries.iter().enumerate() {
+                let (name, addr) = match entry {
+                    ChildLink::Dataset(i) => (self.all_ds[i].name.as_str(), self.ds_addrs[i]),
+                    ChildLink::Committed(ci) => {
+                        (self.committed[ci].name.as_str(), self.committed_addrs[ci])
+                    }
+                    ChildLink::Group(gi) => {
+                        (self.groups[gi].link_name()?.as_str(), self.group_addrs[gi])
+                    }
+                };
+                links.push(make_hard_link(name, addr, Some(order.to_u64())));
+            }
+            return Ok(links);
         }
         let mut links = Vec::with_capacity(
-            ds_indices.len() + committed_indices.len() + sub_group_indices.len(),
+            group.ds_indices.len() + group.committed_indices.len() + group.sub_group_indices.len(),
         );
         let mut push_link = |name: &str, addr: RelativeAddress| {
             let order = tracked.then_some(links.len().to_u64());
             links.push(make_hard_link(name, addr, order));
         };
-        for &i in ds_indices {
+        for &i in &group.ds_indices {
             push_link(self.all_ds[i].name.as_str(), self.ds_addrs[i]);
         }
-        for &ci in committed_indices {
+        for &ci in &group.committed_indices {
             push_link(self.committed[ci].name.as_str(), self.committed_addrs[ci]);
         }
-        for &gi in sub_group_indices {
-            push_link(self.groups[gi].name.as_str(), self.group_addrs[gi]);
+        for &gi in &group.sub_group_indices {
+            push_link(self.groups[gi].link_name()?.as_str(), self.group_addrs[gi]);
         }
-        links
+        Ok(links)
     }
+}
+
+fn build_flat_group_oh(
+    widths: FormatWidths,
+    tables: &LinkTables<'_>,
+    group: &GrpFlat,
+    dense_attr_info: Option<&AttributeInfoMessage>,
+    dense_link_info: Option<&LinkInfoMessage>,
+    expected_len: usize,
+) -> Result<Vec<u8>, FormatError> {
+    let links = tables.links(group)?;
+    let link_info =
+        group
+            .link_creation_order
+            .group_link_info(widths.offsets, links.len(), dense_link_info);
+    let header = build_group_oh(
+        widths,
+        &links,
+        &group.attrs,
+        dense_attr_info,
+        Some(&link_info),
+        group.link_phase_change.group_info(),
+    )?;
+    if header.len() != expected_len {
+        return Err(FormatError::Internal(
+            "a group header differs from its reserved length".into(),
+        ));
+    }
+    Ok(header)
 }
 
 /// Prepares dense geometry and deferred updates.
@@ -3248,22 +3162,19 @@ fn prepare_dense(
 
 /// Prepared dense storage paired with its reserved file address for each object.
 struct DenseReservations {
-    root: Option<(RelativeAddress, write::DenseAttrs)>,
-    groups: Vec<Option<(RelativeAddress, write::DenseAttrs)>>,
+    groups: GroupTable<Option<(RelativeAddress, write::DenseAttrs)>>,
     datasets: Vec<Option<(RelativeAddress, write::DenseAttrs)>>,
 }
 
 /// File addresses of the emitted dense heaps, in object order.
 struct DenseSpans {
-    root: Option<RelativeAddress>,
-    groups: Vec<Option<RelativeAddress>>,
+    groups: GroupTable<Option<RelativeAddress>>,
     datasets: Vec<Option<RelativeAddress>>,
 }
 
 /// Serialized dense heaps and Attribute Info messages, in object order.
 struct DenseBlobs {
-    root: Option<DenseAttrBlob>,
-    groups: Vec<Option<DenseAttrBlob>>,
+    groups: GroupTable<Option<DenseAttrBlob>>,
     datasets: Vec<Option<DenseAttrBlob>>,
 }
 
@@ -3280,8 +3191,7 @@ impl DenseReservations {
     /// emitted length that differs from its reservation.
     fn build(
         self,
-        root_attrs: &[AttributeMessage],
-        groups: &[GrpFlat],
+        groups: &GroupTable<GrpFlat>,
         datasets: &[PreparedDataset],
     ) -> Result<(DenseSpans, DenseBlobs), FormatError> {
         fn one(
@@ -3298,7 +3208,6 @@ impl DenseReservations {
         }
 
         let Self {
-            root,
             groups: group_reservations,
             datasets: dataset_reservations,
         } = self;
@@ -3315,14 +3224,10 @@ impl DenseReservations {
             Some(DenseEmission { address, blob }) => (Some(address), Some(blob)),
             None => (None, None),
         };
-        let (root_span, root_blob) = split(one(root_attrs, root)?);
-        let mut group_spans = Vec::with_capacity(groups.len());
-        let mut group_blobs = Vec::with_capacity(groups.len());
-        for (group, reservation) in groups.iter().zip(group_reservations) {
-            let (address, blob) = split(one(&group.attrs, reservation)?);
-            group_spans.push(address);
-            group_blobs.push(blob);
-        }
+        let (group_spans, group_blobs) =
+            group_reservations.try_unzip_pair_owned(|gi, reservation| {
+                Ok::<_, FormatError>(split(one(&groups[gi].attrs, reservation)?))
+            })?;
         let mut dataset_spans = Vec::with_capacity(datasets.len());
         let mut dataset_blobs = Vec::with_capacity(datasets.len());
         for (dataset, reservation) in datasets.iter().zip(dataset_reservations) {
@@ -3332,12 +3237,10 @@ impl DenseReservations {
         }
         Ok((
             DenseSpans {
-                root: root_span,
                 groups: group_spans,
                 datasets: dataset_spans,
             },
             DenseBlobs {
-                root: root_blob,
                 groups: group_blobs,
                 datasets: dataset_blobs,
             },
@@ -3439,23 +3342,24 @@ fn file_space_extension_oh(
 }
 
 fn require_unique_link_names<'a>(
-    names: impl IntoIterator<Item = &'a str>,
+    names: impl IntoIterator<Item = Result<&'a str, FormatError>>,
 ) -> Result<(), FormatError> {
     let mut names = names.into_iter();
-    let Some(first) = names.next() else {
+    let Some(first) = names.next().transpose()? else {
         return Ok(());
     };
-    let Some(second) = names.next() else {
+    let Some(second) = names.next().transpose()? else {
         return Ok(());
     };
     if first == second {
         return Err(FormatError::DuplicateLinkName(second.to_owned()));
     }
-    let Some(third) = names.next() else {
+    let Some(third) = names.next().transpose()? else {
         return Ok(());
     };
     let mut seen = BTreeSet::from([first, second]);
-    for name in core::iter::once(third).chain(names) {
+    for name in iter::once(Ok(third)).chain(names) {
+        let name = name?;
         if !seen.insert(name) {
             return Err(FormatError::DuplicateLinkName(name.to_owned()));
         }
