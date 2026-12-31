@@ -185,6 +185,29 @@ impl HugeObjectIndex {
     }
 }
 
+/// Addresses of direct blocks whose checksums were validated.
+///
+/// Holds the first address inline, so a lookup of one object allocates nothing for it.
+#[derive(Debug, Default)]
+struct ValidatedBlocks {
+    first: Option<RelativeAddress>,
+    others: BTreeSet<RelativeAddress>,
+}
+
+impl ValidatedBlocks {
+    fn contains(&self, address: RelativeAddress) -> bool {
+        self.first == Some(address) || self.others.contains(&address)
+    }
+
+    fn insert(&mut self, address: RelativeAddress) {
+        if self.first.is_none() {
+            self.first = Some(address);
+        } else {
+            self.others.insert(address);
+        }
+    }
+}
+
 /// Owns a fractal-heap header with parsed block layouts and read caches.
 #[derive(Debug)]
 pub struct HeapObjectState {
@@ -193,7 +216,7 @@ pub struct HeapObjectState {
     access_mode: AccessMode,
     cache_unfiltered_direct_blocks: bool,
     /// Direct blocks whose complete checksums were validated against this reader's image.
-    validated_direct: BTreeSet<RelativeAddress>,
+    validated_direct: ValidatedBlocks,
     /// The stored address and the decoded bytes of the filtered direct block read last.
     decoded_direct: Option<(RelativeAddress, Vec<u8>)>,
     direct_cache: DirectBlockCache,
@@ -233,7 +256,7 @@ impl HeapObjectState {
             widths,
             access_mode,
             cache_unfiltered_direct_blocks: false,
-            validated_direct: BTreeSet::new(),
+            validated_direct: ValidatedBlocks::default(),
             decoded_direct: None,
             direct_cache: DirectBlockCache::new(),
             layout,
@@ -398,7 +421,7 @@ impl HeapObjectState {
                         && self.header.flags
                             & hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED
                             != 0
-                        && !self.validated_direct.contains(&direct.address());
+                        && !self.validated_direct.contains(direct.address());
                     if let Some(filters) = direct.filters() {
                         let decoded = match self.decoded_direct.take() {
                             Some((address, decoded)) if address == direct.address() => decoded,
@@ -437,7 +460,10 @@ impl HeapObjectState {
                     if require_checksum {
                         self.validated_direct.insert(direct.address());
                     }
-                    if let Some(cached) = cached {
+                    // Without the cache, an entry for a resident block would allocate and hold no bytes.
+                    if let Some(cached) = cached
+                        && (self.cache_unfiltered_direct_blocks || cached.bytes.is_some())
+                    {
                         self.direct_cache.insert(cached);
                     }
                     return Ok(payload);
