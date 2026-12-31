@@ -72,6 +72,14 @@ pub fn restamp(file: &mut [u8], at: usize, len: usize) {
 }
 
 #[track_caller]
+pub fn restamp_embedded(frame: &mut [u8], checksum_at: usize) {
+    assert_embedded_checksum_slot(frame.len(), checksum_at);
+    crate::bytes::set_slice_at(frame, checksum_at, &[0; CHECKSUM]);
+    let checksum = lookup3(frame);
+    crate::bytes::set_slice_at(frame, checksum_at, &checksum.to_le_bytes());
+}
+
+#[track_caller]
 pub fn corrupt_frame(frame: &mut [u8]) -> CorruptedChecksum {
     let len = frame.len();
     corrupt(frame, 0, len)
@@ -87,11 +95,44 @@ pub fn corrupt(file: &mut [u8], at: usize, len: usize) -> CorruptedChecksum {
     CorruptedChecksum { stored, computed }
 }
 
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "this unpublished test helper is called only by workspace tests"
+)]
+#[track_caller]
+pub fn corrupt_embedded(
+    frame: &mut [u8],
+    checksum_at: usize,
+    mutate: impl FnOnce(&mut [u8]),
+) -> CorruptedChecksum {
+    assert_embedded_checksum_slot(frame.len(), checksum_at);
+    mutate(frame);
+    let stored = crate::bytes::u32_at(frame, checksum_at);
+    crate::bytes::set_slice_at(frame, checksum_at, &[0; CHECKSUM]);
+    let computed = lookup3(frame);
+    crate::bytes::set_slice_at(frame, checksum_at, &stored.to_le_bytes());
+    assert_ne!(
+        stored, computed,
+        "mutated frame still matches its embedded checksum ({stored:#010x})"
+    );
+    CorruptedChecksum { stored, computed }
+}
+
 #[track_caller]
 fn assert_checksummed_len(len: usize) {
     assert!(
         len >= CHECKSUM,
         "a checksummed structure is at least {CHECKSUM} bytes long, not {len}"
+    );
+}
+
+#[track_caller]
+fn assert_embedded_checksum_slot(len: usize, checksum_at: usize) {
+    assert!(
+        checksum_at
+            .checked_add(CHECKSUM)
+            .is_some_and(|end| end <= len),
+        "a {CHECKSUM}-byte embedded checksum at offset {checksum_at} does not fit a {len}-byte structure"
     );
 }
 
@@ -220,5 +261,68 @@ mod tests {
     fn corrupt_rejects_a_frame_shorter_than_the_checksum() {
         let mut short = [0u8; 3];
         checksum::corrupt_frame(&mut short);
+    }
+
+    #[test]
+    fn restamp_embedded_hashes_with_a_zeroed_checksum_slot() {
+        let mut frame = b"FHDB\x00\x00\x00\x00payload".to_vec();
+        let expected = checksum::lookup3(&frame);
+
+        checksum::restamp_embedded(&mut frame, 4);
+        assert_eq!(frame[4..8], expected.to_le_bytes());
+
+        checksum::restamp_embedded(&mut frame, 4);
+        assert_eq!(frame[4..8], expected.to_le_bytes());
+    }
+
+    #[test]
+    fn corrupt_embedded_reports_stored_and_computed_for_payload_and_slot_mutations() {
+        let mut frame = b"FHDB\x00\x00\x00\x00payload".to_vec();
+        let original = checksum::lookup3(&frame);
+        checksum::restamp_embedded(&mut frame, 4);
+
+        let mut payload_damaged = frame.clone();
+        let corrupted_payload = checksum::corrupt_embedded(&mut payload_damaged, 4, |bytes| {
+            *bytes.last_mut().unwrap() ^= 1;
+        });
+        assert_eq!(corrupted_payload.stored, original);
+        assert_ne!(corrupted_payload.computed, original);
+        assert_eq!(payload_damaged[4..8], original.to_le_bytes());
+        let mut expected_zeroed = payload_damaged.clone();
+        expected_zeroed[4..8].fill(0);
+        assert_eq!(
+            corrupted_payload.computed,
+            checksum::lookup3(&expected_zeroed)
+        );
+
+        let mut slot_damaged = frame.clone();
+        let corrupted_slot = checksum::corrupt_embedded(&mut slot_damaged, 4, |bytes| {
+            bytes[4] ^= 1;
+        });
+        assert_eq!(corrupted_slot.stored, original ^ 1);
+        assert_eq!(corrupted_slot.computed, original);
+        assert_eq!(slot_damaged[4..8], (original ^ 1).to_le_bytes());
+    }
+
+    #[test]
+    #[should_panic(expected = "does not fit a 7-byte structure")]
+    fn corrupt_embedded_rejects_out_of_bounds_checksum_slot() {
+        let mut frame = [0u8; 7];
+        checksum::corrupt_embedded(&mut frame, 4, |bytes| bytes[0] ^= 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "does not fit a 8-byte structure")]
+    fn restamp_embedded_rejects_overflowing_checksum_slot() {
+        let mut frame = [0u8; 8];
+        checksum::restamp_embedded(&mut frame, usize::MAX);
+    }
+
+    #[test]
+    #[should_panic(expected = "mutated frame still matches its embedded checksum")]
+    fn corrupt_embedded_rejects_a_mutation_that_leaves_the_checksum_valid() {
+        let mut frame = b"FHDB\x00\x00\x00\x00payload".to_vec();
+        checksum::restamp_embedded(&mut frame, 4);
+        checksum::corrupt_embedded(&mut frame, 4, |_bytes| {});
     }
 }
