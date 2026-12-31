@@ -10,9 +10,11 @@ use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
+use hdf5_pure_core::ExternalLink;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_core::SoftLink;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::AttributeMessage;
 #[cfg(feature = "fs")]
@@ -42,9 +44,9 @@ use crate::type_builders::{
 /// bytes. Slashes, dots, and whitespace are permitted.
 ///
 /// Link names within each group, including the root group, must be unique across datasets,
-/// subgroups, and committed datatypes. [`Self::finish`], `Self::finish_to`, and `Self::write`
-/// return [`Error::Format`] with [`FormatError::DuplicateLinkName`] if two children in the same
-/// group share a name.
+/// subgroups, committed datatypes, soft links, and external links. [`Self::finish`],
+/// `Self::finish_to`, and `Self::write` return [`Error::Format`] with
+/// [`FormatError::DuplicateLinkName`] if two children in the same group share a name.
 ///
 /// # Examples
 ///
@@ -174,6 +176,62 @@ impl FileBuilder {
     /// ```
     pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) -> &mut Self {
         self.writer.root_mut().commit_datatype(name, datatype);
+        self
+    }
+
+    /// Stages a soft link to `target` in the root group under `name`.
+    ///
+    /// `name` is one link name: not empty, not `.`, and containing neither `/` nor a NUL byte.
+    /// The writer stores `target` without resolving it, so dangling soft links are permitted. When
+    /// producing output, [`Self::finish`], `Self::finish_to`, and `Self::write` return
+    /// [`Error::Format`] with [`FormatError::InvalidLinkName`] for an invalid component and
+    /// [`FormatError::DuplicateLinkName`] if another child in the root group has the same name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::SoftLink;
+    /// use hdf5_pure_engine::{File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.create_dataset("values").with_data(&[1_i32, 2, 3]);
+    /// builder.create_soft_link("alias", SoftLink::new("/values")?);
+    /// let file = File::from_bytes(builder.finish()?)?;
+    /// assert_eq!(file.dataset("alias")?.read::<i32>()?, [1, 2, 3]);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn create_soft_link(&mut self, name: &str, target: SoftLink) -> &mut Self {
+        self.writer.root_mut().create_soft_link(name, target);
+        self
+    }
+
+    /// Stages an external link to `target` in the root group under `name`.
+    ///
+    /// `name` is one link name: not empty, not `.`, and containing neither `/` nor a NUL byte.
+    /// The writer stores `target` without opening the external file. When producing output,
+    /// [`Self::finish`], `Self::finish_to`, and `Self::write` return [`Error::Format`] with
+    /// [`FormatError::InvalidLinkName`] for an invalid component and
+    /// [`FormatError::DuplicateLinkName`] if another child in the root group has the same name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::{ExternalLink, LinkTarget};
+    /// use hdf5_pure_engine::{File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// let target = ExternalLink::new("other.h5", "/group/data")?;
+    /// builder.create_external_link("external", target.clone());
+    /// let file = File::from_bytes(builder.finish()?)?;
+    /// let link = file.root().link("external")?;
+    /// assert_eq!(
+    ///     link.as_ref().map(|link| link.target()),
+    ///     Some(&LinkTarget::External(target)),
+    /// );
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn create_external_link(&mut self, name: &str, target: ExternalLink) -> &mut Self {
+        self.writer.root_mut().create_external_link(name, target);
         self
     }
 
@@ -455,8 +513,9 @@ impl FileBuilder {
     /// Applies the same policy as [`FileCreateProperties::with_root_group_link_creation_order`].
     /// The default is [`CreationOrder::Untracked`]. When tracking is enabled, the writer assigns
     /// zero-based creation-order values in the order links are attached to the root group across
-    /// [`Self::create_dataset`], [`Self::commit_datatype`], [`Self::create_group`], and
-    /// [`Self::create_group_with`].
+    /// [`Self::create_dataset`], [`Self::commit_datatype`], [`Self::create_group`],
+    /// [`Self::create_group_with`], [`Self::create_soft_link`], and
+    /// [`Self::create_external_link`].
     ///
     /// [`Self::with_create_properties`] replaces all creation properties, resetting this policy
     /// when the supplied properties leave it untracked. Configure nested groups through

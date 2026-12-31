@@ -20,6 +20,7 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::ExternalLink;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::H5Compound;
 use hdf5_pure_core::LengthWidth;
@@ -29,6 +30,7 @@ use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::ScaleOffset;
+use hdf5_pure_core::SoftLink;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::VariableLengthType;
 use hdf5_pure_data::__private::{self as data, ComplexComponent, PrimitiveBytes as _};
@@ -66,7 +68,9 @@ pub(crate) mod test_util;
 mod zfp;
 
 pub(crate) use self::contents::{DatasetContents, ReplaceableKind};
-pub(crate) use self::group_contents::GroupContents;
+pub(crate) use self::group_contents::{
+    GroupContents, GroupLinkExtras, StagedSymbolicLink, StagedSymbolicTarget,
+};
 pub(crate) use self::link_order::{ChildLink, ChildLinkCounts, ChildLinkOrder};
 pub use self::producer::ContiguousProductionPlan;
 pub(crate) use self::producer::ProducedPayload;
@@ -2406,9 +2410,9 @@ impl fmt::Debug for DatasetBuilder {
 /// [`FileBuilder::create_group_with`](crate::FileBuilder::create_group_with) or
 /// [`Self::create_group_with`].
 ///
-/// Link names within a group must be unique across datasets, subgroups, and committed datatypes.
-/// The file writer returns [`FormatError::DuplicateLinkName`] when producing output if two
-/// children in the same group share a name.
+/// Link names within a group must be unique across datasets, subgroups, committed datatypes, soft
+/// links, and external links. The file writer returns [`FormatError::DuplicateLinkName`] when
+/// producing output if two children in the same group share a name.
 ///
 /// Datasets, subgroups, and attributes can be added in any order before
 /// finalizing the file. A caller can therefore set an attribute
@@ -2486,9 +2490,9 @@ impl GroupBuilder {
     ///
     /// When tracking is enabled, the writer assigns zero-based creation-order values in the order
     /// links are attached to this group across [`Self::create_dataset`], [`Self::commit_datatype`],
-    /// [`Self::create_group`], and [`Self::create_group_with`]. If a
-    /// [`Self::create_group_with`] callback panics, the writer leaves the creation-order counter
-    /// unchanged.
+    /// [`Self::create_group`], [`Self::create_group_with`], [`Self::create_soft_link`], and
+    /// [`Self::create_external_link`]. If a [`Self::create_group_with`] callback panics, the
+    /// writer leaves the creation-order counter unchanged.
     ///
     /// # Examples
     ///
@@ -2616,6 +2620,66 @@ impl GroupBuilder {
     /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
     pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) -> &mut Self {
         self.contents.commit_datatype(name, datatype);
+        self
+    }
+
+    /// Stages a soft link to `target` in this group under `name`.
+    ///
+    /// `name` is one link name: not empty, not `.`, and containing neither `/` nor a NUL byte.
+    /// The writer stores `target` without resolving it, so dangling soft links are permitted. When
+    /// producing output, the writer returns [`FormatError::InvalidLinkName`] for an invalid
+    /// component and [`FormatError::DuplicateLinkName`] if another child in this group has the
+    /// same name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::SoftLink;
+    /// use hdf5_pure_engine::{File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// let target = SoftLink::new("values")?;
+    /// builder.create_group_with("group", |group| {
+    ///     group.create_dataset("values").with_data(&[4_i32, 5]);
+    ///     group.create_soft_link("alias", target);
+    /// });
+    /// let file = File::from_bytes(builder.finish()?)?;
+    /// assert_eq!(file.dataset("group/alias")?.read::<i32>()?, [4, 5]);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn create_soft_link(&mut self, name: &str, target: SoftLink) -> &mut Self {
+        self.contents.create_soft_link(name, target);
+        self
+    }
+
+    /// Stages an external link to `target` in this group under `name`.
+    ///
+    /// `name` is one link name: not empty, not `.`, and containing neither `/` nor a NUL byte.
+    /// The writer stores `target` without opening the external file. When producing output, the
+    /// writer returns [`FormatError::InvalidLinkName`] for an invalid component and
+    /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::{ExternalLink, LinkTarget};
+    /// use hdf5_pure_engine::{File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// let target = ExternalLink::new("other.h5", "/values")?;
+    /// builder.create_group_with("group", |group| {
+    ///     group.create_external_link("external", target.clone());
+    /// });
+    /// let file = File::from_bytes(builder.finish()?)?;
+    /// let link = file.group("group")?.link("external")?;
+    /// assert_eq!(
+    ///     link.as_ref().map(|link| link.target()),
+    ///     Some(&LinkTarget::External(target)),
+    /// );
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn create_external_link(&mut self, name: &str, target: ExternalLink) -> &mut Self {
+        self.contents.create_external_link(name, target);
         self
     }
 

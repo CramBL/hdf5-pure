@@ -1,6 +1,7 @@
 //! HDF5 file creation with compact or dense group links and attributes.
 
 use alloc::borrow::ToOwned as _;
+use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString as _};
@@ -23,6 +24,7 @@ use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
+use hdf5_pure_core::ExternalLink;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::LengthWidth;
@@ -31,6 +33,7 @@ use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
+use hdf5_pure_core::SoftLink;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::AttributeMessage;
@@ -52,8 +55,10 @@ use hdf5_pure_format::__private::GroupPhaseChange;
 use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::LinkInfoMessage;
+#[cfg(test)]
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkStorageError;
+#[cfg(test)]
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::ManagedHeapPlanError;
 use hdf5_pure_format::__private::MessageFlags;
@@ -64,6 +69,7 @@ use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderWriter;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::OwnedLink;
+use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_io::__private::ByteWriter;
@@ -100,7 +106,7 @@ use crate::object_path::ObjectTarget;
 use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::type_builders::{
     self, ChildLink, ChildLinkOrder, CommittedDatatype, DatasetBuilder, GroupContents,
-    SharedHeapCollections,
+    GroupLinkExtras, SharedHeapCollections, StagedSymbolicLink, StagedSymbolicTarget,
 };
 #[cfg(test)]
 use crate::type_builders::{DatasetBuilderExt as _, GroupBuilder, GroupBuilderExt as _};
@@ -712,6 +718,7 @@ pub(crate) fn build_committed_datatype_oh(
 /// width differs from the file's. Propagates inline link encoding errors from
 /// [`LinkMessage::encoding`] and header errors from [`ObjectHeaderWriter::for_group`] and
 /// [`ObjectHeaderWriter::serialize_continuation_capable`].
+#[cfg(test)]
 pub(crate) fn build_group_oh(
     widths: FormatWidths,
     links: &[LinkMessage],
@@ -725,6 +732,24 @@ pub(crate) fn build_group_oh(
         attrs,
         attr_info,
         link_info.unwrap_or(&compact_link_info(widths.offsets)),
+        group_info,
+        HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths),
+    )
+}
+
+fn build_group_oh_from_links(
+    widths: FormatWidths,
+    links: &[GroupLink<'_>],
+    attrs: &[AttributeMessage],
+    attr_info: Option<&AttributeInfoMessage>,
+    link_info: &LinkInfoMessage,
+    group_info: GroupInfo,
+) -> Result<Vec<u8>, FormatError> {
+    group_header(
+        links.iter().map(|link| link.encoding(widths.offsets)),
+        attrs,
+        attr_info,
+        link_info,
         group_info,
         HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths),
     )
@@ -761,16 +786,16 @@ fn group_header<'a>(
 /// # Errors
 ///
 /// Returns [`FormatError::Internal`] if the links require compact storage or the serialized
-/// length differs from the reservation. Propagates errors from [`dense_links_plan`] and
+/// length differs from the reservation. Propagates errors from [`dense_group_links_plan`] and
 /// [`DenseLinkPlan::serialize`].
 fn dense_links_image(
     widths: FormatWidths,
-    links: &[LinkMessage],
+    links: &[GroupLink<'_>],
     (address, reserved): (RelativeAddress, ByteLength),
     phase_change: GroupPhaseChange,
     creation_order: CreationOrder,
 ) -> Result<DenseLinkImage, FormatError> {
-    let plan = dense_links_plan(widths, links, phase_change, creation_order)?
+    let plan = dense_group_links_plan(widths, links, phase_change, creation_order)?
         .ok_or_else(|| FormatError::Internal("a reserved dense group has compact links".into()))?;
     let image = plan.serialize(address).map_err(dense_link_error)?;
     if ByteLength::new(image.bytes.len().to_u64()) != reserved {
@@ -781,17 +806,7 @@ fn dense_links_image(
     Ok(image)
 }
 
-/// Plans a group's dense link storage from its phase-change thresholds and creation-order policy.
-///
-/// Returns [`None`] for compact storage. Plans a managed fractal heap, a name index, and a
-/// creation-order index when `creation_order` is [`CreationOrder::Indexed`].
-///
-/// # Errors
-///
-/// Returns [`FormatError::DenseLinkObjectTooLarge`] if an encoded link exceeds the
-/// managed-object size limit, [`FormatError::DenseLinkStorageTooLarge`] if the heap or
-/// indexes exceed their supported size, or [`FormatError::DuplicateLinkName`] if link names
-/// repeat. Propagates errors from link parsing and heap planning.
+#[cfg(test)]
 fn dense_links_plan(
     widths: FormatWidths,
     links: &[LinkMessage],
@@ -807,6 +822,32 @@ fn dense_links_plan(
         .iter()
         .map(|link| OwnedLink::from_text(link, widths.offsets))
         .collect::<Result<Vec<_>, _>>()?;
+    dense_links_plan_from_owned(widths, links, creation_order)
+}
+
+fn dense_group_links_plan(
+    widths: FormatWidths,
+    links: &[GroupLink<'_>],
+    phase_change: GroupPhaseChange,
+    creation_order: CreationOrder,
+) -> Result<Option<DenseLinkPlan>, FormatError> {
+    if LinkPhaseChange::from_group_phase_change(phase_change).select_initial(links.len())
+        == LinkStorage::Compact
+    {
+        return Ok(None);
+    }
+    let links = links
+        .iter()
+        .map(GroupLink::to_owned_link)
+        .collect::<Result<Vec<_>, _>>()?;
+    dense_links_plan_from_owned(widths, links, creation_order)
+}
+
+fn dense_links_plan_from_owned(
+    widths: FormatWidths,
+    links: Vec<OwnedLink>,
+    creation_order: CreationOrder,
+) -> Result<Option<DenseLinkPlan>, FormatError> {
     let storage = GroupLinkStorage::new(
         &creation_order.compact_link_info(widths.offsets, links.len()),
         links,
@@ -957,16 +998,12 @@ fn link_name(name: String) -> Result<PathComponentBuf, FormatError> {
 /// index.
 #[cfg(test)]
 pub(crate) fn make_link(name: &str, addr: RelativeAddress) -> LinkMessage {
-    make_hard_link(name, addr, None)
-}
-
-fn make_hard_link(name: &str, addr: RelativeAddress, creation_order: Option<u64>) -> LinkMessage {
     LinkMessage {
         name: name.to_owned(),
         link_target: LinkTarget::Hard {
             object_header_address: addr,
         },
-        creation_order,
+        creation_order: None,
         charset: CharacterSet::Ascii,
     }
 }
@@ -1623,7 +1660,7 @@ impl FileWriter {
         };
         let (group_oh_sizes, group_link_lens) = groups.try_unzip_pair(|gi, g| {
             let dummy_links = dummy_tables.links(g)?;
-            let link_plan = dense_links_plan(
+            let link_plan = dense_group_links_plan(
                 widths,
                 &dummy_links,
                 g.link_phase_change.group_phase_change(),
@@ -1647,12 +1684,12 @@ impl FileWriter {
                 .as_ref()
                 .map(|plan| plan.attribute_info_for_heap(DUMMY_DENSE_BASE))
                 .transpose()?;
-            let oh = build_group_oh(
+            let oh = build_group_oh_from_links(
                 widths,
                 &dummy_links,
                 &g.attrs,
                 attr_info.as_ref(),
-                Some(&link_info),
+                &link_info,
                 g.link_phase_change.group_info(),
             )?;
             Ok::<_, FormatError>((oh.len(), link_len))
@@ -2799,7 +2836,7 @@ struct GrpFlat {
     ds_indices: Vec<usize>,
     sub_group_indices: Vec<usize>,
     committed_indices: Vec<usize>,
-    link_order: ChildLinkOrder,
+    extras: Option<Box<FlatGroupLinkExtras>>,
 }
 
 impl GrpFlat {
@@ -2815,6 +2852,28 @@ impl GrpFlat {
             None => format!("root attribute {attr_name:?}"),
         }
     }
+
+    fn explicit_link_order(&self) -> Option<&[ChildLink]> {
+        self.extras
+            .as_deref()
+            .and_then(|extras| extras.link_order.explicit())
+    }
+
+    fn symbolic_links(&self) -> &[SymLinkFlat] {
+        self.extras
+            .as_deref()
+            .map_or(&[], |extras| extras.symbolic_links.as_slice())
+    }
+}
+
+struct FlatGroupLinkExtras {
+    link_order: ChildLinkOrder,
+    symbolic_links: Vec<SymLinkFlat>,
+}
+
+struct SymLinkFlat {
+    name: PathComponentBuf,
+    target: StagedSymbolicTarget,
 }
 
 /// One committed datatype object, flattened out of the group tree.
@@ -2887,8 +2946,18 @@ fn flatten_group(
         sub_groups,
         attrs,
         committed: group_committed,
-        link_order,
+        extras,
     } = contents;
+    let (link_order, staged_symbolic) = match extras {
+        Some(extras) => {
+            let GroupLinkExtras {
+                link_order,
+                symbolic_links,
+            } = *extras;
+            (link_order, symbolic_links)
+        }
+        None => (ChildLinkOrder::default(), Vec::new()),
+    };
     let PreparedAttributes {
         messages: gattrs,
         committed_datatype_targets: attr_committed_datatype_targets,
@@ -2919,8 +2988,14 @@ fn flatten_group(
         subgroup_vl.push(sg_patches);
         sub_grp_idx.push(table_index);
     }
-    let global_link_order =
-        link_order.resolve(link_creation_order, &ds_idx, &committed_idx, &sub_grp_idx)?;
+    let symbolic_links = flatten_symbolic_links(staged_symbolic)?;
+    let global_link_order = link_order.resolve(
+        link_creation_order,
+        &ds_idx,
+        &committed_idx,
+        &sub_grp_idx,
+        symbolic_links.len(),
+    )?;
     require_unique_link_names(
         ds_idx
             .iter()
@@ -2937,8 +3012,16 @@ fn flatten_group(
                 subgroups[subgroup_index]
                     .link_name()
                     .map(PathComponentBuf::as_str)
-            })),
+            }))
+            .chain(symbolic_links.iter().map(|link| Ok(link.name.as_str()))),
     )?;
+    let extras =
+        (global_link_order.explicit().is_some() || !symbolic_links.is_empty()).then(|| {
+            Box::new(FlatGroupLinkExtras {
+                link_order: global_link_order,
+                symbolic_links,
+            })
+        });
     Ok((
         GrpFlat {
             name,
@@ -2949,10 +3032,24 @@ fn flatten_group(
             ds_indices: ds_idx,
             sub_group_indices: sub_grp_idx,
             committed_indices: committed_idx,
-            link_order: global_link_order,
+            extras,
         },
         patches,
     ))
+}
+
+fn flatten_symbolic_links(
+    staged: Vec<StagedSymbolicLink>,
+) -> Result<Vec<SymLinkFlat>, FormatError> {
+    staged
+        .into_iter()
+        .map(|StagedSymbolicLink { name, target }| {
+            Ok(SymLinkFlat {
+                name: link_name(name)?,
+                target,
+            })
+        })
+        .collect()
 }
 
 /// Points the references of each attribute of `patches` at its strings in the shared
@@ -3053,52 +3150,149 @@ struct LinkTables<'a> {
     group_addrs: &'a GroupTable<RelativeAddress>,
 }
 
-impl LinkTables<'_> {
-    /// Builds the [`LinkMessage`] sequence for one group.
-    ///
-    /// Under [`CreationOrder::Untracked`], lists datasets, committed datatypes, then
-    /// subgroups without creation-order values. Under [`CreationOrder::Tracked`] or
-    /// [`CreationOrder::Indexed`], lists children in `group.link_order` with zero-based
-    /// creation-order values.
-    ///
-    /// The sizing pass and both emission paths call this method so they produce the
-    /// exact same messages and header length.
-    fn links(&self, group: &GrpFlat) -> Result<Vec<LinkMessage>, FormatError> {
+impl<'a> LinkTables<'a> {
+    fn links(&'a self, group: &'a GrpFlat) -> Result<Vec<GroupLink<'a>>, FormatError> {
         let tracked = group.link_creation_order != CreationOrder::Untracked;
-        if let (true, Some(entries)) = (tracked, group.link_order.explicit()) {
+        let symbolic = group.symbolic_links();
+        if let (true, Some(entries)) = (tracked, group.explicit_link_order()) {
             let mut links = Vec::with_capacity(entries.len());
             for (order, &entry) in entries.iter().enumerate() {
-                let (name, addr) = match entry {
-                    ChildLink::Dataset(i) => (self.all_ds[i].name.as_str(), self.ds_addrs[i]),
-                    ChildLink::Committed(ci) => {
-                        (self.committed[ci].name.as_str(), self.committed_addrs[ci])
-                    }
-                    ChildLink::Group(gi) => {
-                        (self.groups[gi].link_name()?.as_str(), self.group_addrs[gi])
+                let (name, target) = match entry {
+                    ChildLink::Dataset(i) => (
+                        self.all_ds[i].name.as_str(),
+                        GroupLinkTarget::Hard(self.ds_addrs[i]),
+                    ),
+                    ChildLink::Committed(ci) => (
+                        self.committed[ci].name.as_str(),
+                        GroupLinkTarget::Hard(self.committed_addrs[ci]),
+                    ),
+                    ChildLink::Group(gi) => (
+                        self.groups[gi].link_name()?.as_str(),
+                        GroupLinkTarget::Hard(self.group_addrs[gi]),
+                    ),
+                    ChildLink::Symbolic(si) => {
+                        let link = symbolic.get(si).ok_or_else(|| {
+                            FormatError::Internal(
+                                "group link call order refers to an absent symbolic link".into(),
+                            )
+                        })?;
+                        let target = match &link.target {
+                            StagedSymbolicTarget::Soft(target) => GroupLinkTarget::Soft(target),
+                            StagedSymbolicTarget::External(target) => {
+                                GroupLinkTarget::External(target)
+                            }
+                        };
+                        (link.name.as_str(), target)
                     }
                 };
-                links.push(make_hard_link(name, addr, Some(order.to_u64())));
+                links.push(GroupLink {
+                    name,
+                    target,
+                    creation_order: Some(order.to_u64()),
+                });
             }
             return Ok(links);
         }
         let mut links = Vec::with_capacity(
-            group.ds_indices.len() + group.committed_indices.len() + group.sub_group_indices.len(),
+            group.ds_indices.len()
+                + group.committed_indices.len()
+                + group.sub_group_indices.len()
+                + symbolic.len(),
         );
-        let mut push_link = |name: &str, addr: RelativeAddress| {
-            let order = tracked.then_some(links.len().to_u64());
-            links.push(make_hard_link(name, addr, order));
+        let mut push_link = |name: &'a str, target: GroupLinkTarget<'a>| {
+            let creation_order = tracked.then_some(links.len().to_u64());
+            links.push(GroupLink {
+                name,
+                target,
+                creation_order,
+            });
         };
         for &i in &group.ds_indices {
-            push_link(self.all_ds[i].name.as_str(), self.ds_addrs[i]);
+            push_link(
+                self.all_ds[i].name.as_str(),
+                GroupLinkTarget::Hard(self.ds_addrs[i]),
+            );
         }
         for &ci in &group.committed_indices {
-            push_link(self.committed[ci].name.as_str(), self.committed_addrs[ci]);
+            push_link(
+                self.committed[ci].name.as_str(),
+                GroupLinkTarget::Hard(self.committed_addrs[ci]),
+            );
         }
         for &gi in &group.sub_group_indices {
-            push_link(self.groups[gi].link_name()?.as_str(), self.group_addrs[gi]);
+            push_link(
+                self.groups[gi].link_name()?.as_str(),
+                GroupLinkTarget::Hard(self.group_addrs[gi]),
+            );
+        }
+        for link in symbolic {
+            let target = match &link.target {
+                StagedSymbolicTarget::Soft(target) => GroupLinkTarget::Soft(target),
+                StagedSymbolicTarget::External(target) => GroupLinkTarget::External(target),
+            };
+            push_link(link.name.as_str(), target);
         }
         Ok(links)
     }
+}
+
+struct GroupLink<'a> {
+    name: &'a str,
+    target: GroupLinkTarget<'a>,
+    creation_order: Option<u64>,
+}
+
+impl<'a> GroupLink<'a> {
+    fn encoding(&self, offset_width: OffsetWidth) -> Result<write::Link<'a>, FormatError> {
+        match self.target {
+            GroupLinkTarget::Hard(address) => write::Link::hard(
+                offset_width,
+                self.name,
+                address,
+                self.creation_order,
+                CharacterSet::Ascii,
+            ),
+            GroupLinkTarget::Soft(target) => write::Link::soft_bytes(
+                self.name,
+                target.as_bytes(),
+                self.creation_order,
+                CharacterSet::Ascii,
+            ),
+            GroupLinkTarget::External(target) => write::Link::external_bytes(
+                self.name,
+                target.filename_bytes(),
+                target.object_path_bytes(),
+                self.creation_order,
+                CharacterSet::Ascii,
+            ),
+        }
+    }
+
+    fn to_owned_link(&self) -> Result<OwnedLink, FormatError> {
+        let target = match self.target {
+            GroupLinkTarget::Hard(address) => OwnedLinkTarget::Hard {
+                object_header_address: address,
+            },
+            GroupLinkTarget::Soft(target) => OwnedLinkTarget::soft(target.as_bytes().to_vec()),
+            GroupLinkTarget::External(target) => OwnedLinkTarget::external(
+                target.filename_bytes().to_vec(),
+                target.object_path_bytes().to_vec(),
+            ),
+        };
+        OwnedLink::new(
+            self.name.as_bytes().to_vec(),
+            CharacterSet::Ascii,
+            target,
+            self.creation_order,
+        )
+        .map_err(link_storage_error)
+    }
+}
+
+enum GroupLinkTarget<'a> {
+    External(&'a ExternalLink),
+    Hard(RelativeAddress),
+    Soft(&'a SoftLink),
 }
 
 fn build_flat_group_oh(
@@ -3114,12 +3308,12 @@ fn build_flat_group_oh(
         group
             .link_creation_order
             .group_link_info(widths.offsets, links.len(), dense_link_info);
-    let header = build_group_oh(
+    let header = build_group_oh_from_links(
         widths,
         &links,
         &group.attrs,
         dense_attr_info,
-        Some(&link_info),
+        &link_info,
         group.link_phase_change.group_info(),
     )?;
     if header.len() != expected_len {
