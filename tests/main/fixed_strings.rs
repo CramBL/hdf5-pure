@@ -14,8 +14,8 @@
 use core::num::NonZeroU32;
 
 use hdf5_pure::{
-    AttrValue, CharacterSet, Datatype, Error, File, FileBuilder, FormatError, StringPadding,
-    StringType, VlenStringReadOptions,
+    AttrValue, CharacterSet, DatasetBuilder, Datatype, Error, File, FileBuilder, FormatError,
+    StringPadding, StringType, VlenStringReadOptions,
 };
 
 use test_util_hdf5::fixed_string;
@@ -122,26 +122,141 @@ fn a_declared_width_leaves_room_for_a_later_longer_value() {
     );
 }
 
-/// A refusal leaves the file writable: the builder staged nothing, so the same
-/// dataset name is still free for a call that fits.
 #[test]
-fn a_refused_width_leaves_the_builder_usable() {
+fn rejected_ascii_width_defers_error_until_a_valid_width_replaces_it() {
     let mut b = FileBuilder::new();
-    let ds = b.create_dataset("station");
-    assert!(matches!(
-        ds.with_ascii_strings_sized(&["north"], 2),
-        Err(FormatError::FixedStringTooLong { index: 0, .. })
-    ));
-    assert!(matches!(
-        ds.with_ascii_strings_sized(&["north"], 0),
-        Err(FormatError::ZeroFixedStringWidth)
-    ));
-    ds.with_ascii_strings_sized(&["north"], 8).unwrap();
+    b.create_dataset("station")
+        .with_ascii_strings_sized(&["north"], 2);
+    let Error::Format(error) = b.finish().unwrap_err() else {
+        panic!("expected a format error");
+    };
+    assert_eq!(
+        error,
+        FormatError::FixedStringTooLong {
+            index: 0,
+            len: 5,
+            width: 2,
+        }
+    );
+
+    let mut b = FileBuilder::new();
+    b.create_dataset("station")
+        .with_ascii_strings_sized(&["north"], 0);
+    let Error::Format(error) = b.finish().unwrap_err() else {
+        panic!("expected a format error");
+    };
+    assert_eq!(error, FormatError::ZeroFixedStringWidth);
+
+    let mut b = FileBuilder::new();
+    b.create_dataset("station")
+        .with_ascii_strings_sized(&["north"], 2)
+        .with_ascii_strings_sized(&["north"], 0)
+        .with_ascii_strings_sized(&["north"], 8);
 
     let file = File::from_bytes(b.finish().unwrap()).unwrap();
     assert_eq!(
         file.dataset("station").unwrap().read_string().unwrap(),
         ["north"]
+    );
+}
+
+#[rstest::rstest]
+#[case::ascii_too_long(
+    |ds: &mut DatasetBuilder| {
+        ds.with_ascii_strings_sized(&["ab", "north"], 4);
+    },
+    FormatError::FixedStringTooLong { index: 1, len: 5, width: 4 },
+)]
+#[case::utf8_too_long(
+    |ds: &mut DatasetBuilder| {
+        ds.with_strings_sized(&["ab", "mètre"], 5);
+    },
+    FormatError::FixedStringTooLong { index: 1, len: 6, width: 5 },
+)]
+#[case::ascii_zero_width(
+    |ds: &mut DatasetBuilder| {
+        ds.with_ascii_strings_sized(&[""], 0);
+    },
+    FormatError::ZeroFixedStringWidth,
+)]
+#[case::utf8_zero_width(
+    |ds: &mut DatasetBuilder| {
+        ds.with_strings_sized(&[""], 0);
+    },
+    FormatError::ZeroFixedStringWidth,
+)]
+fn deferred_fixed_string_errors_surface_across_write_and_edit_paths(
+    #[case] stage: fn(&mut DatasetBuilder),
+    #[case] expected: FormatError,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let write_path = dir.path().join("write_err.h5");
+    let edit_path = dir.path().join("edit_err.h5");
+
+    let mut fb = FileBuilder::new();
+    stage(fb.create_dataset("station"));
+    let Error::Format(actual) = fb.finish().unwrap_err() else {
+        panic!("expected a format error from finish");
+    };
+    assert_eq!(actual, expected);
+
+    let mut fb = FileBuilder::new();
+    stage(fb.create_dataset("station"));
+    let Error::Format(actual) = fb.write(&write_path).unwrap_err() else {
+        panic!("expected a format error from write");
+    };
+    assert_eq!(actual, expected);
+    assert!(!write_path.exists());
+
+    let mut seed = FileBuilder::new();
+    seed.create_dataset("existing").with_strings(&["ok"]);
+    seed.write(&edit_path).unwrap();
+
+    let file = session::open_rw(&edit_path).unwrap();
+    let root = file.root();
+    let Error::Format(actual) = root.create_dataset("new_station", stage).unwrap_err() else {
+        panic!("expected a format error from Group::create_dataset");
+    };
+    assert_eq!(actual, expected);
+    drop(root);
+
+    let mut existing = file.dataset("existing").unwrap();
+    let Error::Format(actual) = existing.write_staged(stage).unwrap_err() else {
+        panic!("expected a format error from Dataset::write_staged");
+    };
+    assert_eq!(actual, expected);
+    drop(existing);
+    file.close().unwrap();
+}
+
+#[test]
+fn fixed_string_deferred_error_is_replaced_by_element_data_and_preserved_across_declaration_conflict()
+ {
+    let mut fb = FileBuilder::new();
+    fb.create_dataset("utf8")
+        .with_strings_sized(&["mètre"], 5)
+        .with_strings_sized(&["mètre"], 6);
+    let file = File::from_bytes(fb.finish().unwrap()).unwrap();
+    assert_eq!(
+        file.dataset("utf8").unwrap().read_string().unwrap(),
+        ["mètre"]
+    );
+
+    let mut fb = FileBuilder::new();
+    fb.create_dataset("conflict")
+        .with_strings_sized(&["mètre"], 5)
+        .with_unallocated_storage(Datatype::u8(), &[1])
+        .with_strings_sized(&["mètre"], 6);
+    let Error::Format(actual) = fb.finish().unwrap_err() else {
+        panic!("expected a format error");
+    };
+    assert_eq!(
+        actual,
+        FormatError::FixedStringTooLong {
+            index: 0,
+            len: 6,
+            width: 5,
+        }
     );
 }
 
@@ -151,9 +266,7 @@ fn a_refused_width_leaves_the_builder_usable() {
 #[test]
 fn a_fixed_width_dataset_is_refused_by_the_vlen_reader() {
     let mut b = FileBuilder::new();
-    b.create_dataset("station")
-        .with_ascii_strings(&["north"])
-        .unwrap();
+    b.create_dataset("station").with_ascii_strings(&["north"]);
     let file = File::from_bytes(b.finish().unwrap()).unwrap();
 
     let ds = file.dataset("station").unwrap();

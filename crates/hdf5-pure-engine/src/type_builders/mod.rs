@@ -1425,17 +1425,17 @@ impl DatasetBuilder {
     /// implementations follow their datatype's layout and size requirements. No Rust struct or
     /// tuple padding is copied into the file.
     ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the element size or total byte length
-    /// exceeds `usize::MAX`, or propagates errors from [`H5Compound::datatype`] and
-    /// [`H5Compound::encode`].
-    pub fn with_compound_values<T: H5Compound>(
-        &mut self,
-        values: &[T],
-    ) -> Result<&mut Self, FormatError> {
-        let (datatype, raw) = data::encode_compound_slice(values)?;
-        Ok(self.with_compound_data(datatype, raw, values.len() as u64))
+    /// File finalization and editor staging return [`FormatError::ValueTooLargeForPlatform`] if the
+    /// element size or total byte length exceeds `usize::MAX`, or propagate errors from
+    /// [`H5Compound::datatype`] and [`H5Compound::encode`]. A later data setter clears the error
+    /// unless a declaration, such as [`with_unallocated_storage`](Self::with_unallocated_storage),
+    /// or a data producer was also staged.
+    pub fn with_compound_values<T: H5Compound>(&mut self, values: &[T]) -> &mut Self {
+        self.stage_elements(
+            values.len() as u64,
+            data::encode_compound_slice(values)
+                .map(|(datatype, raw)| (datatype, PreparedBytes::new(raw))),
+        )
     }
 
     /// Write an enum dataset with i32 values.
@@ -1498,7 +1498,7 @@ impl DatasetBuilder {
         )
     }
 
-    /// Write a fixed-width ASCII string dataset, sized to the longest value.
+    /// Writes a fixed-width ASCII string dataset, sized to the longest value.
     ///
     /// Each element uses the longest string's width, with a minimum of one
     /// byte. Shorter strings are padded with zero bytes. The datatype uses
@@ -1516,10 +1516,10 @@ impl DatasetBuilder {
     /// [`with_vlen_ascii_strings`](Self::with_vlen_ascii_strings) when elements should not
     /// share a width at all.
     ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::FixedStringTooLong`] if any string length exceeds [`u32::MAX`]
-    /// bytes.
+    /// File finalization and editor staging return [`FormatError::FixedStringTooLong`] if any
+    /// string exceeds [`u32::MAX`] bytes. A later data setter clears the error unless a
+    /// declaration, such as [`with_unallocated_storage`](Self::with_unallocated_storage), or a
+    /// data producer was also staged.
     ///
     /// # Examples
     ///
@@ -1528,20 +1528,19 @@ impl DatasetBuilder {
     ///
     /// let mut fb = FileBuilder::new();
     /// fb.create_dataset("station")
-    ///     .with_ascii_strings(&["north", "s", "east"])
-    ///     .unwrap();
+    ///     .with_ascii_strings(&["north", "s", "east"]);
     /// let bytes = fb.finish().unwrap();
     /// assert_eq!(&bytes[..4], b"\x89HDF");
     /// ```
-    pub fn with_ascii_strings(&mut self, values: &[&str]) -> Result<&mut Self, FormatError> {
+    pub fn with_ascii_strings(&mut self, values: &[&str]) -> &mut Self {
         self.stage_fixed_strings(
             values,
-            data::derived_string_width(values),
+            Ok(data::derived_string_width(values)),
             CharacterSet::Ascii,
         )
     }
 
-    /// Write a fixed-width ASCII string dataset of a width you declare.
+    /// Writes a fixed-width ASCII string dataset of a declared byte width.
     ///
     /// The width-deriving [`with_ascii_strings`](Self::with_ascii_strings) sizes
     /// the datatype to the values in hand, which is the wrong rule when the
@@ -1552,39 +1551,42 @@ impl DatasetBuilder {
     ///
     /// Shorter values are zero-padded, as `NULLPAD` declares.
     ///
+    /// File finalization and editor staging return [`FormatError::ZeroFixedStringWidth`] if
+    /// `width` is zero, or [`FormatError::FixedStringTooLong`] if any value exceeds `width` bytes.
+    /// A later data setter clears the error unless a declaration, such as
+    /// [`with_unallocated_storage`](Self::with_unallocated_storage), or a data producer was also
+    /// staged.
+    ///
+    /// # Examples
+    ///
     /// ```
     /// use hdf5_pure_core::FormatError;
-    /// use hdf5_pure_engine::FileBuilder;
+    /// use hdf5_pure_engine::{Error, FileBuilder};
     ///
     /// let mut fb = FileBuilder::new();
     /// fb.create_dataset("station")
-    ///     .with_ascii_strings_sized(&["north", "s"], 16)
-    ///     .unwrap();
+    ///     .with_ascii_strings_sized(&["north", "s"], 16);
     /// let bytes = fb.finish().unwrap();
     /// assert_eq!(&bytes[..4], b"\x89HDF");
     ///
     /// // A value exceeding the declared width is rejected.
     /// let mut fb = FileBuilder::new();
+    /// fb.create_dataset("station")
+    ///     .with_ascii_strings_sized(&["north"], 2);
     /// assert!(matches!(
-    ///     fb.create_dataset("station").with_ascii_strings_sized(&["north"], 2),
-    ///     Err(FormatError::FixedStringTooLong { index: 0, .. })
+    ///     fb.finish(),
+    ///     Err(Error::Format(FormatError::FixedStringTooLong { index: 0, .. }))
     /// ));
     /// ```
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ZeroFixedStringWidth`] if `width` is zero, or
-    /// [`FormatError::FixedStringTooLong`] if a value is longer than `width`.
-    pub fn with_ascii_strings_sized(
-        &mut self,
-        values: &[&str],
-        width: u32,
-    ) -> Result<&mut Self, FormatError> {
-        let width = data::checked_fixed_width(values, width)?;
-        self.stage_fixed_strings(values, width, CharacterSet::Ascii)
+    pub fn with_ascii_strings_sized(&mut self, values: &[&str], width: u32) -> &mut Self {
+        self.stage_fixed_strings(
+            values,
+            data::checked_fixed_width(values, width),
+            CharacterSet::Ascii,
+        )
     }
 
-    /// Write a fixed-width UTF-8 string dataset, sized to the longest value.
+    /// Writes a fixed-width UTF-8 string dataset, sized to the longest value.
     ///
     /// The UTF-8 counterpart of
     /// [`with_ascii_strings`](Self::with_ascii_strings), standing to it as
@@ -1593,18 +1595,19 @@ impl DatasetBuilder {
     /// *bytes*, so a value with multi-byte characters takes more of it than its
     /// character count suggests.
     ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::FixedStringTooLong`] if a value is longer than [`u32::MAX`] bytes.
-    pub fn with_strings(&mut self, values: &[&str]) -> Result<&mut Self, FormatError> {
+    /// File finalization and editor staging return [`FormatError::FixedStringTooLong`] if any
+    /// string exceeds [`u32::MAX`] bytes. A later data setter clears the error unless a
+    /// declaration, such as [`with_unallocated_storage`](Self::with_unallocated_storage), or a
+    /// data producer was also staged.
+    pub fn with_strings(&mut self, values: &[&str]) -> &mut Self {
         self.stage_fixed_strings(
             values,
-            data::derived_string_width(values),
+            Ok(data::derived_string_width(values)),
             CharacterSet::Utf8,
         )
     }
 
-    /// Write a fixed-width UTF-8 string dataset of a width you declare.
+    /// Writes a fixed-width UTF-8 string dataset of a declared byte width.
     ///
     /// The UTF-8 counterpart of
     /// [`with_ascii_strings_sized`](Self::with_ascii_strings_sized), rejecting
@@ -1612,16 +1615,17 @@ impl DatasetBuilder {
     /// value is measured whole: this never splits one across the width boundary,
     /// because it never truncates at all.
     ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`with_ascii_strings_sized`](Self::with_ascii_strings_sized).
-    pub fn with_strings_sized(
-        &mut self,
-        values: &[&str],
-        width: u32,
-    ) -> Result<&mut Self, FormatError> {
-        let width = data::checked_fixed_width(values, width)?;
-        self.stage_fixed_strings(values, width, CharacterSet::Utf8)
+    /// File finalization and editor staging return the same deferred errors as
+    /// [`with_ascii_strings_sized`](Self::with_ascii_strings_sized). A later data setter clears
+    /// the error unless a declaration, such as
+    /// [`with_unallocated_storage`](Self::with_unallocated_storage), or a data producer was also
+    /// staged.
+    pub fn with_strings_sized(&mut self, values: &[&str], width: u32) -> &mut Self {
+        self.stage_fixed_strings(
+            values,
+            data::checked_fixed_width(values, width),
+            CharacterSet::Utf8,
+        )
     }
 
     /// Shared body of the fixed-width string entry points.
@@ -1635,11 +1639,15 @@ impl DatasetBuilder {
     fn stage_fixed_strings(
         &mut self,
         values: &[&str],
-        width: NonZeroU32,
+        width: Result<NonZeroU32, FormatError>,
         charset: CharacterSet,
-    ) -> Result<&mut Self, FormatError> {
-        let (datatype, raw) = data::encode_fixed_string_values(values, width, charset)?;
-        Ok(self.with_raw_data(datatype, raw, values.len() as u64))
+    ) -> &mut Self {
+        self.stage_elements(
+            values.len() as u64,
+            width
+                .and_then(|width| data::encode_fixed_string_values(values, width, charset))
+                .map(|(datatype, raw)| (datatype, PreparedBytes::new(raw))),
+        )
     }
 
     /// Stages variable-length string payloads using byte-count references.

@@ -999,8 +999,7 @@ fn compound_fixed_ascii_field_roundtrips_with_libhdf5() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("records")
-        .with_compound_values(&expected_pure)
-        .unwrap();
+        .with_compound_values(&expected_pure);
     builder.write(&pure_path).unwrap();
 
     let c_file = libhdf5::File::open(&pure_path).unwrap();
@@ -1077,8 +1076,7 @@ fn compound_array_and_ascii_array_fields_roundtrip_with_libhdf5() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("records")
-        .with_compound_values(&expected_pure)
-        .unwrap();
+        .with_compound_values(&expected_pure);
     builder.write(&pure_path).unwrap();
 
     let c_file = libhdf5::File::open(&pure_path).unwrap();

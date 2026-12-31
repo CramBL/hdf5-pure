@@ -122,10 +122,8 @@ fn the_c_library_holds_each_charset_to_its_own_reader(
     let path = dir.path().join("charsets.h5");
 
     let mut b = FileBuilder::new();
-    b.create_dataset("ascii")
-        .with_ascii_strings(&["north"])
-        .unwrap();
-    b.create_dataset("utf8").with_strings(&["north"]).unwrap();
+    b.create_dataset("ascii").with_ascii_strings(&["north"]);
+    b.create_dataset("utf8").with_strings(&["north"]);
     b.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();

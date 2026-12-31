@@ -967,9 +967,7 @@ fn string_regions_read_selected_columns(
         if variable {
             dataset.with_vlen_strings(&["zero", "one", "two", "three", "four", "five"]);
         } else {
-            dataset
-                .with_strings(&["zero", "one", "two", "three", "four", "five"])
-                .unwrap();
+            dataset.with_strings(&["zero", "one", "two", "three", "four", "five"]);
         }
         dataset.with_shape(&[2, 3]);
         if chunked {
@@ -1545,7 +1543,6 @@ fn fixed_string_region_and_row_reads_match_expected_values_across_layouts(
             builder
                 .create_dataset("fixed_str")
                 .with_strings(&strings)
-                .unwrap()
                 .with_shape(&[3, 4]);
             builder.finish().unwrap()
         }
@@ -1554,7 +1551,6 @@ fn fixed_string_region_and_row_reads_match_expected_values_across_layouts(
             builder
                 .create_dataset("fixed_str")
                 .with_strings(&strings)
-                .unwrap()
                 .with_shape(&[3, 4])
                 .with_chunks(&[2, 2]);
             builder.finish().unwrap()
@@ -2215,7 +2211,6 @@ fn strided_region_reads_match_expected_elements_across_layouts_types_and_backend
             builder
                 .create_dataset("fixed_str")
                 .with_strings(&string_refs)
-                .unwrap()
                 .with_shape(&shape);
             builder
                 .create_dataset("vlen_str")
@@ -2246,7 +2241,6 @@ fn strided_region_reads_match_expected_elements_across_layouts_types_and_backend
             builder
                 .create_dataset("fixed_str")
                 .with_strings(&string_refs)
-                .unwrap()
                 .with_shape(&shape)
                 .with_chunks(&[2, 3]);
             builder
