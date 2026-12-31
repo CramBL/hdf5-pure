@@ -4,14 +4,25 @@
 use hdf5_pure::CreationOrder;
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
+use hdf5_pure::LengthWidth;
 use hdf5_pure::LinkPhaseChange;
+use hdf5_pure::OffsetWidth;
+use hdf5_pure::SuperblockVersion;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
     ChunkCacheConfig, Error, File, FileAccessProperties, FileBuilder, FileCreateProperties,
     FileLocking, FileSpaceStrategy, FormatError, LibVer,
 };
+use test_util::btree::v1 as btree_v1;
+use test_util::image::Image;
+use test_util::legacy;
+use test_util::local_heap::Segment;
+use test_util::object_header::{Message, MessageType, v1};
 use test_util::superblock;
+use test_util::widths::Widths;
 use test_util_hdf5::file_space;
+use test_util_hdf5::reader::ReadBackend;
+use test_util_io::{CountingSource, MemorySource, SharedSource};
 
 fn write_chunked(path: &std::path::Path) {
     let mut b = FileBuilder::new();
@@ -703,4 +714,371 @@ fn file_builder_root_group_link_setters_interoperate_with_create_properties() {
         file.root().link_creation_order().unwrap(),
         CreationOrder::Tracked
     );
+}
+
+#[test]
+fn file_create_properties_reads_default_file_and_omits_libver_bounds() {
+    let default_bytes = {
+        let mut builder = FileBuilder::new();
+        builder.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
+        builder.finish().unwrap()
+    };
+    let file = File::from_bytes(default_bytes).unwrap();
+    assert_eq!(
+        file.create_properties().unwrap(),
+        FileCreateProperties::new()
+    );
+
+    for (low, high) in [
+        (LibVer::Earliest, LibVer::V18),
+        (LibVer::V110, LibVer::LATEST),
+    ] {
+        let mut builder = FileBuilder::new();
+        builder.with_libver_bounds(low, high);
+        builder.create_dataset("d").with_data::<i32>(&[1]);
+        let bounded = File::from_bytes(builder.finish().unwrap()).unwrap();
+        assert_eq!(bounded.create_properties().unwrap().libver_bounds(), None);
+    }
+}
+
+#[rstest::rstest]
+#[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
+#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
+#[case::four_four(OffsetWidth::Four, LengthWidth::Four)]
+#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight)]
+#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
+#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
+#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
+fn file_create_properties_reads_and_round_trips_widths(
+    #[case] offset_width: OffsetWidth,
+    #[case] length_width: LengthWidth,
+) {
+    let expected = FileCreateProperties::new()
+        .with_offset_width(offset_width)
+        .with_length_width(length_width);
+    let mut builder = FileBuilder::new();
+    builder.with_create_properties(expected);
+    builder.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+
+    let read = file.create_properties().unwrap();
+    assert_eq!(read, expected);
+
+    let mut rebuilt = FileBuilder::new();
+    rebuilt.with_create_properties(read);
+    rebuilt.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
+    let file2 = File::from_bytes(rebuilt.finish().unwrap()).unwrap();
+    assert_eq!(file2.create_properties().unwrap(), read);
+}
+
+#[rstest::rstest]
+#[case::plain(0, 0)]
+#[case::userblock_512(512, 512)]
+#[case::userblock_4096(4096, 4096)]
+#[case::relocated_jammed(0, 512)]
+#[case::relocated_unjammed(512, 0)]
+fn file_create_properties_reads_effective_userblock_including_relocated_images(
+    #[case] stored_base: usize,
+    #[case] signature_offset: usize,
+) {
+    let mut builder = FileBuilder::new();
+    builder.with_userblock(UserblockSize::try_from(stored_base as u64).unwrap());
+    builder.create_dataset("d").with_data::<i32>(&[7, 8]);
+    let original = builder.finish().unwrap();
+
+    let mut image = vec![0_u8; signature_offset];
+    image.extend_from_slice(&original[stored_base..]);
+
+    let file = File::from_bytes(image).unwrap();
+    let expected_userblock = UserblockSize::try_from(signature_offset as u64).unwrap();
+    let read = file.create_properties().unwrap();
+    assert_eq!(
+        read,
+        FileCreateProperties::new().with_userblock(expected_userblock)
+    );
+
+    let mut rebuilt = FileBuilder::new();
+    rebuilt.with_create_properties(read);
+    rebuilt.create_dataset("d").with_data::<i32>(&[7, 8]);
+    let file2 = File::from_bytes(rebuilt.finish().unwrap()).unwrap();
+    assert_eq!(file2.create_properties().unwrap(), read);
+}
+
+#[rstest::rstest]
+#[case::absent(None)]
+#[case::none(Some(FileSpaceSettings::none()))]
+#[case::aggr(Some(FileSpaceSettings::aggr()))]
+#[case::fsm_aggr_default(Some(FileSpaceSettings::fsm_aggr().build()))]
+#[case::fsm_aggr_persistent(Some(
+    FileSpaceSettings::fsm_aggr()
+        .with_persistence(true)
+        .with_threshold(16)
+        .with_page_size(FileSpacePageSize::try_from(8192).unwrap())
+        .build()
+))]
+#[case::page_nonpersistent(Some(
+    FileSpaceSettings::page()
+        .with_persistence(false)
+        .with_threshold(4)
+        .with_page_size(FileSpacePageSize::DEFAULT)
+        .build()
+))]
+#[case::page_persistent(Some(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_threshold(64)
+        .with_page_size(FileSpacePageSize::try_from(8192).unwrap())
+        .build()
+))]
+fn file_create_properties_reads_and_round_trips_file_space_settings(
+    #[case] settings: Option<FileSpaceSettings>,
+) {
+    let mut expected = FileCreateProperties::new();
+    if let Some(settings) = settings {
+        expected = expected.with_file_space_settings(settings);
+    }
+    let mut builder = FileBuilder::new();
+    builder.with_create_properties(expected);
+    builder.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+
+    let read = file.create_properties().unwrap();
+    assert_eq!(
+        read.file_space_settings(),
+        file.file_space_settings().unwrap()
+    );
+    assert_eq!(read, expected);
+
+    let mut rebuilt = FileBuilder::new();
+    rebuilt.with_create_properties(read);
+    rebuilt.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
+    let file2 = File::from_bytes(rebuilt.finish().unwrap()).unwrap();
+    assert_eq!(file2.create_properties().unwrap(), read);
+}
+
+#[rstest::rstest]
+#[case::default_untracked(LinkPhaseChange::default(), CreationOrder::Untracked)]
+#[case::always_dense_tracked(LinkPhaseChange::AlwaysDense, CreationOrder::Tracked)]
+#[case::custom_indexed(LinkPhaseChange::from_constants::<12, 4>(), CreationOrder::Indexed)]
+#[case::one_way_indexed(LinkPhaseChange::from_constants::<10, 0>(), CreationOrder::Indexed)]
+fn file_create_properties_reads_and_round_trips_root_group_link_policies(
+    #[case] phase_change: LinkPhaseChange,
+    #[case] order: CreationOrder,
+) {
+    let expected = FileCreateProperties::new()
+        .with_root_group_link_phase_change(phase_change)
+        .with_root_group_link_creation_order(order);
+    let mut builder = FileBuilder::new();
+    builder
+        .with_root_group_link_phase_change(phase_change)
+        .with_root_group_link_creation_order(order);
+    builder.create_dataset("b").with_data::<i32>(&[2]);
+    builder.create_dataset("a").with_data::<i32>(&[1]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+
+    let read = file.create_properties().unwrap();
+    assert_eq!(
+        read.root_group_link_phase_change(),
+        file.root().link_phase_change().unwrap()
+    );
+    assert_eq!(
+        read.root_group_link_creation_order(),
+        file.root().link_creation_order().unwrap()
+    );
+    assert_eq!(read, expected);
+
+    let mut rebuilt = FileBuilder::new();
+    rebuilt.with_create_properties(read);
+    rebuilt.create_dataset("b").with_data::<i32>(&[2]);
+    rebuilt.create_dataset("a").with_data::<i32>(&[1]);
+    let file2 = File::from_bytes(rebuilt.finish().unwrap()).unwrap();
+    assert_eq!(file2.create_properties().unwrap(), read);
+}
+
+#[test]
+fn file_create_properties_reads_legacy_v0_and_v1_superblocks_and_v1_root_group() {
+    let v0_file = File::from_bytes(legacy::Fixture::SimpleDataset.build()).unwrap();
+    assert_eq!(v0_file.superblock().version(), SuperblockVersion::Zero);
+    assert_eq!(
+        v0_file.create_properties().unwrap(),
+        FileCreateProperties::new()
+    );
+
+    let widths = Widths::FOUR;
+    let placeholder = superblock::v0::Superblock::new(widths).version_1().build();
+    let mut image = Image::starting_with(&vec![0_u8; placeholder.len()]);
+    let mut segment = Segment::of_names(0, &[""]);
+    segment
+        .bytes
+        .resize(segment.bytes.len().next_multiple_of(8), 0);
+    segment.at = image.append_aligned(&segment.bytes, 8) as u64;
+    let heap_addr = image.append_aligned(&segment.header(widths), 8) as u64;
+    let tree = btree_v1::node_with_group_keys(btree_v1::NodeType::GROUP, 0, &[0], &[], widths);
+    let tree_addr = image.append_aligned(&tree, 8) as u64;
+    let mut table = u32::try_from(tree_addr).unwrap().to_le_bytes().to_vec();
+    table.extend_from_slice(&u32::try_from(heap_addr).unwrap().to_le_bytes());
+    let root_addr = image.append_aligned(
+        &v1::Header::new()
+            .message(Message::new(MessageType::SYMBOL_TABLE, &table))
+            .build(),
+        8,
+    ) as u64;
+    let eof = image.as_bytes().len() as u64;
+    image.place(
+        0,
+        &superblock::v0::Superblock::new(widths)
+            .version_1()
+            .root_group(0, root_addr)
+            .eof_address(eof)
+            .build(),
+    );
+    let v1_file = File::from_bytes(image.build()).unwrap();
+    assert_eq!(v1_file.superblock().version(), SuperblockVersion::One);
+    assert_eq!(
+        v1_file.create_properties().unwrap(),
+        FileCreateProperties::new()
+            .with_offset_width(OffsetWidth::Four)
+            .with_length_width(LengthWidth::Four)
+    );
+}
+
+#[test]
+fn file_create_properties_matches_across_all_backends_and_rejects_closed_handles() {
+    let expected = FileCreateProperties::new()
+        .with_offset_width(OffsetWidth::Four)
+        .with_length_width(LengthWidth::Eight)
+        .with_userblock(UserblockSize::try_from(4096).unwrap())
+        .with_file_space_settings(
+            FileSpaceSettings::page()
+                .with_persistence(true)
+                .with_threshold(32)
+                .with_page_size(FileSpacePageSize::DEFAULT)
+                .build(),
+        )
+        .with_root_group_link_phase_change(LinkPhaseChange::from_constants::<12, 4>())
+        .with_root_group_link_creation_order(CreationOrder::Indexed);
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("all-backends.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_create_properties(expected);
+    builder
+        .create_dataset("values")
+        .with_data::<i32>(&[1, 2, 3]);
+    builder.write(&path).unwrap();
+
+    for backend in [
+        ReadBackend::Bytes,
+        ReadBackend::Buffered,
+        ReadBackend::Source,
+        ReadBackend::Streaming,
+    ] {
+        let file = backend.open(&path).unwrap();
+        assert_eq!(file.create_properties().unwrap(), expected);
+        let closed = file.clone();
+        file.close().unwrap();
+        let err = closed.create_properties().unwrap_err();
+        assert!(matches!(err, Error::FileClosed), "{err:?}");
+    }
+
+    let rw = File::open_rw(&path).unwrap();
+    assert_eq!(rw.create_properties().unwrap(), expected);
+    rw.root()
+        .create_dataset("staged", |dataset| {
+            dataset.with_data::<i32>(&[4, 5]);
+        })
+        .unwrap();
+    assert_eq!(rw.create_properties().unwrap(), expected);
+    rw.commit().unwrap();
+    assert_eq!(rw.create_properties().unwrap(), expected);
+    let closed_rw = rw.clone();
+    rw.close().unwrap();
+    let err = closed_rw.create_properties().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+
+    let swmr = File::open_swmr(&path).unwrap();
+    assert_eq!(swmr.create_properties().unwrap(), expected);
+    let closed_swmr = swmr.clone();
+    swmr.close().unwrap();
+    let err = closed_swmr.create_properties().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+
+    directory.close().unwrap();
+}
+
+#[test]
+fn file_create_properties_round_trips_combined_configuration() {
+    let expected = FileCreateProperties::new()
+        .with_offset_width(OffsetWidth::Four)
+        .with_length_width(LengthWidth::Two)
+        .with_userblock(UserblockSize::try_from(4096).unwrap())
+        .with_file_space_settings(
+            FileSpaceSettings::page()
+                .with_persistence(true)
+                .with_threshold(16)
+                .with_page_size(FileSpacePageSize::DEFAULT)
+                .build(),
+        )
+        .with_root_group_link_phase_change(LinkPhaseChange::AlwaysDense)
+        .with_root_group_link_creation_order(CreationOrder::Indexed);
+
+    let mut first_builder = FileBuilder::new();
+    first_builder.with_create_properties(expected);
+    first_builder
+        .create_dataset("values")
+        .with_data::<i32>(&[10, 20, 30]);
+    let file1 = File::from_bytes(first_builder.finish().unwrap()).unwrap();
+    let props = file1.create_properties().unwrap();
+    assert_eq!(props, expected);
+
+    let mut second_builder = FileBuilder::new();
+    second_builder.with_create_properties(props);
+    second_builder
+        .create_dataset("values")
+        .with_data::<i32>(&[10, 20, 30]);
+    let file2 = File::from_bytes(second_builder.finish().unwrap()).unwrap();
+    assert_eq!(file2.create_properties().unwrap(), props);
+}
+
+#[rstest::rstest]
+#[case::without_extension(None)]
+#[case::with_extension(Some(FileSpaceSettings::fsm_aggr().with_persistence(true).build()))]
+fn file_create_properties_parses_root_header_once(#[case] settings: Option<FileSpaceSettings>) {
+    let mut builder = FileBuilder::new();
+    builder
+        .with_root_group_link_phase_change(LinkPhaseChange::from_constants::<12, 4>())
+        .with_root_group_link_creation_order(CreationOrder::Indexed);
+    if let Some(settings) = settings {
+        builder.with_file_space_settings(settings);
+    }
+    builder.create_dataset("a").with_data::<i32>(&[1]);
+    let bytes = builder.finish().unwrap();
+
+    let source = SharedSource::new(CountingSource::new(MemorySource::new(bytes)));
+    let file = File::from_source(source.clone()).unwrap();
+
+    source.reset();
+    let _ = file.create_properties().unwrap();
+    let combined_reads = source.read_count();
+    let combined_bytes = source.bytes_read();
+
+    source.reset();
+    let _ = file.file_space_settings().unwrap();
+    let fs_reads = source.read_count();
+    let fs_bytes = source.bytes_read();
+
+    source.reset();
+    let _ = file.root().link_phase_change().unwrap();
+    let phase_reads = source.read_count();
+    let phase_bytes = source.bytes_read();
+
+    source.reset();
+    let _ = file.root().link_creation_order().unwrap();
+    let order_reads = source.read_count();
+
+    assert!(phase_reads > 0);
+    assert!(order_reads > 0);
+    assert_eq!(combined_reads, fs_reads + phase_reads);
+    assert_eq!(combined_bytes, fs_bytes + phase_bytes);
+    assert!(combined_reads < fs_reads + phase_reads + order_reads);
 }

@@ -25,6 +25,7 @@ use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 
 use super::read_section::ReadSection;
 use crate::LinkPhaseChange;
+use crate::creation_order::CreationOrder;
 use crate::error::{Error, FormatError};
 use crate::filter_pipeline::FilterPipeline;
 use crate::layout_info::{Filter, FilterExt as _};
@@ -114,6 +115,22 @@ impl<'a> HeaderMessages<'a> {
                 DataLayoutBody::VirtualHeader(_) => DataLayout::Virtual,
             },
         )
+    }
+
+    pub(super) fn link_phase_change(&self) -> Result<LinkPhaseChange, Error> {
+        Ok(LinkPhaseChange::from_group_phase_change(
+            self.group_info()?.phase_change(),
+        ))
+    }
+
+    pub(super) fn link_creation_order(&self) -> Result<CreationOrder, Error> {
+        if self.header.is_v1_group() {
+            return Ok(CreationOrder::Untracked);
+        }
+        let Some(info) = self.link_info()? else {
+            return Ok(CreationOrder::Untracked);
+        };
+        Ok(CreationOrder::from_link_info(&info)?)
     }
 
     /// Reads Group Info, using defaults when the header omits the message.

@@ -72,6 +72,7 @@ mod extensible_array_chunks;
 mod extensible_array_placement;
 mod external_storage;
 mod file_builder_sector_placement;
+mod file_create_properties;
 mod file_locking;
 mod file_space;
 mod file_space_admission;

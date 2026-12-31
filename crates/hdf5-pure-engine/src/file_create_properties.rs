@@ -48,10 +48,12 @@ use crate::link_phase_change::LinkPhaseChange;
 /// written, so [`with_libver_bounds`](Self::with_libver_bounds) lives here with
 /// the other write-time settings, outside `FileAccessProperties`.
 ///
-/// Pass it to `FileBuilder::with_create_properties`
-/// or `File::create_with_options`. The
-/// equivalent `FileBuilder` methods set the same fields one
-/// at a time and interoperate freely with this.
+/// Pass it to [`FileBuilder::with_create_properties`](crate::FileBuilder::with_create_properties)
+/// or `File::create_with_options`, and read an open file's stored creation properties with
+/// [`File::create_properties`](crate::File::create_properties) (`H5Fget_create_plist`), which leaves
+/// [`libver_bounds`](Self::libver_bounds) as `None`. The equivalent
+/// [`FileBuilder`](crate::FileBuilder) methods set the same fields one at a time and interoperate
+/// freely with this.
 ///
 /// Address and length widths are independent and default to eight bytes each. The typed setters
 /// support 2, 4, or 8 bytes. The writer reports an error if file content or allocation cannot fit

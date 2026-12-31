@@ -287,8 +287,15 @@ pub fn libhdf5_create_with_widths_and_space(
         .unwrap()
 }
 
+/// Creates a native file at `path` with the root group's link phase-change thresholds set on its
+/// file-creation property list.
+///
+/// # Panics
+///
+/// Panics if `path` is not valid UTF-8 or contains a NUL byte, or if libhdf5 rejects the
+/// property lists or cannot create `path`.
 #[cfg(feature = "__libhdf5-1.10")]
-pub(crate) fn create_with_root_link_phase_change(
+pub fn create_with_root_link_phase_change(
     path: &Path,
     builder: &mut libhdf5::FileBuilder,
     thresholds: (u32, u32),

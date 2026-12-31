@@ -12,8 +12,10 @@ use hdf5_pure_format::__private::Narrow as _;
 /// The creation-order tracking and indexing policy for links in a group.
 ///
 /// The writer stores this policy in the flags of the group's version 0 Link Info message, defined
-/// in "The Link Info Message" of the [format specification, version 4.0][link-info], and
-/// [`Group::link_creation_order`][read] reads it from an open group. When tracking is enabled,
+/// in "The Link Info Message" of the [format specification, version 4.0][link-info].
+/// [`Group::link_creation_order`][read] reads it from an open group, and
+/// [`File::create_properties`](crate::File::create_properties) includes the root group's policy in
+/// the returned [`FileCreateProperties`](crate::FileCreateProperties). When tracking is enabled,
 /// the writer assigns each link a zero-based creation-order value in the order links are attached
 /// to the group and stores that value in its version 1 Link message, defined in "The Link
 /// Message" of the [format specification, version 4.0][link].

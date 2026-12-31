@@ -6,18 +6,26 @@ use core::num::NonZeroU32;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
+use hdf5_pure_core::FileSpacePageSize;
+use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FilterId;
 use hdf5_pure_core::FixedAscii;
+use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::DataLayout;
 use rstest::rstest;
 
 #[cfg(feature = "std")]
 use super::{Dataset, DatasetAccessProperties, Group, Object};
 use super::{File, FileAccessProperties};
+use crate::LinkPhaseChange;
 use crate::chunk_cache::ChunkCacheConfig;
+use crate::creation_order::CreationOrder;
 use crate::edit::{PersistedFreeSpacePolicy, WriteEngine};
 use crate::error::{Error, FormatError};
+use crate::file_create_properties::FileCreateProperties;
 use crate::image::InMemoryBackend;
 use crate::layout_info::{Filter, FilterParameters};
 use crate::source::{BytesSource, MetadataCacheConfig};
@@ -716,6 +724,65 @@ fn dataset_filter_pipeline_returns_stored_and_staged_filters_in_order() {
 
     file.commit().unwrap();
     assert_eq!(staged_dataset.filter_pipeline().unwrap(), stored);
+}
+
+#[rstest]
+#[case::bytes(MetadataOpenMode::Bytes)]
+#[case::source_uncached(MetadataOpenMode::SourceUncached)]
+#[case::edit(MetadataOpenMode::Edit)]
+fn file_create_properties_round_trips_and_rejects_closed_handle_in_no_std(
+    #[case] mode: MetadataOpenMode,
+) {
+    let expected = FileCreateProperties::new()
+        .with_offset_width(OffsetWidth::Four)
+        .with_length_width(LengthWidth::Two)
+        .with_userblock(UserblockSize::MIN)
+        .with_file_space_settings(
+            FileSpaceSettings::fsm_aggr()
+                .with_persistence(true)
+                .with_threshold(16)
+                .with_page_size(FileSpacePageSize::try_from(8192).unwrap())
+                .build(),
+        )
+        .with_root_group_link_phase_change(LinkPhaseChange::from_constants::<12, 4>())
+        .with_root_group_link_creation_order(CreationOrder::Indexed);
+
+    let mut builder = FileBuilder::new();
+    builder.with_create_properties(expected);
+    builder
+        .create_dataset("values")
+        .with_data::<i32>(&[1, 2, 3]);
+    let bytes = builder.finish().unwrap();
+
+    let file = match mode {
+        MetadataOpenMode::Bytes => File::from_bytes(bytes).unwrap(),
+        MetadataOpenMode::SourceUncached => File::from_source(BytesSource::new(bytes)).unwrap(),
+        MetadataOpenMode::Edit => {
+            let engine = WriteEngine::open_storage(
+                InMemoryBackend::from_vec(bytes),
+                MetadataCacheConfig::default(),
+                PersistedFreeSpacePolicy::Strict,
+            )
+            .unwrap();
+            File::from_test_edit_session(engine, FileAccessProperties::new()).unwrap()
+        }
+    };
+
+    let read = file.create_properties().unwrap();
+    assert_eq!(read, expected);
+
+    let mut rebuilt = FileBuilder::new();
+    rebuilt.with_create_properties(read);
+    rebuilt
+        .create_dataset("values")
+        .with_data::<i32>(&[1, 2, 3]);
+    let reopened = File::from_bytes(rebuilt.finish().unwrap()).unwrap();
+    assert_eq!(reopened.create_properties().unwrap(), read);
+
+    let closed_handle = file.clone();
+    file.close().unwrap();
+    let closed_err = closed_handle.create_properties().unwrap_err();
+    assert!(matches!(closed_err, Error::FileClosed), "{closed_err:?}");
 }
 
 #[cfg(feature = "std")]

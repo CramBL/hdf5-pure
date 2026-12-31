@@ -327,6 +327,11 @@ fn a_root_that_is_not_a_group_reports_an_empty_path() {
         matches!(&got, Err(Error::NotAGroup(p)) if p.is_empty()),
         "a root that is not a group must refuse, got {got:?}"
     );
+    let properties = file.create_properties();
+    assert!(
+        matches!(&properties, Err(Error::NotAGroup(p)) if p.is_empty()),
+        "expected NotAGroup with empty path from create_properties, got {properties:?}"
+    );
 }
 
 // Adding the nonzero base to the rewritten child address overflows `u64`.

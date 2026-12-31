@@ -40,7 +40,6 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
-#[cfg(test)]
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_core::VariableLengthType;
 use hdf5_pure_core::VlenStringReadOptions;
@@ -117,7 +116,6 @@ use crate::edit::SyncPolicy;
 use crate::edit::WriteEngine;
 use crate::element::H5Element;
 use crate::error::{Error, FormatError};
-#[cfg(doc)]
 use crate::file_create_properties::FileCreateProperties;
 use crate::file_lock::{self, FileLocking, OpenIntent, OpenTarget, WriteMarkPolicy};
 use crate::file_space_info::FileSpaceInfo;
@@ -131,7 +129,6 @@ use crate::layout_info::{
     Chunk, ChunkExt as _, ChunkIndex, ChunkIndexExt as _, ContiguousStorage, Filter, Layout,
 };
 use crate::libver::LibVer;
-use crate::link_phase_change::LinkPhaseChangeExt as _;
 use crate::object_path::{ObjectPath, ObjectPathBuf, PathComponent, PathComponentBuf};
 #[cfg(not(feature = "std"))]
 use crate::source::BytesSource;
@@ -1557,6 +1554,35 @@ impl FileInner {
         Ok(file)
     }
 
+    fn create_properties(&self) -> Result<FileCreateProperties, Error> {
+        self.try_with_read_section(|section| {
+            let widths = section.format_widths();
+            let userblock =
+                UserblockSize::try_from(section.source().address_map().effective_base().get())?;
+            let file_space_settings = self
+                .parse_file_space_info_in(section)?
+                .map(|info| info.settings());
+            let root_address = section.root_address()?;
+            let root_header = section.parse_header(root_address)?;
+            if !root_header.is_group() {
+                return Err(Error::NotAGroup(String::new()));
+            }
+            let messages = section.messages(&root_header);
+            let link_phase_change = messages.link_phase_change()?;
+            let link_creation_order = messages.link_creation_order()?;
+            let mut properties = FileCreateProperties::new()
+                .with_offset_width(widths.offsets)
+                .with_length_width(widths.lengths)
+                .with_userblock(userblock)
+                .with_root_group_link_phase_change(link_phase_change)
+                .with_root_group_link_creation_order(link_creation_order);
+            if let Some(settings) = file_space_settings {
+                properties = properties.with_file_space_settings(settings);
+            }
+            Ok(properties)
+        })
+    }
+
     /// Parses the File Space Info message from the superblock extension, or returns `None` if the
     /// file has no superblock extension or the extension holds no such message.
     ///
@@ -1566,28 +1592,33 @@ impl FileInner {
     /// not parse, such as [`FormatError::InvalidFileSpacePageSize`] for a page size outside
     /// 512 bytes to 1 GiB.
     fn parse_file_space_info(&self) -> Result<Option<FileSpaceInfo>, Error> {
-        self.try_with_read_section(|section| {
-            if let Some(engine) = section.engine() {
-                return Ok(engine.parse_file_space_info()?);
-            }
-            let Some(rel) = section.superblock().superblock_extension_address() else {
-                return Ok(None);
-            };
-            if rel.is_undefined(self.widths.offsets) {
-                return Ok(None);
-            }
-            let abs = self.address_map().to_physical(rel)?.get();
-            let header = section.parse_header(abs)?;
-            let Some((_, body)) = header
-                .message_bodies()
-                .find(|(msg, _)| msg.msg_type == MessageType::FILE_SPACE_INFO)
-            else {
-                return Ok(None);
-            };
-            Ok(Some(
-                body.decode::<FileSpaceInfo>(self.widths)?.into_value(),
-            ))
-        })
+        self.try_with_read_section(|section| self.parse_file_space_info_in(section))
+    }
+
+    fn parse_file_space_info_in(
+        &self,
+        section: &ReadSection<'_>,
+    ) -> Result<Option<FileSpaceInfo>, Error> {
+        if let Some(engine) = section.engine() {
+            return Ok(engine.parse_file_space_info()?);
+        }
+        let Some(rel) = section.superblock().superblock_extension_address() else {
+            return Ok(None);
+        };
+        if rel.is_undefined(self.widths.offsets) {
+            return Ok(None);
+        }
+        let abs = self.address_map().to_physical(rel)?.get();
+        let header = section.parse_header(abs)?;
+        let Some((_, body)) = header
+            .message_bodies()
+            .find(|(msg, _)| msg.msg_type == MessageType::FILE_SPACE_INFO)
+        else {
+            return Ok(None);
+        };
+        Ok(Some(
+            body.decode::<FileSpaceInfo>(self.widths)?.into_value(),
+        ))
     }
 
     /// Reads the shared-message master table from the superblock extension, retrying checksum mismatches on a SWMR backend.
@@ -2758,6 +2789,56 @@ impl File {
     /// An open without options, such as `File::open`, has [`FileAccessProperties::new`].
     pub fn access_properties(&self) -> FileAccessProperties {
         self.inner.access_properties()
+    }
+
+    /// Returns the file-creation properties read from this file's stored metadata.
+    ///
+    /// Populates the address and length widths from the superblock, the effective userblock size
+    /// from the image's signature offset (including relocated images), any File Space Info
+    /// settings from the superblock extension, and the root group's link phase-change thresholds
+    /// and link creation-order policy. Leaves [`FileCreateProperties::libver_bounds`] as `None`,
+    /// because write-time library-version bounds are not stored on disk. Inspect the on-disk
+    /// format version with [`Self::libver_bound`] or [`Self::superblock`].
+    ///
+    /// Uses [`LinkPhaseChange::default`] when Group Info is absent, and
+    /// [`CreationOrder::Untracked`] for a version 1 symbol-table root group or when Link Info is
+    /// absent. Works with buffered, streaming, and editing handles. Editing handles read the
+    /// published metadata, excluding staged edits. libhdf5 reads a file's creation properties
+    /// through `H5Fget_create_plist`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::FileClosed`] if the file was closed with [`Self::close`], or
+    /// [`Error::NotAGroup`] with an empty path if the root object is not a group.
+    ///
+    /// Returns [`Error::Format`] if the effective base is not a valid [`UserblockSize`], if the
+    /// superblock extension or its File Space Info message is malformed or unreadable, if the
+    /// root object header or its Group Info or Link Info messages fail to parse (including
+    /// [`FormatError::DuplicateGroupInfo`], [`FormatError::DuplicateLinkInfo`],
+    /// [`FormatError::LinkCreationOrderIndexedWithoutTracking`], and
+    /// [`FormatError::InvalidLinkCreationOrderCounter`]), or if a source read fails.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_engine::{
+    ///     CreationOrder, File, FileBuilder, FileCreateProperties, LinkPhaseChange,
+    /// };
+    ///
+    /// let expected = FileCreateProperties::new()
+    ///     .with_root_group_link_phase_change(LinkPhaseChange::AlwaysDense)
+    ///     .with_root_group_link_creation_order(CreationOrder::Indexed);
+    /// let mut builder = FileBuilder::new();
+    /// builder.with_create_properties(expected);
+    /// builder.create_dataset("values").with_data(&[1_i32, 2, 3]);
+    /// let file = File::from_bytes(builder.finish()?)?;
+    ///
+    /// assert_eq!(file.create_properties()?, expected);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    #[doc(alias = "H5Fget_create_plist")]
+    pub fn create_properties(&self) -> Result<FileCreateProperties, Error> {
+        self.inner.create_properties()
     }
 
     /// What this file's metadata cache has done, and what it is holding.
@@ -3935,9 +4016,7 @@ impl Group {
             if !header.is_group() {
                 return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
             }
-            Ok(LinkPhaseChange::from_group_phase_change(
-                section.messages(header).group_info()?.phase_change(),
-            ))
+            section.messages(header).link_phase_change()
         })
     }
 
@@ -3980,13 +4059,7 @@ impl Group {
             if !header.is_group() {
                 return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
             }
-            if header.is_v1_group() {
-                return Ok(CreationOrder::Untracked);
-            }
-            let Some(info) = section.messages(header).link_info()? else {
-                return Ok(CreationOrder::Untracked);
-            };
-            Ok(CreationOrder::from_link_info(&info)?)
+            section.messages(header).link_creation_order()
         })
     }
 
