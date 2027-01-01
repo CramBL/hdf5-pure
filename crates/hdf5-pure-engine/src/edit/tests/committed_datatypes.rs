@@ -1306,7 +1306,7 @@ fn dense_link_edit_without_attr_edits_preserves_heap_shared_with_dense_attribute
         addr
     };
 
-    let (chunk_start, chunk_len, link_heap_addr, attr_info_offset) = {
+    let (chunk_start, chunk_len, link_heap_addr, attr_body) = {
         let engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
         let chunks = object_header::read_header_chunks(
             engine.image(),
@@ -1339,21 +1339,20 @@ fn dense_link_edit_without_attr_edits_preserves_heap_shared_with_dense_attribute
         }
         let chunk_start = usize::try_from(span.start().get()).unwrap();
         let chunk_len = usize::try_from(span.length()).unwrap();
-        let raw = fs::read(&path).unwrap();
-        let attr_body = attr_info_body.unwrap();
-        let rel_pos = raw[chunk_start..chunk_start + chunk_len]
-            .windows(attr_body.len())
-            .position(|window| window == attr_body.as_slice())
-            .unwrap();
         (
             chunk_start,
             chunk_len,
             link_heap.unwrap(),
-            chunk_start + rel_pos,
+            attr_info_body.unwrap(),
         )
     };
 
     let mut raw = fs::read(&path).unwrap();
+    let rel_pos = raw[chunk_start..chunk_start + chunk_len]
+        .windows(attr_body.len())
+        .position(|window| window == attr_body.as_slice())
+        .unwrap();
+    let attr_info_offset = chunk_start + rel_pos;
     let info = AttributeInfoMessage::decode_prefix(
         &raw[attr_info_offset..chunk_start + chunk_len - 4],
         OffsetWidth::Eight,
@@ -1620,6 +1619,7 @@ fn create_dataset_with_committed_datatype_and_attrs_across_layouts_and_same_comm
     let ext_a = reopened.dataset("ext_attr_only").unwrap();
     assert_eq!(ext_a.read::<i32>().unwrap(), [10, 20, 30, 40, 50, 60]);
     assert_eq!(ext_a.attrs().unwrap()["a_existing"], AttrValue::I32(5));
+    drop((contig, contig_empty, nested, unalloc, ext_c, ext_a));
     reopened.close().unwrap();
     dir.close().unwrap();
 }
