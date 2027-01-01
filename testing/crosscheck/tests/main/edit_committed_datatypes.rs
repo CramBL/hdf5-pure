@@ -3,8 +3,8 @@
 use std::fs;
 
 use hdf5_pure::{
-    AttrValue, CharacterSet, CreationOrder, Datatype, Error, File, FileBuilder, LinkPhaseChange,
-    StringPadding, VariableLengthType,
+    AttrValue, CharacterSet, CreationOrder, Datatype, DeflateLevel, Error, File, FileBuilder,
+    FileSpaceSettings, LinkPhaseChange, StringPadding, VariableLengthType,
 };
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::{
@@ -327,5 +327,215 @@ fn open_rw_fails_closed_when_deleting_libhdf5_object_with_sohm_shared_attribute(
     );
     file.close().unwrap();
     assert_eq!(fs::read(&path).unwrap(), before);
+    dir.close().unwrap();
+}
+
+#[rstest]
+#[case::compact(false)]
+#[case::dense(true)]
+fn libhdf5_reads_in_place_created_datasets_with_committed_datatypes_and_tracks_deletion_refcounts(
+    #[case] dense: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("native-in-place-committed-ds.h5");
+    let vlen_utf8 = Datatype::from(VariableLengthType::string(
+        StringPadding::NullTerminate,
+        CharacterSet::Utf8,
+    ));
+
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
+    builder.commit_datatype("existing_i32", Datatype::i32());
+    builder.commit_datatype("anon_f64", Datatype::f64());
+    builder.write(&path).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    file.root()
+        .commit_datatype("staged_f64", Datatype::f64())
+        .unwrap();
+    file.root()
+        .commit_datatype("staged_vstr", vlen_utf8)
+        .unwrap();
+
+    file.root()
+        .create_dataset("contig", |ds| {
+            ds.with_data::<i32>(&[10, 20, 30])
+                .with_committed_datatype("existing_i32")
+                .set_attr_committed("a_existing", AttrValue::I32(7), "/existing_i32")
+                .set_attr_committed("a_staged", AttrValue::F64(3.25), "staged_f64")
+                .set_attr_committed(
+                    "a_vstr",
+                    AttrValue::VarLenString("contig vlen".into()),
+                    "staged_vstr",
+                );
+            if dense {
+                for i in 0..8_i32 {
+                    ds.set_attr(&format!("pad_{i}"), AttrValue::I32(i));
+                }
+            }
+        })
+        .unwrap();
+
+    file.root()
+        .create_dataset("contig_empty", |ds| {
+            ds.with_unallocated_storage(Datatype::f64(), &[0])
+                .with_committed_datatype("/staged_f64");
+        })
+        .unwrap();
+
+    file.root()
+        .create_dataset("chunked_anon", |ds| {
+            ds.with_data::<f64>(&[1.5, 2.5, 3.5, 4.5])
+                .with_chunks(&[2])
+                .with_deflate(DeflateLevel::Six)
+                .with_committed_datatype("anon_f64")
+                .set_attr_committed("a_anon", AttrValue::F64(9.25), "anon_f64");
+            if dense {
+                for i in 0..9_i32 {
+                    ds.set_attr(&format!("pad_{i}"), AttrValue::I32(i));
+                }
+            }
+        })
+        .unwrap();
+
+    file.root()
+        .create_group_with("nested", |group| {
+            group.create_dataset("chunked", |ds| {
+                ds.with_data::<f64>(&[10.0, 20.0])
+                    .with_chunks(&[2])
+                    .with_fletcher32()
+                    .with_committed_datatype("staged_f64")
+                    .set_attr_committed("a_existing", AttrValue::I32(11), "existing_i32")
+                    .set_attr_committed(
+                        "a_vstr",
+                        AttrValue::VarLenString("nested vlen".into()),
+                        "staged_vstr",
+                    );
+                if dense {
+                    for i in 0..9_i32 {
+                        ds.set_attr(&format!("pad_{i}"), AttrValue::I32(i));
+                    }
+                }
+            });
+        })
+        .unwrap();
+
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let native = libhdf5::File::open(&path).unwrap();
+    assert_eq!(
+        native.loc_info_by_name("existing_i32").unwrap().num_links,
+        4
+    );
+    assert_eq!(native.loc_info_by_name("anon_f64").unwrap().num_links, 3);
+    assert_eq!(native.loc_info_by_name("staged_f64").unwrap().num_links, 4);
+    assert_eq!(native.loc_info_by_name("staged_vstr").unwrap().num_links, 3);
+
+    let contig = native.dataset("contig").unwrap();
+    assert!(contig.dtype().unwrap().is_committed());
+    assert_eq!(
+        contig.dtype().unwrap().to_descriptor().unwrap(),
+        TypeDescriptor::Integer(IntSize::U4)
+    );
+    assert_eq!(
+        contig.read_1d::<i32>().unwrap().as_slice(),
+        Some(&[10, 20, 30][..])
+    );
+    let a_existing = contig.attr("a_existing").unwrap();
+    assert!(a_existing.dtype().unwrap().is_committed());
+    assert_eq!(a_existing.read_scalar::<i32>().unwrap(), 7);
+    let a_staged = contig.attr("a_staged").unwrap();
+    assert!(a_staged.dtype().unwrap().is_committed());
+    assert_eq!(a_staged.read_scalar::<f64>().unwrap(), 3.25);
+    let a_vstr = contig.attr("a_vstr").unwrap();
+    assert!(a_vstr.dtype().unwrap().is_committed());
+    assert_eq!(
+        a_vstr.read_scalar::<VarLenUnicode>().unwrap().as_str(),
+        "contig vlen"
+    );
+    drop((a_existing, a_staged, a_vstr, contig));
+
+    let contig_empty = native.dataset("contig_empty").unwrap();
+    assert!(contig_empty.dtype().unwrap().is_committed());
+    assert_eq!(
+        contig_empty.dtype().unwrap().to_descriptor().unwrap(),
+        TypeDescriptor::Float(FloatSize::U8)
+    );
+    assert!(contig_empty.read_1d::<f64>().unwrap().is_empty());
+    drop(contig_empty);
+
+    let chunked_anon = native.dataset("chunked_anon").unwrap();
+    assert!(chunked_anon.dtype().unwrap().is_committed());
+    assert_eq!(
+        chunked_anon.read_1d::<f64>().unwrap().as_slice(),
+        Some(&[1.5, 2.5, 3.5, 4.5][..])
+    );
+    let a_anon = chunked_anon.attr("a_anon").unwrap();
+    assert!(a_anon.dtype().unwrap().is_committed());
+    assert_eq!(a_anon.read_scalar::<f64>().unwrap(), 9.25);
+    drop((a_anon, chunked_anon));
+
+    let nested = native.dataset("nested/chunked").unwrap();
+    assert!(nested.dtype().unwrap().is_committed());
+    assert_eq!(
+        nested.read_1d::<f64>().unwrap().as_slice(),
+        Some(&[10.0, 20.0][..])
+    );
+    let nested_vstr = nested.attr("a_vstr").unwrap();
+    assert!(nested_vstr.dtype().unwrap().is_committed());
+    assert_eq!(
+        nested_vstr.read_scalar::<VarLenUnicode>().unwrap().as_str(),
+        "nested vlen"
+    );
+    drop((nested_vstr, nested));
+    native.close().unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    file.root().delete("anon_f64").unwrap();
+    file.root().delete("contig").unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let native = libhdf5::File::open(&path).unwrap();
+    assert_eq!(
+        native.loc_info_by_name("existing_i32").unwrap().num_links,
+        2
+    );
+    assert_eq!(native.loc_info_by_name("staged_f64").unwrap().num_links, 3);
+    assert_eq!(native.loc_info_by_name("staged_vstr").unwrap().num_links, 2);
+    absence::assert_libhdf5_absent(&native.dataset("contig").unwrap_err(), "contig");
+    absence::assert_libhdf5_absent(&native.dataset("anon_f64").unwrap_err(), "anon_f64");
+    let chunked_anon = native.dataset("chunked_anon").unwrap();
+    assert!(chunked_anon.dtype().unwrap().is_committed());
+    assert_eq!(
+        chunked_anon.read_1d::<f64>().unwrap().as_slice(),
+        Some(&[1.5, 2.5, 3.5, 4.5][..])
+    );
+    drop(chunked_anon);
+    native.close().unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    let free_before = file.reusable_space_stats().unwrap().reusable_free_bytes();
+    file.root().delete("chunked_anon").unwrap();
+    file.commit().unwrap();
+    let free_after = file.reusable_space_stats().unwrap().reusable_free_bytes();
+    assert!(
+        free_after > free_before,
+        "expected anonymous committed datatype reclamation after deleting last dataset: \
+         before={free_before}, after={free_after}"
+    );
+    file.close().unwrap();
+
+    oracle::assert_persisted_sections(&path);
+    let native = libhdf5::File::open(&path).unwrap();
+    absence::assert_libhdf5_absent(&native.dataset("chunked_anon").unwrap_err(), "chunked_anon");
+    assert_eq!(
+        native.loc_info_by_name("existing_i32").unwrap().num_links,
+        2
+    );
+    assert_eq!(native.loc_info_by_name("staged_f64").unwrap().num_links, 3);
+    assert_eq!(native.loc_info_by_name("staged_vstr").unwrap().num_links, 2);
+    native.close().unwrap();
     dir.close().unwrap();
 }
