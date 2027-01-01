@@ -23,6 +23,7 @@ pub fn collect_exact_size<T>(
     clippy::missing_errors_doc,
     reason = "workspace-private fallible allocation helper behind #[doc(hidden)] __private"
 )]
+#[inline]
 pub fn zeroed_bytes(len: usize) -> Result<Vec<u8>, FormatError> {
     filled_vec(len, 0)
 }
@@ -167,9 +168,13 @@ pub fn extend_vec_from_slice<T: Clone>(vec: &mut Vec<T>, slice: &[T]) -> Result<
     reason = "workspace-private fallible allocation helper behind #[doc(hidden)] __private"
 )]
 pub fn reserve_vec_exact<T>(vec: &mut Vec<T>, additional: usize) -> Result<(), FormatError> {
-    let values = vec.len().saturating_add(additional);
-    vec.try_reserve_exact(additional)
-        .map_err(|source| FormatError::AllocationFailed { values, source })
+    if let Err(source) = vec.try_reserve_exact(additional) {
+        return Err(FormatError::AllocationFailed {
+            values: vec.len().saturating_add(additional),
+            source,
+        });
+    }
+    Ok(())
 }
 
 #[expect(
@@ -177,15 +182,20 @@ pub fn reserve_vec_exact<T>(vec: &mut Vec<T>, additional: usize) -> Result<(), F
     reason = "workspace-private fallible allocation helper behind #[doc(hidden)] __private"
 )]
 pub fn reserve_vec<T>(vec: &mut Vec<T>, additional: usize) -> Result<(), FormatError> {
-    let values = vec.len().saturating_add(additional);
-    vec.try_reserve(additional)
-        .map_err(|source| FormatError::AllocationFailed { values, source })
+    if let Err(source) = vec.try_reserve(additional) {
+        return Err(FormatError::AllocationFailed {
+            values: vec.len().saturating_add(additional),
+            source,
+        });
+    }
+    Ok(())
 }
 
 #[expect(
     clippy::missing_errors_doc,
     reason = "workspace-private fallible allocation helper behind #[doc(hidden)] __private"
 )]
+#[inline]
 pub fn string_with_exact_capacity(capacity: usize) -> Result<String, FormatError> {
     let mut string = String::new();
     reserve_string_exact(&mut string, capacity)?;
@@ -196,6 +206,7 @@ pub fn string_with_exact_capacity(capacity: usize) -> Result<String, FormatError
     clippy::missing_errors_doc,
     reason = "workspace-private fallible allocation helper behind #[doc(hidden)] __private"
 )]
+#[inline]
 pub fn string_with_capacity(capacity: usize) -> Result<String, FormatError> {
     let mut string = String::new();
     reserve_string(&mut string, capacity)?;
@@ -206,22 +217,30 @@ pub fn string_with_capacity(capacity: usize) -> Result<String, FormatError> {
     clippy::missing_errors_doc,
     reason = "workspace-private fallible allocation helper behind #[doc(hidden)] __private"
 )]
+#[inline]
 pub fn reserve_string_exact(string: &mut String, additional: usize) -> Result<(), FormatError> {
-    let values = string.len().saturating_add(additional);
-    string
-        .try_reserve_exact(additional)
-        .map_err(|source| FormatError::AllocationFailed { values, source })
+    if let Err(source) = string.try_reserve_exact(additional) {
+        return Err(FormatError::AllocationFailed {
+            values: string.len().saturating_add(additional),
+            source,
+        });
+    }
+    Ok(())
 }
 
 #[expect(
     clippy::missing_errors_doc,
     reason = "workspace-private fallible allocation helper behind #[doc(hidden)] __private"
 )]
+#[inline]
 pub fn reserve_string(string: &mut String, additional: usize) -> Result<(), FormatError> {
-    let values = string.len().saturating_add(additional);
-    string
-        .try_reserve(additional)
-        .map_err(|source| FormatError::AllocationFailed { values, source })
+    if let Err(source) = string.try_reserve(additional) {
+        return Err(FormatError::AllocationFailed {
+            values: string.len().saturating_add(additional),
+            source,
+        });
+    }
+    Ok(())
 }
 
 const BOUNDED_GROWTH_MIN_STEP: usize = 4;
