@@ -240,12 +240,12 @@ fn tracked_group_additions_and_replacements_assign_monotonic_indexes(
         .map(|index| (format!("link_{index:04}"), index))
         .collect::<Vec<_>>();
     expected.extend([
-        ("copy".into(), next),
+        ("link_0000".into(), next),
         ("imported".into(), next + 1),
-        ("link_0000".into(), next + 2),
-        ("dataset".into(), next + 3),
-        ("refs".into(), next + 4),
-        ("added".into(), next + 5),
+        ("refs".into(), next + 2),
+        ("copy".into(), next + 3),
+        ("added".into(), next + 4),
+        ("dataset".into(), next + 5),
     ]);
     assert_group(&path, "/", &expected, next + 6, indexing, true);
     let reference = file::libhdf5_open(&path);
