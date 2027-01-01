@@ -128,9 +128,7 @@ pub fn resize_vec<T: Clone>(vec: &mut Vec<T>, new_len: usize, value: T) -> Resul
     reason = "workspace-private fallible allocation helper behind #[doc(hidden)] __private"
 )]
 pub fn push_vec<T>(vec: &mut Vec<T>, value: T) -> Result<(), FormatError> {
-    if vec.len() == vec.capacity() {
-        reserve_vec(vec, 1)?;
-    }
+    reserve_vec(vec, 1)?;
     vec.push(value);
     Ok(())
 }
