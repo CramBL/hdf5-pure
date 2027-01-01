@@ -27,6 +27,9 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Added
 
+- `Group::create_soft_link` and the matching external-link and staged-group methods stage soft and
+  external links when editing HDF5 files
+  ([#1834](https://github.com/hdf5-pure/hdf5-pure/pull/1834)).
 - `FileBuilder::create_soft_link` and the matching external-link and group-builder methods stage
   soft and external links when creating new HDF5 files
   ([#1830](https://github.com/hdf5-pure/hdf5-pure/pull/1830)).
