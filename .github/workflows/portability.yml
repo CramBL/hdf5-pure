@@ -46,7 +46,9 @@ jobs:
               - Cargo.toml
               - Cargo.lock
               - rust-toolchain.toml
+              - clippy.toml
               - .cargo/**
+              - .config/**
               - tests/**
               - crates/**
               - testing/**
