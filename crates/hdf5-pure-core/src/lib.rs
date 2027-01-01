@@ -19,6 +19,7 @@ mod deflate_level;
 mod display;
 mod edit_storage_conflict;
 mod error;
+mod fallible_alloc;
 mod file_space_info;
 mod fill_time;
 mod filter_id;
