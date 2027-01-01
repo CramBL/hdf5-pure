@@ -349,6 +349,7 @@ ndarray = { workspace = true, optional = true }
 [dev-dependencies]
 benchmark-util.workspace = true
 criterion.workspace = true
+hdf5-pure-fs.workspace = true
 hdf5-pure-space.workspace = true
 heapscope.workspace = true
 insta.workspace = true

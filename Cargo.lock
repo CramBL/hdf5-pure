@@ -508,6 +508,7 @@ dependencies = [
  "hdf5-pure-engine",
  "hdf5-pure-filter",
  "hdf5-pure-format",
+ "hdf5-pure-fs",
  "hdf5-pure-io",
  "hdf5-pure-mat",
  "hdf5-pure-metadata",
