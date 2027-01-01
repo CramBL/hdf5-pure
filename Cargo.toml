@@ -368,6 +368,11 @@ test-util-io = { workspace = true, features = ["std"] }
 name = "ndarray_io"
 required-features = ["ndarray"]
 
+# Inject allocation failures through a process-wide threshold allocator.
+[[test]]
+name = "oom_injection"
+path = "tests/oom_injection.rs"
+
 # Measure chunked dataset writes and reads, unfiltered and with shuffle and Deflate.
 [[bench]]
 name = "chunked_dataset"
