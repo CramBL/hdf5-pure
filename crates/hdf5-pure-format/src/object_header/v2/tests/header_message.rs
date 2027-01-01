@@ -2,11 +2,17 @@ use alloc::vec;
 use core::cell::Cell;
 
 use super::*;
+use crate::Dataspace;
+use crate::Datatype;
 use crate::address::RelativeAddress;
+use crate::attribute_message::AttributeMessage;
+use crate::attribute_message::write::AttributeBody;
 use crate::codec::DecodeFrame as _;
 use crate::data_layout::{
     ChunkIndexV4, ChunkedLayoutFlags, FilteredSingleChunk, LayoutVersion, read, write,
 };
+use crate::shared_message::DatatypeLocation;
+use crate::shared_message::write::SharedReference;
 use crate::width::FormatWidths;
 
 #[test]
@@ -110,6 +116,37 @@ fn message_writes_data_layout_into_bounded_slice() {
         let by_value =
             HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, layout).unwrap();
         assert_eq!(by_value.to_bytes().unwrap(), &output[..expected_len]);
+    }
+}
+
+#[test]
+fn attribute_message_datatype_and_value_ranges_locate_encoded_fields() {
+    for (record_layout, creation_index) in [
+        (MessageRecordLayout::CREATION_ORDER_UNTRACKED, 0),
+        (MessageRecordLayout::from_header_flags(TRACKED), 7),
+    ] {
+        let widths = FormatWidths::from_sizes(4, 4).unwrap();
+        let committed_addr = RelativeAddress::new(0x1234_5678);
+        let attr = AttributeMessage {
+            name: "shared".into(),
+            datatype: Datatype::u32(),
+            dataspace: Dataspace::scalar(),
+            raw_data: 0xDEAD_BEEFu32.to_le_bytes().to_vec(),
+            datatype_location: DatatypeLocation::Committed(committed_addr),
+        };
+        let body = AttributeBody::new(&attr, widths).unwrap();
+        let message =
+            HeaderMessage::new(record_layout, MessageFlags::NONE, creation_index, body).unwrap();
+        let bytes = message.to_bytes().unwrap();
+        let expected_ref = SharedReference::object_header(widths.offsets, committed_addr)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+        let dt_range = message.datatype_range();
+        let val_range = message.value_range();
+        assert!(dt_range.end <= val_range.start);
+        assert_eq!(&bytes[dt_range], expected_ref);
+        assert_eq!(&bytes[val_range], &0xDEAD_BEEFu32.to_le_bytes());
     }
 }
 

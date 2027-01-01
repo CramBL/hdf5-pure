@@ -381,6 +381,14 @@ impl HeaderMessage<link::write::Link<'_>> {
 }
 
 impl HeaderMessage<attribute_message::write::AttributeBody<'_>> {
+    /// Returns the range of the attribute's datatype bytes relative to the start of the header
+    /// message.
+    pub fn datatype_range(&self) -> Range<usize> {
+        let prefix = self.prefix.layout.prefix_len();
+        let datatype = self.body.fields().datatype();
+        prefix + datatype.start..prefix + datatype.end
+    }
+
     /// Returns the range of the attribute's element bytes relative to the start of the header
     /// message.
     pub fn value_range(&self) -> Range<usize> {

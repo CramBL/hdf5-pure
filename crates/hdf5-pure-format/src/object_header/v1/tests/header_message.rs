@@ -258,6 +258,39 @@ fn link_and_attribute_v1_messages_project_payload_ranges_past_eight_byte_prefix(
         &attr_bytes[attr_message.value_range()],
         &0xDEAD_BEEFu32.to_le_bytes()
     );
+    let expected_inline_dt =
+        crate::datatype::write::Datatype::new(&attr.datatype, OffsetWidth::Eight)
+            .unwrap()
+            .to_bytes();
+    assert_eq!(
+        &attr_bytes[attr_message.datatype_range()],
+        expected_inline_dt
+    );
+
+    let committed_addr = RelativeAddress::new(0x1234_5678);
+    let committed_attr = AttributeMessage {
+        name: "shared".into(),
+        datatype: Datatype::u32(),
+        dataspace: Dataspace::scalar(),
+        raw_data: 0xCAFE_BABEu32.to_le_bytes().to_vec(),
+        datatype_location: DatatypeLocation::Committed(committed_addr),
+    };
+    let widths = FormatWidths::from_sizes(4, 4).unwrap();
+    let committed_body = AttributeBody::new(&committed_attr, widths).unwrap();
+    let committed_message = HeaderMessageV1::new(MessageFlags::NONE, committed_body).unwrap();
+    let committed_bytes = committed_message.to_bytes().unwrap();
+    let expected_ref = SharedReference::object_header(widths.offsets, committed_addr)
+        .unwrap()
+        .to_bytes()
+        .unwrap();
+    assert_eq!(
+        &committed_bytes[committed_message.datatype_range()],
+        expected_ref
+    );
+    assert_eq!(
+        &committed_bytes[committed_message.value_range()],
+        &0xCAFE_BABEu32.to_le_bytes()
+    );
 }
 
 #[test]
