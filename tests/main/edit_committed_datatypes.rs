@@ -238,3 +238,71 @@ fn facade_set_attr_committed_persists_on_groups_staged_groups_and_datasets() {
     reopened.close().unwrap();
     dir.close().unwrap();
 }
+
+#[test]
+fn facade_create_dataset_with_committed_datatype_and_attrs_roundtrips_and_decrements_on_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("facade-create-dataset-committed.h5");
+    let mut builder = FileBuilder::new();
+    builder.commit_datatype("existing_i32", Datatype::i32());
+    builder.write(&path).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    file.root()
+        .commit_datatype("staged_f64", Datatype::f64())
+        .unwrap();
+    let pending = file
+        .root()
+        .create_dataset("d1", |ds| {
+            ds.with_data::<i32>(&[4, 5])
+                .with_committed_datatype("existing_i32")
+                .set_attr_committed("a_staged", AttrValue::F64(1.5), "/staged_f64");
+        })
+        .unwrap();
+    assert_eq!(pending.datatype().unwrap(), Datatype::i32());
+    drop(pending);
+
+    file.root()
+        .create_group_with("g", |group| {
+            group.create_dataset("d2", |ds| {
+                ds.with_data::<f64>(&[2.5, 3.5])
+                    .with_committed_datatype("staged_f64")
+                    .set_attr_committed("a_existing", AttrValue::I32(8), "existing_i32");
+            });
+        })
+        .unwrap();
+    file.commit().unwrap();
+    assert_eq!(
+        file.root()
+            .named_datatype_references("existing_i32")
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        file.root().named_datatype_references("staged_f64").unwrap(),
+        3
+    );
+
+    file.root().delete("d1").unwrap();
+    file.root().delete("g/d2").unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .root()
+            .named_datatype_references("existing_i32")
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        reopened
+            .root()
+            .named_datatype_references("staged_f64")
+            .unwrap(),
+        1
+    );
+    reopened.close().unwrap();
+    dir.close().unwrap();
+}

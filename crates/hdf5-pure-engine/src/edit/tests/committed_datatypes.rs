@@ -4,10 +4,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 use std::fs;
 
+#[cfg(feature = "deflate")]
+use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::{
     AttrValue, CharacterSet, ComplexType, Datatype, FileSpaceSettings, FloatingPointType,
-    LinkOrder, MessageType as CoreMessageType, OffsetWidth, PhysicalAddress, RelativeAddress,
-    SoftLink, StringPadding, VariableLengthType,
+    LinkOrder, MaxExtent, MessageType as CoreMessageType, OffsetWidth, PhysicalAddress,
+    RelativeAddress, SoftLink, StringPadding, VariableLengthType,
 };
 use hdf5_pure_format::__private::{
     AttributeInfoMessage, DecodePrefix as _, Encode as _, LinkInfoMessage, write,
@@ -1393,5 +1395,496 @@ fn dense_link_edit_without_attr_edits_preserves_heap_shared_with_dense_attribute
         link_heap_addr.get()
     );
     drop(engine);
+    dir.close().unwrap();
+}
+
+#[rstest]
+#[case::compact_fsm(false, false)]
+#[case::dense_fsm(true, false)]
+#[case::dense_paged(true, true)]
+fn create_dataset_with_committed_datatype_and_attrs_across_layouts_and_same_commit_targets(
+    #[case] dense: bool,
+    #[case] paged: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("create-dataset-committed-dt.h5");
+    let vlen_utf8 = Datatype::from(VariableLengthType::string(
+        StringPadding::NullTerminate,
+        CharacterSet::Utf8,
+    ));
+
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(if paged {
+        FileSpaceSettings::page().with_persistence(true)
+    } else {
+        FileSpaceSettings::fsm_aggr()
+    });
+    builder.commit_datatype("existing_i32", Datatype::i32());
+    builder.commit_datatype("replaced_dt", Datatype::u8());
+    builder.write(&path).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    file.root().delete("replaced_dt").unwrap();
+    file.root()
+        .commit_datatype("replaced_dt", Datatype::f64())
+        .unwrap();
+    file.root()
+        .create_group_with("types", |group| {
+            group
+                .commit_datatype("staged_f64", Datatype::f64())
+                .commit_datatype("staged_vstr", vlen_utf8.clone());
+        })
+        .unwrap();
+
+    let contig_ds = file
+        .root()
+        .create_dataset("contig", |ds| {
+            ds.with_data::<i32>(&[10, 20, 30])
+                .with_committed_datatype("existing_i32")
+                .set_attr_committed("a_existing", AttrValue::I32(7), "/existing_i32")
+                .set_attr_committed("a_staged", AttrValue::F64(1.25), "types/staged_f64")
+                .set_attr_committed(
+                    "a_vstr",
+                    AttrValue::VarLenString("shared vlen".into()),
+                    "/types/staged_vstr",
+                );
+            if dense {
+                for i in 0..8_i32 {
+                    ds.set_attr(&format!("pad_{i}"), AttrValue::I32(i));
+                }
+            }
+        })
+        .unwrap();
+    assert_eq!(contig_ds.datatype().unwrap(), Datatype::i32());
+    drop(contig_ds);
+
+    file.root()
+        .create_dataset("contig_empty", |ds| {
+            ds.with_unallocated_storage(Datatype::f64(), &[0])
+                .with_committed_datatype("/types/staged_f64")
+                .set_attr_committed("tag", AttrValue::I32(9), "existing_i32");
+        })
+        .unwrap();
+
+    file.root()
+        .create_group_with("nested", |group| {
+            group.create_dataset("chunked_filtered", |ds| {
+                ds.with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
+                    .with_chunks(&[2])
+                    .with_fletcher32()
+                    .with_committed_datatype("replaced_dt")
+                    .set_attr_committed(
+                        "a_vstr",
+                        AttrValue::VarLenString("nested vlen".into()),
+                        "types/staged_vstr",
+                    );
+                #[cfg(feature = "deflate")]
+                ds.with_deflate(DeflateLevel::Six);
+                if dense {
+                    for i in 0..9_i32 {
+                        ds.set_attr(&format!("pad_{i}"), AttrValue::I32(i));
+                    }
+                }
+            });
+        })
+        .unwrap();
+
+    file.root()
+        .create_dataset("chunked_unalloc", |ds| {
+            ds.with_unallocated_storage(Datatype::i32(), &[8])
+                .with_chunks(&[4])
+                .with_maxshape(&[MaxExtent::unlimited()])
+                .with_committed_datatype("existing_i32");
+        })
+        .unwrap();
+
+    let mut ext_committed = file
+        .root()
+        .create_dataset("ext_committed", |ds| {
+            ds.with_data::<i32>(&[1, 2])
+                .with_chunks(&[4])
+                .with_maxshape(&[MaxExtent::unlimited()])
+                .with_committed_datatype("existing_i32")
+                .set_attr_committed("a_staged", AttrValue::F64(2.5), "/types/staged_f64");
+        })
+        .unwrap();
+    assert_eq!(ext_committed.datatype().unwrap(), Datatype::i32());
+    ext_committed
+        .append_staged(|append| {
+            append.append(&[3_i32, 4]);
+        })
+        .unwrap();
+
+    let mut ext_attr_only = file
+        .root()
+        .create_dataset("ext_attr_only", |ds| {
+            ds.with_data::<i32>(&[10, 20])
+                .with_chunks(&[4])
+                .with_maxshape(&[MaxExtent::unlimited()])
+                .set_attr_committed("a_existing", AttrValue::I32(5), "existing_i32");
+            #[cfg(feature = "provenance")]
+            ds.with_provenance("test-suite", "2027-01-01T00:00:00Z", None);
+            if dense {
+                for i in 0..9_i32 {
+                    ds.set_attr(&format!("pad_{i}"), AttrValue::I32(i));
+                }
+            }
+        })
+        .unwrap();
+    ext_attr_only
+        .append_staged(|append| {
+            append.append(&[30_i32, 40]);
+        })
+        .unwrap();
+
+    file.commit().unwrap();
+
+    let append_err = ext_committed.append(&[5_i32]).unwrap_err();
+    assert!(
+        matches!(
+            append_err,
+            Error::AppendInPlaceUnsupported(
+                "dataset has a committed (shared) datatype, dataspace, or filter pipeline"
+            )
+        ),
+        "{append_err:?}"
+    );
+    ext_attr_only.append(&[50_i32, 60]).unwrap();
+    drop(ext_committed);
+    drop(ext_attr_only);
+    file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .root()
+            .named_datatype_references("existing_i32")
+            .unwrap(),
+        7
+    );
+    assert_eq!(
+        reopened
+            .root()
+            .named_datatype_references("types/staged_f64")
+            .unwrap(),
+        4
+    );
+    assert_eq!(
+        reopened
+            .root()
+            .named_datatype_references("types/staged_vstr")
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        reopened
+            .root()
+            .named_datatype_references("replaced_dt")
+            .unwrap(),
+        2
+    );
+
+    let contig = reopened.dataset("contig").unwrap();
+    assert_eq!(contig.read::<i32>().unwrap(), [10, 20, 30]);
+    assert_eq!(contig.datatype().unwrap(), Datatype::i32());
+    let contig_attrs = contig.attrs().unwrap();
+    assert_eq!(contig_attrs["a_existing"], AttrValue::I32(7));
+    assert_eq!(contig_attrs["a_staged"], AttrValue::F64(1.25));
+    assert_eq!(
+        contig_attrs["a_vstr"],
+        AttrValue::VarLenString("shared vlen".into())
+    );
+    assert_eq!(contig.attr_datatypes().unwrap()["a_vstr"], vlen_utf8);
+
+    let contig_empty = reopened.dataset("contig_empty").unwrap();
+    assert_eq!(contig_empty.datatype().unwrap(), Datatype::f64());
+    assert!(contig_empty.read::<f64>().unwrap().is_empty());
+    assert_eq!(contig_empty.attrs().unwrap()["tag"], AttrValue::I32(9));
+
+    let nested = reopened.dataset("nested/chunked_filtered").unwrap();
+    assert_eq!(nested.datatype().unwrap(), Datatype::f64());
+    assert_eq!(nested.read::<f64>().unwrap(), [1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(
+        nested.attrs().unwrap()["a_vstr"],
+        AttrValue::VarLenString("nested vlen".into())
+    );
+
+    let unalloc = reopened.dataset("chunked_unalloc").unwrap();
+    assert_eq!(unalloc.datatype().unwrap(), Datatype::i32());
+    assert_eq!(unalloc.read::<i32>().unwrap(), vec![0_i32; 8]);
+
+    let ext_c = reopened.dataset("ext_committed").unwrap();
+    assert_eq!(ext_c.read::<i32>().unwrap(), [1, 2, 3, 4]);
+    assert_eq!(ext_c.attrs().unwrap()["a_staged"], AttrValue::F64(2.5));
+
+    let ext_a = reopened.dataset("ext_attr_only").unwrap();
+    assert_eq!(ext_a.read::<i32>().unwrap(), [10, 20, 30, 40, 50, 60]);
+    assert_eq!(ext_a.attrs().unwrap()["a_existing"], AttrValue::I32(5));
+    reopened.close().unwrap();
+    dir.close().unwrap();
+}
+
+#[test]
+fn create_dataset_with_committed_datatype_rejects_unknown_mismatched_libver_and_overflow() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("create-dataset-committed-errors.h5");
+
+    let mut builder = FileBuilder::new();
+    builder.commit_datatype("t_i32", Datatype::i32());
+    builder.create_group("g");
+    builder.create_dataset("existing_ds").with_data::<i32>(&[1]);
+    builder.write(&path).unwrap();
+    let before = fs::read(&path).unwrap();
+
+    for (target, expected) in [
+        ("missing", "missing"),
+        ("g", "g"),
+        ("existing_ds", "existing_ds"),
+        ("/", ""),
+    ] {
+        for attribute in [false, true] {
+            let file = File::open_rw(&path).unwrap();
+            file.root()
+                .create_dataset("bad", |ds| {
+                    ds.with_data::<i32>(&[1]);
+                    if attribute {
+                        ds.set_attr_committed("a", AttrValue::I32(1), target);
+                    } else {
+                        ds.with_committed_datatype(target);
+                    }
+                })
+                .unwrap();
+            let err = file.commit().unwrap_err();
+            assert!(
+                matches!(err, Error::Format(FormatError::UnknownCommittedDatatype(ref p)) if p == expected),
+                "target={target:?} attribute={attribute}: {err:?}"
+            );
+            file.close().unwrap();
+            assert_eq!(fs::read(&path).unwrap(), before);
+        }
+    }
+
+    for attribute in [false, true] {
+        let file = File::open_rw(&path).unwrap();
+        file.root().delete("t_i32").unwrap();
+        file.root()
+            .create_dataset("bad_deleted", |ds| {
+                ds.with_data::<i32>(&[1]);
+                if attribute {
+                    ds.set_attr_committed("a", AttrValue::I32(1), "t_i32");
+                } else {
+                    ds.with_committed_datatype("t_i32");
+                }
+            })
+            .unwrap();
+        let err = file.commit().unwrap_err();
+        assert!(
+            matches!(err, Error::Format(FormatError::UnknownCommittedDatatype(ref p)) if p == "t_i32"),
+            "{err:?}"
+        );
+        file.close().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    for attribute in [false, true] {
+        let file = File::open_rw(&path).unwrap();
+        file.root()
+            .create_soft_link("soft_dt", SoftLink::new("/t_i32").unwrap())
+            .unwrap();
+        file.root()
+            .create_dataset("bad_soft", |ds| {
+                ds.with_data::<i32>(&[1]);
+                if attribute {
+                    ds.set_attr_committed("a", AttrValue::I32(1), "soft_dt");
+                } else {
+                    ds.with_committed_datatype("soft_dt");
+                }
+            })
+            .unwrap();
+        let err = file.commit().unwrap_err();
+        assert!(
+            matches!(err, Error::Format(FormatError::UnknownCommittedDatatype(ref p)) if p == "soft_dt"),
+            "{err:?}"
+        );
+        file.close().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    let file = File::open_rw(&path).unwrap();
+    file.group("g")
+        .unwrap()
+        .create_dataset("bad_ds", |ds| {
+            ds.with_data::<f64>(&[1.0]).with_committed_datatype("t_i32");
+        })
+        .unwrap();
+    let err = file.commit().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::Format(FormatError::CommittedDatatypeMismatch {
+                ref path,
+                ref user,
+            }) if path == "t_i32" && user == "dataset \"g/bad_ds\""
+        ),
+        "{err:?}"
+    );
+    file.close().unwrap();
+    assert_eq!(fs::read(&path).unwrap(), before);
+
+    let file = File::open_rw(&path).unwrap();
+    file.group("g")
+        .unwrap()
+        .create_dataset("bad_attr_ds", |ds| {
+            ds.with_data::<i32>(&[1])
+                .set_attr_committed("bad_attr", AttrValue::F64(1.0), "t_i32");
+        })
+        .unwrap();
+    let err = file.commit().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::Format(FormatError::CommittedDatatypeMismatch {
+                ref path,
+                ref user,
+            }) if path == "t_i32" && user == "attribute \"bad_attr\" of dataset \"g/bad_attr_ds\""
+        ),
+        "{err:?}"
+    );
+    file.close().unwrap();
+    assert_eq!(fs::read(&path).unwrap(), before);
+
+    let libver_path = dir.path().join("libver-complex-ds.h5");
+    let complex_dt = Datatype::Complex(ComplexType::new(FloatingPointType::f64()).unwrap());
+    let mut complex_builder = FileBuilder::new();
+    complex_builder.with_libver_bounds(LibVer::V200, LibVer::V200);
+    complex_builder.commit_datatype("c64", complex_dt.clone());
+    complex_builder.write(&libver_path).unwrap();
+    let complex_before = fs::read(&libver_path).unwrap();
+
+    let file = File::open_rw_with_options(
+        &libver_path,
+        FileAccessProperties::new().with_libver_bounds(LibVer::V110, LibVer::V110),
+    )
+    .unwrap();
+    file.root()
+        .create_dataset("complex_ds", |ds| {
+            ds.with_unallocated_storage(complex_dt, &[2])
+                .with_committed_datatype("c64");
+        })
+        .unwrap();
+    let err = file.commit().unwrap_err();
+    let Error::Format(actual) = err else {
+        panic!("expected FormatError::LibverTooOldForContent, got {err:?}");
+    };
+    assert_eq!(
+        actual,
+        FormatError::LibverTooOldForContent {
+            content: "a native complex datatype",
+            needs: "v2.0",
+            writing: "v1.10",
+        }
+    );
+    file.close().unwrap();
+    assert_eq!(fs::read(&libver_path).unwrap(), complex_before);
+
+    let overflow_path = dir.path().join("ds-refcount-overflow.h5");
+    let mut fixture = Fixture::new();
+    let dt_addr = fixture.append_header(vec![
+        Message::new(MessageType::DATATYPE, &datatype::f64_le()),
+        Message::reference_count(u32::MAX),
+        Message::nil(32),
+    ]);
+    fixture.link("max_dt", dt_addr);
+    fixture.write(&overflow_path);
+    let overflow_before = fs::read(&overflow_path).unwrap();
+
+    let file = File::open_rw(&overflow_path).unwrap();
+    file.root()
+        .create_dataset("overflow_ds", |ds| {
+            ds.with_data::<f64>(&[1.0])
+                .with_committed_datatype("max_dt");
+        })
+        .unwrap();
+    let err = file.commit().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported("the planned reference count does not fit its stored field")
+        ),
+        "{err:?}"
+    );
+    file.close().unwrap();
+    assert_eq!(fs::read(&overflow_path).unwrap(), overflow_before);
+    dir.close().unwrap();
+}
+
+#[rstest]
+#[case::compact(false)]
+#[case::dense(true)]
+fn deleting_in_place_created_committed_datasets_decrements_and_reclaims_anonymous_datatypes(
+    #[case] dense: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("reclaim-committed-ds.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
+    builder.commit_datatype("shared_i32", Datatype::i32());
+    builder.write(&path).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    file.root()
+        .commit_datatype("anon_f64", Datatype::f64())
+        .unwrap();
+    file.root()
+        .create_dataset("dual_user", |ds| {
+            ds.with_data::<i32>(&[1, 2])
+                .with_committed_datatype("shared_i32")
+                .set_attr_committed("a_shared", AttrValue::I32(3), "shared_i32")
+                .set_attr_committed("a_anon", AttrValue::F64(4.5), "anon_f64");
+            if dense {
+                for i in 0..8_i32 {
+                    ds.set_attr(&format!("pad_{i}"), AttrValue::I32(i));
+                }
+            }
+        })
+        .unwrap();
+    file.root()
+        .create_dataset("anon_ds", |ds| {
+            ds.with_data::<f64>(&[9.0])
+                .with_committed_datatype("anon_f64");
+        })
+        .unwrap();
+    file.commit().unwrap();
+    assert_eq!(
+        file.root().named_datatype_references("shared_i32").unwrap(),
+        3
+    );
+    assert_eq!(
+        file.root().named_datatype_references("anon_f64").unwrap(),
+        3
+    );
+
+    file.root().delete("anon_f64").unwrap();
+    file.root().delete("dual_user").unwrap();
+    file.commit().unwrap();
+    assert_eq!(
+        file.root().named_datatype_references("shared_i32").unwrap(),
+        1
+    );
+    assert_eq!(
+        file.dataset("anon_ds").unwrap().read::<f64>().unwrap(),
+        [9.0]
+    );
+
+    let free_before = file.reusable_space_stats().unwrap().reusable_free_bytes();
+    file.root().delete("anon_ds").unwrap();
+    file.commit().unwrap();
+    let free_after = file.reusable_space_stats().unwrap().reusable_free_bytes();
+    assert!(
+        free_after > free_before,
+        "deleting the last dataset referencing an anonymous committed datatype must reclaim its \
+         header: before={free_before}, after={free_after}"
+    );
+    file.close().unwrap();
     dir.close().unwrap();
 }
