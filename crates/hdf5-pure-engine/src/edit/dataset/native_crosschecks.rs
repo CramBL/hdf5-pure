@@ -535,7 +535,7 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
         .storage
         .resolve_vl_references(offsets, &heaps)
         .unwrap();
-    for (index, collections) in dataset.vl_attrs {
+    for (index, collections) in dataset.take_vl_attrs() {
         let heaps = collections
             .iter()
             .map(|collection| append_checked(&mut bytes, widths, addresses, collection).get())

@@ -5483,6 +5483,12 @@ impl Group {
     /// would answer for whichever was staged first. [`delete`](Self::delete)
     /// discards a staged creation, which frees the name for another.
     ///
+    /// On [`File::commit`], the editor resolves targets passed to
+    /// [`DatasetBuilder::with_committed_datatype`] or [`DatasetBuilder::set_attr_committed`] from
+    /// the file root against surviving or same-commit committed datatypes, returning
+    /// [`FormatError::UnknownCommittedDatatype`] if a target is absent and
+    /// [`FormatError::CommittedDatatypeMismatch`] if the declared datatype disagrees with it.
+    ///
     /// # Errors
     ///
     /// Returns the errors of [`create_group`](Self::create_group).
@@ -7230,8 +7236,8 @@ impl Dataset {
     /// This overwrites element bytes and nothing else, so a builder asking for
     /// more than that is rejected by this call before anything is staged:
     /// chunking, filters, an extensible shape,
-    /// a [`PartialEdgeFiltering`] policy, an attribute, a fill
-    /// value, and [`with_path_references`](DatasetBuilder::with_path_references), whose
+    /// a [`PartialEdgeFiltering`] policy, an attribute, a committed datatype, a fill
+    /// value, a fill time, and [`with_path_references`](DatasetBuilder::with_path_references), whose
     /// element bytes are placeholder addresses only a newly created dataset can
     /// resolve. Set those when the dataset is created.
     ///

@@ -19,6 +19,8 @@ use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::SharedMessageRef;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::write;
+use hdf5_pure_metadata::__private::AddressMap;
+use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::group::v2::ResolveError;
 use hdf5_pure_metadata::__private::object_header;
@@ -102,6 +104,46 @@ pub(in crate::edit) enum CommittedDatatypeUse {
 pub(in crate::edit) struct ResolvedCommittedDatatype {
     pub(in crate::edit) location: DatatypeLocation,
     pub(in crate::edit) use_ref: CommittedDatatypeUse,
+}
+
+impl ResolvedCommittedDatatype {
+    pub(in crate::edit) fn into_target(self) -> Result<DatasetCommittedTarget, FormatError> {
+        match (self.location, self.use_ref) {
+            (DatatypeLocation::Committed(stored), CommittedDatatypeUse::Existing(_)) => {
+                Ok(DatasetCommittedTarget::Existing(stored))
+            }
+            (_, CommittedDatatypeUse::Staged(path)) => Ok(DatasetCommittedTarget::Staged(path)),
+            _ => Err(FormatError::Internal(
+                "resolved existing committed datatype has an inline location".into(),
+            )),
+        }
+    }
+}
+
+pub(in crate::edit) enum DatasetCommittedTarget {
+    Existing(RelativeAddress),
+    Staged(ObjectPathBuf),
+}
+
+impl DatasetCommittedTarget {
+    pub(in crate::edit) fn resolve(
+        self,
+        placed_paths: &BTreeMap<ObjectPathBuf, ObjectId>,
+        base: AddressMap,
+    ) -> Result<DatatypeLocation, Error> {
+        let stored = match self {
+            Self::Existing(stored) => stored,
+            Self::Staged(path) => {
+                let id = placed_paths.get(&path).ok_or_else(|| {
+                    FormatError::Internal(
+                        "a same-commit committed datatype has not been placed".into(),
+                    )
+                })?;
+                base.to_stored(id.header_address())?
+            }
+        };
+        Ok(DatatypeLocation::Committed(stored))
+    }
 }
 
 #[derive(Clone, Copy)]

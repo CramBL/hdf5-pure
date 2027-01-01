@@ -5,6 +5,7 @@
 //! addresses before writing.
 
 use alloc::borrow::Cow;
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -98,7 +99,7 @@ use crate::error::{Error, FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::file_writer;
 use crate::file_writer::DenseAttrCreationOrder;
 use crate::filter_pipeline::FilterPipeline;
-use crate::object_path::{ObjectPathBuf, PathComponentBuf};
+use crate::object_path::{ObjectPathBuf, ObjectTarget, PathComponentBuf};
 use crate::source::OpenedSource;
 use crate::source::{OriginalSource as _, Source as _};
 use crate::type_builders::{self, DatasetBuilder, VlStringStaging};
@@ -213,7 +214,7 @@ impl WriteEngine {
     /// Returns the errors of [`place_vl_collections`](Self::place_vl_collections) when placing an
     /// attribute's heap collections.
     pub(super) fn resolve_dataset_attributes(&mut self, fd: &mut FlatDataset) -> Result<(), Error> {
-        for (idx, collections) in core::mem::take(&mut fd.vl_attrs) {
+        for (idx, collections) in fd.take_vl_attrs() {
             let addrs = self.place_vl_collections(&collections)?;
             type_builders::patch_vl_refs_with_width(
                 self.context.widths().offsets,
@@ -260,7 +261,7 @@ impl WriteEngine {
             )?;
             let oh = file_writer::DatasetHeaderDraft::new(
                 &fd.dt,
-                &DatatypeLocation::Inline,
+                fd.dt_location(),
                 &fd.ds,
                 layout,
                 None,
@@ -283,7 +284,7 @@ impl WriteEngine {
         )?;
         let draft = file_writer::DatasetHeaderDraft::new(
             &fd.dt,
-            &DatatypeLocation::Inline,
+            fd.dt_location(),
             &fd.ds,
             placeholder_layout,
             None,
@@ -332,7 +333,7 @@ impl WriteEngine {
         {
             let draft = file_writer::DatasetHeaderDraft::new(
                 &fd.dt,
-                &DatatypeLocation::Inline,
+                fd.dt_location(),
                 &fd.ds,
                 layout.as_prepared(),
                 pipeline_message.as_deref(),
@@ -363,7 +364,7 @@ impl WriteEngine {
         let placeholder_header = set.header_at(RelativeAddress::ZERO, RelativeAddress::ZERO)?;
         let draft = file_writer::DatasetHeaderDraft::new(
             &fd.dt,
-            &DatatypeLocation::Inline,
+            fd.dt_location(),
             &fd.ds,
             placeholder_header.layout.as_prepared(),
             placeholder_header.pipeline_message.as_deref(),
@@ -1555,8 +1556,7 @@ pub(super) struct FlatDataset {
     pub(super) chunk_options: ChunkOptions,
     /// Maximum dimensions, also recorded in the dataspace.
     pub(super) maxshape: Option<Vec<MaxExtent>>,
-    /// Attribute indices paired with global-heap collections awaiting placement.
-    pub(super) vl_attrs: Vec<(usize, Vec<Vec<u8>>)>,
+    deferred_targets: Option<Box<DatasetDeferredTargets>>,
     /// Prepared dense storage, or `None` for inline attributes or after placement.
     ///
     /// Reference patching and digest updates preserve serialized lengths.
@@ -1571,6 +1571,26 @@ pub(super) struct FlatDataset {
 }
 
 impl FlatDataset {
+    pub(super) fn set_dt_location(
+        &mut self,
+        location: DatatypeLocation,
+    ) -> Result<(), FormatError> {
+        let targets = self.deferred_targets.as_deref_mut().ok_or_else(|| {
+            FormatError::Internal(
+                "setting a committed datatype location on a dataset without deferred targets"
+                    .into(),
+            )
+        })?;
+        targets.dt_location = location;
+        Ok(())
+    }
+
+    pub(super) fn take_vl_attrs(&mut self) -> Vec<(usize, Vec<Vec<u8>>)> {
+        self.deferred_targets
+            .as_deref_mut()
+            .map_or_else(Vec::new, |targets| core::mem::take(&mut targets.vl_attrs))
+    }
+
     /// Recomputes generated attributes over the prepared element bytes.
     ///
     /// Attribute order and serialized lengths are preserved, including the dense-storage decision.
@@ -1583,6 +1603,31 @@ impl FlatDataset {
         let rebuilt = prov.inputs.build_attrs(self.storage.raw());
         self.attrs.extend(rebuilt);
     }
+
+    pub(super) fn dt_target(&self) -> Option<&ObjectPathBuf> {
+        self.deferred_targets
+            .as_deref()
+            .and_then(|targets| targets.dt_target.as_ref())
+    }
+
+    pub(super) fn attr_targets(&self) -> &[(usize, ObjectPathBuf)] {
+        self.deferred_targets
+            .as_deref()
+            .map_or(&[], |targets| targets.attr_targets.as_slice())
+    }
+
+    pub(super) fn dt_location(&self) -> &DatatypeLocation {
+        self.deferred_targets
+            .as_deref()
+            .map_or(&DatatypeLocation::Inline, |targets| &targets.dt_location)
+    }
+}
+
+struct DatasetDeferredTargets {
+    vl_attrs: Vec<(usize, Vec<Vec<u8>>)>,
+    dt_target: Option<ObjectPathBuf>,
+    dt_location: DatatypeLocation,
+    attr_targets: Vec<(usize, ObjectPathBuf)>,
 }
 
 /// Records attribute-generation inputs and the attribute range replaced when values change.
@@ -1596,17 +1641,16 @@ struct StagedProvenance {
 
 /// Prepares a dataset builder for storage in the pending edit set.
 ///
-/// Variable-length collections and object-reference targets remain unresolved until commit
-/// application. Unallocated declarations retain the logical byte length derived from their shape
-/// and stored element size at `widths`. Converts canonical variable-length values, fill values,
-/// and attribute storage before sizing. The `provenance` feature computes digest attributes over
-/// the prepared values.
+/// Variable-length collections, object-reference targets, and committed-datatype targets remain
+/// unresolved until commit application. Unallocated declarations retain the logical byte length
+/// derived from their shape and stored element size at `widths`. Converts canonical
+/// variable-length values, fill values, and attribute storage before sizing. The `provenance`
+/// feature computes digest attributes over the prepared values.
 ///
 /// # Errors
 ///
-/// Returns [`Error::EditUnsupported`] for providers, committed datatypes, unavailable filters, a
-/// link name too large to encode, or chunked or extensible datasets with deferred element
-/// references.
+/// Returns [`Error::EditUnsupported`] for providers, unavailable filters, a link name too large
+/// to encode, or chunked or extensible datasets with deferred element references.
 ///
 /// Returns [`Error::Format`] for an invalid request, as described by [`PreparedDataset::parse`],
 /// or an incompatible filtering policy, as described by [`PreparedDataset::into_in_place`].
@@ -1622,6 +1666,7 @@ pub(super) fn flatten_dataset(
         metadata,
         storage,
         vl_attrs,
+        attr_committed_datatype_targets,
     } = PreparedDataset::parse(widths.lengths, db)?.into_in_place()?;
     let DatasetMetadata {
         dt,
@@ -1634,10 +1679,17 @@ pub(super) fn flatten_dataset(
         chunk_options,
         mut fill,
         fill_time,
-        committed_datatype_target: _,
+        committed_datatype_target,
         #[cfg(feature = "provenance")]
         provenance,
     } = metadata;
+    let dt_target = committed_datatype_target
+        .map(ObjectTarget::into_path)
+        .transpose()?;
+    let attr_targets = attr_committed_datatype_targets
+        .into_iter()
+        .map(|(index, target)| Ok((index, target.into_path()?)))
+        .collect::<Result<Vec<_>, FormatError>>()?;
     write::Dataspace::new(&ds, widths.lengths)?;
     let storage = storage.into_widths(widths, &dt)?;
     let stored_element_size =
@@ -1705,11 +1757,17 @@ pub(super) fn flatten_dataset(
     let attrs_are_dense =
         file_writer::needs_dense_attrs_with_widths(widths, &attrs).map_err(Error::Format)?;
     let dense_attrs = if attrs_are_dense {
-        let fixups = vl_attrs
-            .iter()
-            .map(|(attribute, _)| DenseAttrFixup::GlobalHeap {
-                attribute: *attribute,
-            });
+        let fixups =
+            vl_attrs
+                .iter()
+                .map(|(attribute, _)| DenseAttrFixup::GlobalHeap {
+                    attribute: *attribute,
+                })
+                .chain(attr_targets.iter().map(|(attribute, _)| {
+                    DenseAttrFixup::CommittedDatatype {
+                        attribute: *attribute,
+                    }
+                }));
         #[cfg(feature = "provenance")]
         let fixups = fixups.chain(provenance.iter().map(|prov| DenseAttrFixup::Payload {
             attribute: prov.attrs_start,
@@ -1724,6 +1782,18 @@ pub(super) fn flatten_dataset(
         None
     };
 
+    let deferred_targets = if vl_attrs.is_empty() && dt_target.is_none() && attr_targets.is_empty()
+    {
+        None
+    } else {
+        Some(Box::new(DatasetDeferredTargets {
+            vl_attrs,
+            dt_target,
+            dt_location: DatatypeLocation::Inline,
+            attr_targets,
+        }))
+    };
+
     Ok(FlatDataset {
         name,
         dt,
@@ -1733,7 +1803,7 @@ pub(super) fn flatten_dataset(
         attrs,
         chunk_options,
         maxshape,
-        vl_attrs,
+        deferred_targets,
         dense_attrs,
         fill,
         fill_time,

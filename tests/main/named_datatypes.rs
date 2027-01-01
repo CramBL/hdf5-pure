@@ -164,12 +164,75 @@ fn file_builder_counts_committed_datatype_references_from_all_attribute_owners()
 }
 
 #[rstest]
-#[case::dataset(|builder: &mut DatasetBuilder| { builder.with_committed_datatype("integer_type"); })]
-#[case::attribute(|builder: &mut DatasetBuilder| { builder.set_attr_committed("scale", AttrValue::I32(7), "integer_type"); })]
-fn in_place_creation_rejects_committed_datatypes_without_changing_the_file(
-    #[case] configure: fn(&mut DatasetBuilder),
+#[case::dataset(false)]
+#[case::attribute(true)]
+fn in_place_creation_shares_committed_datatypes_and_preserves_existing_datasets(
+    #[case] attribute: bool,
 ) {
     let path = test_util::temp::temp_path("committed.h5");
+    let mut builder = FileBuilder::new();
+    builder.commit_datatype("integer_type", Datatype::i32());
+    builder
+        .create_dataset("preserved")
+        .with_data::<i32>(&[11, 13]);
+    builder.write(&path).unwrap();
+    {
+        let file = session::open_rw(&path).unwrap();
+        file.root()
+            .create_dataset("created", |builder| {
+                builder.with_data::<i32>(&[1]);
+                if attribute {
+                    builder.set_attr_committed("scale", AttrValue::I32(7), "integer_type");
+                } else {
+                    builder.with_committed_datatype("integer_type");
+                }
+            })
+            .unwrap();
+        file.commit().unwrap();
+        file.close().unwrap();
+    }
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .root()
+            .named_datatype_references("integer_type")
+            .unwrap(),
+        2
+    );
+    let created = reopened.dataset("created").unwrap();
+    assert_eq!(created.read::<i32>().unwrap(), [1]);
+    if attribute {
+        assert_eq!(created.attrs().unwrap()["scale"], AttrValue::I32(7));
+    }
+    assert_eq!(
+        reopened
+            .dataset("preserved")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        [11, 13]
+    );
+    reopened.close().unwrap();
+}
+
+#[rstest]
+#[case::dataset(
+    |builder: &mut DatasetBuilder| {
+        builder.with_committed_datatype("integer_type");
+    },
+    "an overwrite changes values only; it cannot assign a committed datatype\nHINT: set it when the dataset is created"
+)]
+#[case::attribute(
+    |builder: &mut DatasetBuilder| {
+        builder.set_attr_committed("scale", AttrValue::I32(7), "integer_type");
+    },
+    "an overwrite changes values only; it cannot set attributes\nHINT: set them with a separate edit"
+)]
+fn in_place_overwrite_rejects_committed_datatypes_without_changing_the_file(
+    #[case] configure: fn(&mut DatasetBuilder),
+    #[case] expected_reason: &str,
+) {
+    let path = test_util::temp::temp_path("committed-overwrite.h5");
     let mut builder = FileBuilder::new();
     builder.commit_datatype("integer_type", Datatype::i32());
     builder
@@ -179,30 +242,20 @@ fn in_place_creation_rejects_committed_datatypes_without_changing_the_file(
     let before = std::fs::read(&path).unwrap();
     {
         let file = session::open_rw(&path).unwrap();
-        let error = file
-            .root()
-            .create_dataset("created", |builder| {
-                builder.with_data::<i32>(&[1]);
+        let mut dataset = file.dataset("preserved").unwrap();
+        let error = dataset
+            .write_staged(|builder| {
+                builder.with_data::<i32>(&[1, 2]);
                 configure(builder);
             })
             .unwrap_err();
-        assertion::edit_unsupported(
-            &error,
-            "a dataset or attribute naming a committed (shared) datatype cannot be added in place\nHINT: write a new file instead",
-        );
+        assertion::edit_unsupported(&error, expected_reason);
         assert!(!file.has_staged_edits());
+        drop(dataset);
         file.commit().unwrap();
+        file.close().unwrap();
     }
     assert_eq!(std::fs::read(&path).unwrap(), before);
-    assert_eq!(
-        File::open(&path)
-            .unwrap()
-            .dataset("preserved")
-            .unwrap()
-            .read::<i32>()
-            .unwrap(),
-        [11, 13]
-    );
 }
 
 #[rstest]

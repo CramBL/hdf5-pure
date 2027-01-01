@@ -11,7 +11,7 @@ use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use super::InvalidatedAddresses;
 use crate::creation_order::CreationOrder;
 use crate::edit::attributes::EditedAttrs;
-use crate::edit::committed_datatypes::PlannedCommittedDatatype;
+use crate::edit::committed_datatypes::{DatasetCommittedTarget, PlannedCommittedDatatype};
 use crate::edit::copy::CopyTree;
 use crate::edit::dataset::FlatDataset;
 use crate::edit::group::{self, LinkCreationOrder, PreparedLinkRecord};
@@ -116,12 +116,18 @@ pub(super) struct PlannedGroupSpec {
     pub(super) order: u64,
 }
 
+pub(super) struct ResolvedDatasetCommittedTargets {
+    pub(super) dt_location: Option<DatasetCommittedTarget>,
+    pub(super) attr_locations: Vec<(usize, DatasetCommittedTarget)>,
+}
+
 pub(super) struct PlannedCreations {
     committed_datatypes: Vec<PlannedCommittedDatatype>,
     placement_order: Vec<ObjectPathBuf>,
     new_groups: BTreeMap<ObjectPathBuf, NewGroupPlan>,
     copies_by_parent: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, CopyId)>>,
     datasets_by_parent: BTreeMap<ObjectPathBuf, Vec<DatasetId>>,
+    dataset_committed_targets: BTreeMap<usize, ResolvedDatasetCommittedTargets>,
     references: BTreeMap<ObjectPathBuf, Vec<PreparedReference>>,
 }
 
@@ -199,6 +205,7 @@ impl PlannedCreations {
         inputs: &CreationPlanInputs<'_>,
         mut preplanned_new_group_attrs: BTreeMap<ObjectPathBuf, (OhRegion, EditedAttrs)>,
         committed_datatypes: Vec<PlannedCommittedDatatype>,
+        dataset_committed_targets: BTreeMap<usize, ResolvedDatasetCommittedTargets>,
     ) -> Result<Self, Error> {
         let CreationPlanInputs {
             new_groups: staged_groups,
@@ -463,6 +470,7 @@ impl PlannedCreations {
             new_groups,
             copies_by_parent,
             datasets_by_parent,
+            dataset_committed_targets,
             references,
         })
     }
@@ -480,6 +488,7 @@ impl PlannedCreations {
             mut new_groups,
             mut copies_by_parent,
             mut datasets_by_parent,
+            mut dataset_committed_targets,
             mut references,
         } = self;
         let widths = engine.context.widths();
@@ -512,6 +521,21 @@ impl PlannedCreations {
                         dataset: mut fd, ..
                     } = payloads.take(id)?;
                     let dataset_path = key.join(&fd.name);
+                    if let Some(targets) = dataset_committed_targets.remove(&id.index) {
+                        if let Some(dt_target) = targets.dt_location {
+                            fd.set_dt_location(dt_target.resolve(&placed_paths, base)?)?;
+                        }
+                        for (attr_index, attr_target) in targets.attr_locations {
+                            let attr = fd.attrs.get_mut(attr_index).ok_or_else(|| {
+                                FormatError::Internal(
+                                    "a resolved dataset committed-datatype attribute index is out \
+                                     of bounds"
+                                        .into(),
+                                )
+                            })?;
+                            attr.datatype_location = attr_target.resolve(&placed_paths, base)?;
+                        }
+                    }
                     engine.resolve_dataset_attributes(&mut fd)?;
                     if fd.storage.take_reference_targets().is_some()
                         && let Some(patches) = references.remove(&dataset_path)

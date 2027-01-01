@@ -32,6 +32,15 @@ impl ObjectTarget {
             )),
         }
     }
+
+    pub(crate) fn into_path(self) -> Result<ObjectPathBuf, FormatError> {
+        match self {
+            Self::Path(path) => Ok(path),
+            Self::SourceIndex(_) => Err(FormatError::Internal(
+                "a source object index reaches a path writer".into(),
+            )),
+        }
+    }
 }
 
 impl fmt::Display for ObjectTarget {

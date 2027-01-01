@@ -120,7 +120,7 @@ pub(super) fn prepared(creation: Creation, filtered: bool) -> CompressedChunkSet
         attrs: _,
         chunk_options,
         maxshape,
-        vl_attrs: _,
+        deferred_targets: _,
         dense_attrs: _,
         fill,
         fill_time,

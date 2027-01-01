@@ -242,8 +242,8 @@ impl PreparedDataset {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] for providers, committed datatypes, or chunked or
-    /// extensible datasets with deferred element references. Returns [`Error::Format`] with
+    /// Returns [`Error::EditUnsupported`] for providers or chunked or extensible datasets with
+    /// deferred element references. Returns [`Error::Format`] with
     /// [`FormatError::PartialEdgeSkipRequiresChunking`] if the request disables partial edge
     /// filtering on contiguous storage.
     pub fn into_in_place(self) -> Result<InPlaceDataset, Error> {
@@ -311,6 +311,12 @@ impl PreparedDataset {
                  HINT: set it when the dataset is created",
             ));
         }
+        if metadata.committed_datatype_target.is_some() {
+            return Err(Error::EditUnsupported(
+                "an overwrite changes values only; it cannot assign a committed datatype\n\
+                 HINT: set it when the dataset is created",
+            ));
+        }
         if storage.reference_targets().is_some() {
             return Err(Error::EditUnsupported(
                 "an object-reference dataset cannot be overwritten in place yet",
@@ -365,19 +371,6 @@ impl PreparedDataset {
                 "chunked or extensible object-reference datasets cannot be added in place yet",
             ));
         }
-        if metadata.committed_datatype_target.is_some()
-            || metadata
-                .attrs
-                .messages
-                .iter()
-                .any(|a| a.datatype_location.is_committed())
-        {
-            return Err(Error::EditUnsupported(
-                "a dataset or attribute naming a committed (shared) datatype cannot be added in \
-                 place\n\
-                 HINT: write a new file instead",
-            ));
-        }
         Ok(InPlaceDataset {
             vl_attrs: attribute_specs
                 .var_len_strings()
@@ -386,6 +379,7 @@ impl PreparedDataset {
                         .map(|collections| (index, collections))
                 })
                 .collect::<Result<_, _>>()?,
+            attr_committed_datatype_targets: attribute_specs.committed_datatype_targets()?,
             metadata,
             storage,
         })
@@ -424,13 +418,15 @@ pub(crate) struct WholeFileDataset {
     pub(crate) attribute_specs: AttributeSpecs,
 }
 
-/// A creation request with inline datatypes and storage without providers.
+/// A creation request with prepared element storage and unresolved references.
 #[derive(Debug)]
 pub struct InPlaceDataset {
     pub metadata: DatasetMetadata,
     pub storage: PreparedElements,
     /// Attribute collections awaiting placement.
     pub vl_attrs: Vec<(usize, Vec<Vec<u8>>)>,
+    /// Attribute indices paired with committed-datatype targets awaiting resolution.
+    pub attr_committed_datatype_targets: Vec<(usize, ObjectTarget)>,
 }
 
 /// Replacement values without creation options, pending compatibility with an existing dataset.

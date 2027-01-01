@@ -1079,24 +1079,49 @@ pub struct DatasetBuilder {
 }
 
 impl DatasetBuilder {
-    /// Write this dataset's element type as a reference to the committed
-    /// datatype at `path`.
+    /// Sets this dataset's element datatype to reference the committed datatype at `path`.
     ///
-    /// The dataset still declares its element type the usual way (through a data setter, such
-    /// as [`with_data`](Self::with_data), or through
-    /// [`with_unallocated_storage`](Self::with_unallocated_storage)). This sets where that
-    /// type is *stored*. The two must agree. A dataset referencing a committed
-    /// type it does not match is rejected when the file is written, because every
-    /// reader would believe the committed one and read the element bytes wrong.
+    /// The dataset still declares its element datatype through a data setter, such as
+    /// [`with_data`](Self::with_data), or through
+    /// [`with_unallocated_storage`](Self::with_unallocated_storage). The writer stores that
+    /// datatype as a reference to the committed object.
     ///
-    /// `path` identifies a datatype committed with
-    /// [`FileBuilder::commit_datatype`](crate::FileBuilder::commit_datatype) or
-    /// [`GroupBuilder::commit_datatype`], and identifies it whichever way it is spelled, as it
-    /// does for `Group::dataset`. File finalization and editor staging return
-    /// [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte.
+    /// `path` is resolved from the file root, with an optional leading `/`. When creating a new
+    /// file with [`FileBuilder`](crate::FileBuilder), the writer resolves `path` against datatypes
+    /// staged with [`FileBuilder::commit_datatype`](crate::FileBuilder::commit_datatype) or
+    /// [`GroupBuilder::commit_datatype`]. When creating a dataset in place with
+    /// [`Group::create_dataset`](crate::Group::create_dataset) or
+    /// [`StagedGroup::create_dataset`](crate::StagedGroup::create_dataset),
+    /// [`File::commit`](crate::File::commit) resolves `path` against surviving or same-commit
+    /// datatypes from [`Group::commit_datatype`](crate::Group::commit_datatype) or
+    /// [`StagedGroup::commit_datatype`](crate::StagedGroup::commit_datatype).
     ///
-    /// [`Group::create_dataset`](crate::Group::create_dataset) cannot add such a dataset to an
-    /// open file. Write it in a new file with [`FileBuilder`](crate::FileBuilder).
+    /// File finalization and [`File::commit`](crate::File::commit) return
+    /// [`FormatError::UnknownCommittedDatatype`] if `path` does not identify a committed
+    /// datatype, and [`FormatError::CommittedDatatypeMismatch`] if the dataset's declared
+    /// datatype differs from it, including its serialized encoding. File finalization and editor
+    /// staging return [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL
+    /// byte. [`Dataset::write_staged`](crate::Dataset::write_staged) rejects this option with
+    /// [`Error::EditUnsupported`](crate::Error::EditUnsupported).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::Datatype;
+    /// use hdf5_pure_engine::{File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.commit_datatype("sample_t", Datatype::i32());
+    /// builder
+    ///     .create_dataset("values")
+    ///     .with_data(&[1_i32, 2, 3])
+    ///     .with_committed_datatype("sample_t");
+    ///
+    /// let file = File::from_bytes(builder.finish()?)?;
+    /// assert_eq!(file.dataset("values")?.read::<i32>()?, [1, 2, 3]);
+    /// assert_eq!(file.root().named_datatype_references("sample_t")?, 2);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
     pub fn with_committed_datatype(&mut self, path: &str) -> &mut Self {
         self.committed_datatype_target = Some(
             ObjectPathBuf::parse(path)
@@ -1139,13 +1164,40 @@ impl DatasetBuilder {
 
     /// Stages an attribute using the committed datatype at `path`.
     ///
-    /// The datatype implied by `value` must match the datatype committed at `path`.
-    /// File finalization and editor staging return [`FormatError::InvalidLinkName`] if any
-    /// component of `path` contains a NUL byte.
+    /// The datatype implied by `value` must match the datatype committed at `path`, including its
+    /// serialized encoding. The writer or [`File::commit`](crate::File::commit) resolves `path`
+    /// from the file root, with an optional leading `/`, against committed datatypes staged in
+    /// [`FileBuilder`](crate::FileBuilder) when writing a new file, or against surviving or
+    /// same-commit committed datatypes when creating a dataset with
+    /// [`Group::create_dataset`](crate::Group::create_dataset) or
+    /// [`StagedGroup::create_dataset`](crate::StagedGroup::create_dataset).
+    ///
+    /// File finalization and [`File::commit`](crate::File::commit) return
+    /// [`FormatError::UnknownCommittedDatatype`] if `path` does not identify a committed
+    /// datatype, and [`FormatError::CommittedDatatypeMismatch`] if `value` disagrees with it. File
+    /// finalization and editor staging return [`FormatError::InvalidLinkName`] if any component
+    /// of `path` contains a NUL byte. [`Dataset::write_staged`](crate::Dataset::write_staged)
+    /// rejects attributes with [`Error::EditUnsupported`](crate::Error::EditUnsupported).
     /// See [`Self::set_attr`] for replacement and ordering.
     ///
-    /// [`Group::create_dataset`](crate::Group::create_dataset) cannot add a dataset with such an
-    /// attribute to an open file. Write it in a new file with [`FileBuilder`](crate::FileBuilder).
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::{AttrValue, Datatype};
+    /// use hdf5_pure_engine::{File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.commit_datatype("sample_t", Datatype::i32());
+    /// builder
+    ///     .create_dataset("values")
+    ///     .with_data(&[1_i32, 2, 3])
+    ///     .set_attr_committed("tag", AttrValue::I32(7), "sample_t");
+    ///
+    /// let file = File::from_bytes(builder.finish()?)?;
+    /// assert_eq!(file.dataset("values")?.attrs()?["tag"], AttrValue::I32(7));
+    /// assert_eq!(file.root().named_datatype_references("sample_t")?, 2);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
     pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) -> &mut Self {
         self.attrs
             .insert(name.to_owned(), committed_attr_spec(value, path));
