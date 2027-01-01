@@ -12,6 +12,8 @@ mod api "scripts/api.just"
 # Check for unused dependencies, typos, dead links, and bad GitHub actions usage
 mod hygiene "scripts/hygiene.just"
 mod fuzz "scripts/fuzz.just"
+# Find untested code with `cargo-mutants`, in place and under a memory cap on Linux
+mod mutants "scripts/mutants.just"
 # Test the facade and external interoperability suite with libhdf5 and libmatio
 mod interop "scripts/interop.just"
 # Run the HDFGroup/h5lens corpus sweep, differential checks, and inspection tools

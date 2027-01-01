@@ -13,12 +13,6 @@ MIRI_DATA_FAMILIES := "primitive_bytes::tests primitive::tests read_execution::t
 MIRI_MAT_CRATE_FEATURES := "serde,num-complex"
 # Producer error-slot, complex byte-view, and matrix transpose tests in `hdf5-pure-mat`.
 MIRI_MAT_CRATE_FAMILIES := "producer::tests::error_slot complex:: transpose::"
-# Packages covered by default in `mutants-diff`.
-MUTANTS_DIFF_PACKAGES := "-p hdf5-pure-core -p hdf5-pure-data -p hdf5-pure-engine -p hdf5-pure-filter -p hdf5-pure-format -p hdf5-pure-io -p hdf5-pure-metadata -p hdf5-pure-space"
-# File globs covered by default in `mutants-diff`.
-MUTANTS_DIFF_FILES := "-f 'crates/hdf5-pure-core/src/**/*.rs' -f 'crates/hdf5-pure-data/src/**/*.rs' -f 'crates/hdf5-pure-filter/src/**/*.rs' -f 'crates/hdf5-pure-format/src/**/*.rs' -f 'crates/hdf5-pure-io/src/**/*.rs' -f 'crates/hdf5-pure-metadata/src/**/*.rs' -f 'crates/hdf5-pure-space/src/**/*.rs' -f 'crates/hdf5-pure-engine/src/edit.rs' -f 'crates/hdf5-pure-engine/src/edit/**/*.rs'"
-# Arguments that select files themselves, in place of the default `mutants-diff` globs.
-MUTANTS_SELECTS_FILES := '(^|\s)(-f|--file)(\s|=|$)'
 
 default: miri-selection miri allocation-coverage heap-baseline
 
@@ -97,55 +91,3 @@ allocation-coverage CARGO_PROFILE="test": (filtered-chunk-memory CARGO_PROFILE)
     cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-mat --features deflate,fs,serde --test allocation_bounds --no-tests fail --ignore-default-filter
     # Selecting the package alone keeps `std` off in the published crates.
     cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-no-std-test --test no_std_allocation_bounds --no-tests fail --ignore-default-filter
-
-# Run mutation tests with `cargo-mutants`.
-[positional-arguments]
-mutants *ARGS:
-    cargo mutants "$@"
-
-# Run mutation tests on lines changed since a base revision (default `origin/master`).
-[positional-arguments]
-mutants-diff *ARGS:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [[ "$#" -eq 0 || "$1" == -* ]]; then
-        base="origin/master"
-    else
-        base="$1"
-        shift
-    fi
-    diff_file="$(mktemp)"
-    trap 'rm -f "$diff_file"' EXIT
-    git diff "${base}...HEAD" > "$diff_file"
-    if [ ! -s "$diff_file" ]; then
-        echo "No diff against ${base}; skipping mutation tests." >&2
-        exit 0
-    fi
-    cargo mutants \
-        {{ if ARGS =~ SELECTS { "" } else { MUTANTS_DIFF_PACKAGES } }} \
-        {{ if ARGS =~ SELECTS { "" } else if ARGS =~ SELECTS_FEATURES { "" } else { "--all-features" } }} \
-        {{ if ARGS =~ SELECTS { "" } else if ARGS =~ MUTANTS_SELECTS_FILES { "" } else { MUTANTS_DIFF_FILES } }} \
-        --in-diff "$diff_file" "$@"
-
-# Run mutation tests on `hdf5-pure-space`.
-[positional-arguments]
-mutants-space *ARGS:
-    cargo mutants -p hdf5-pure-space "$@"
-
-# Run mutation tests on the core edit state-machine modules in `hdf5-pure-engine`.
-[positional-arguments]
-mutants-edit-core *ARGS:
-    cargo mutants -p hdf5-pure-engine \
-        {{ if ARGS =~ SELECTS_FEATURES { "" } else { "--features fs,deflate" } }} \
-        -f crates/hdf5-pure-engine/src/edit/commit/mod.rs \
-        -f crates/hdf5-pure-engine/src/edit/commit/publish.rs \
-        -f crates/hdf5-pure-engine/src/edit/commit/rollback.rs \
-        -f crates/hdf5-pure-engine/src/edit/paged_persistence.rs \
-        -f crates/hdf5-pure-engine/src/edit/paged_persistence/layout.rs \
-        -f crates/hdf5-pure-engine/src/edit/tail_recycling.rs \
-        -f crates/hdf5-pure-engine/src/edit/aggregation.rs \
-        -f crates/hdf5-pure-engine/src/edit/allocation.rs \
-        -f crates/hdf5-pure-engine/src/edit/reclaim.rs \
-        --cargo-test-arg=--lib \
-        --cargo-test-arg=edit:: \
-        "$@"
