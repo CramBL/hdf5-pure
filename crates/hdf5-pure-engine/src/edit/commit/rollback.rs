@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 
 #[cfg(test)]
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::FormatError;
 #[cfg(test)]
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_space::__private::PagedPaddingSnapshot;
@@ -78,20 +79,20 @@ impl WriteEngine {
     }
 
     /// Captures persistence state for pre-publication rollback.
-    pub(in crate::edit) fn snapshot_persist(&self) -> PersistSnapshot {
+    pub(in crate::edit) fn snapshot_persist(&self) -> Result<PersistSnapshot, FormatError> {
         let space = match self.space.paged_padding_snapshot() {
             Some(padding) => PersistSpaceSnapshot::PagedPadding {
                 padding,
                 reused_allocations: self.space.reused_allocations(),
             },
-            None => PersistSpaceSnapshot::Full(self.space.append_snapshot()),
+            None => PersistSpaceSnapshot::Full(self.space.append_snapshot()?),
         };
-        PersistSnapshot {
+        Ok(PersistSnapshot {
             image_len: self.image.len(),
             space,
             aggregation: self.aggregation,
             fsm_dirty: self.fsm_dirty,
-        }
+        })
     }
 
     /// Captures allocator state, heap allocation records, and the committed flag at the current
@@ -99,7 +100,7 @@ impl WriteEngine {
     #[cfg(test)]
     pub(in crate::edit) fn snapshot_free(&self) -> FreeSnapshot {
         FreeSnapshot {
-            space: self.space.allocation_snapshot(),
+            space: self.space.allocation_snapshot().unwrap(),
             aggregation: self.aggregation,
             fsm_dirty: self.fsm_dirty,
             committed: self.committed,

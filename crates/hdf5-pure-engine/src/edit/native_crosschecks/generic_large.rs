@@ -107,6 +107,7 @@ impl WriteEngine {
             self.space
                 .paged_sections()
                 .unwrap()
+                .unwrap()
                 .unclassified()
                 .contains(&padding)
         );

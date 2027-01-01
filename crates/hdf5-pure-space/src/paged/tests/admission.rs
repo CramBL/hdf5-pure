@@ -101,7 +101,9 @@ fn page_admission_preserves_classes_and_original_dropped_allocations(
         .iter()
         .map(|&(start, len, class)| (super::extent(start, len), class))
         .collect();
-    let actual = post.release_each(ByteLength::new(threshold), returns.clone());
+    let actual = post
+        .release_each(ByteLength::new(threshold), returns.clone())
+        .unwrap();
     let reference_dropped =
         normalization::release_each_reference(&mut reference, threshold, returns);
     assert_eq!(super::paged_sections(&post), expected);
@@ -147,6 +149,7 @@ fn page_admission_preserves_unrelated_extents(
     }
     assert!(
         post.release_each(ByteLength::new(3 * PAGE), returned.clone())
+            .unwrap()
             .is_empty()
     );
     let start = first.min(seed);
@@ -204,12 +207,14 @@ fn complete_post_free_preserves_individual_completed_pages_and_original_classes(
         &mut reference.dead,
         PAGE,
     );
-    let (post, eoa) = paged.post_free(
-        ByteLength::new(threshold),
-        RelativeAddress::new(4 * PAGE),
-        freed,
-        old_blocks,
-    );
+    let (post, eoa) = paged
+        .post_free(
+            ByteLength::new(threshold),
+            RelativeAddress::new(4 * PAGE),
+            freed,
+            old_blocks,
+        )
+        .unwrap();
     assert_eq!(eoa, RelativeAddress::new(expected_eoa));
     assert_eq!(eoa, reference_eoa);
     assert_eq!(super::paged_sections(&post), expected);
@@ -233,7 +238,9 @@ fn allocation_padding_below_the_return_threshold_is_merged_in_bulk(
         paged.meta_pad.reverse();
     }
     let eoa = RelativeAddress::new((count + 2) * PAGE);
-    let (post, returned_eoa) = paged.post_free(ByteLength::new(10 * PAGE), eoa, [], []);
+    let (post, returned_eoa) = paged
+        .post_free(ByteLength::new(10 * PAGE), eoa, [], [])
+        .unwrap();
     assert_eq!(returned_eoa, eoa);
     assert_eq!(
         super::paged_sections(&post),
@@ -252,15 +259,17 @@ fn allocation_padding_below_the_return_threshold_is_merged_in_bulk(
 #[case::billion_pages(1_000_000_000)]
 fn whole_page_returns_are_kept_as_extents(#[case] pages: u64) {
     let paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
-    let (post, eoa) = paged.post_free(
-        ByteLength::new(1),
-        RelativeAddress::new((pages + 10) * PAGE),
-        [
-            (super::extent(PAGE, pages * PAGE), META),
-            (super::extent((pages + 3) * PAGE, PAGE), RAW),
-        ],
-        [],
-    );
+    let (post, eoa) = paged
+        .post_free(
+            ByteLength::new(1),
+            RelativeAddress::new((pages + 10) * PAGE),
+            [
+                (super::extent(PAGE, pages * PAGE), META),
+                (super::extent((pages + 3) * PAGE, PAGE), RAW),
+            ],
+            [],
+        )
+        .unwrap();
     assert_eq!(eoa, RelativeAddress::new((pages + 10) * PAGE));
     assert_eq!(
         super::paged_sections(&post),
@@ -315,12 +324,14 @@ fn empty_and_scalar_page_batches_preserve_canonical_sections(
     #[case] dropped: &[(u64, u64, FreeClass)],
 ) {
     let mut post = super::paged_free_space(&[vec![], vec![(PAGE, 64)], vec![]]);
-    let actual = post.release_each(
-        ByteLength::new(128),
-        returned
-            .iter()
-            .map(|&(start, len, class)| (super::extent(start, len), class)),
-    );
+    let actual = post
+        .release_each(
+            ByteLength::new(128),
+            returned
+                .iter()
+                .map(|&(start, len, class)| (super::extent(start, len), class)),
+        )
+        .unwrap();
     assert_eq!(post.raw.sections(), expected);
     assert_eq!(
         post.raw.total_bytes(),
@@ -342,12 +353,14 @@ fn dropped_tail_preserves_its_original_partial_head_class() {
         (super::extent(7 * PAGE + 100, 2 * PAGE - 100), META),
         (super::extent(9 * PAGE, PAGE), FreeClass::Dead),
     ];
-    let (post, eoa) = paged.post_free(
-        ByteLength::new(3 * PAGE),
-        RelativeAddress::new(10 * PAGE),
-        returned,
-        [],
-    );
+    let (post, eoa) = paged
+        .post_free(
+            ByteLength::new(3 * PAGE),
+            RelativeAddress::new(10 * PAGE),
+            returned,
+            [],
+        )
+        .unwrap();
     assert_eq!(eoa, RelativeAddress::new(8 * PAGE));
     assert_eq!(
         super::paged_sections(&post),
@@ -387,8 +400,12 @@ fn small_and_large_page_batches_match_indexed_admission(#[case] count: usize) {
     }
     returned.reverse();
 
-    let actual_dropped = actual.release_batch(ByteLength::new(2 * PAGE), returned.clone());
-    let indexed_dropped = indexed.release_batch_indexed(ByteLength::new(2 * PAGE), returned);
+    let actual_dropped = actual
+        .release_batch(ByteLength::new(2 * PAGE), returned.clone())
+        .unwrap();
+    let indexed_dropped = indexed
+        .release_batch_indexed(ByteLength::new(2 * PAGE), returned)
+        .unwrap();
 
     assert_eq!(actual_dropped, indexed_dropped);
     assert!(
@@ -409,7 +426,8 @@ fn small_page_batch_rejects_overlapping_returned_allocations() {
             (super::extent(PAGE, 128), META),
             (super::extent(PAGE + 64, 128), RAW),
         ],
-    );
+    )
+    .unwrap();
 }
 
 #[test]
@@ -422,25 +440,28 @@ fn small_page_batch_rejects_return_overlapping_tracked_space() {
             (super::extent(PAGE + 64, 128), META),
             (super::extent(2 * PAGE, 128), RAW),
         ],
-    );
+    )
+    .unwrap();
 }
 
 #[test]
 fn give_back_prefix_promotes_completed_page_under_localized_promotion() {
     let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
     paged.seed(super::extent(7 * PAGE, 100), Some(PageType::Meta));
-    paged.finish_seed();
+    paged.finish_seed().unwrap();
     assert!(!paged.needs_full_promotion);
 
-    let (post, eoa) = paged.post_free(
-        ByteLength::new(3 * PAGE),
-        RelativeAddress::new(10 * PAGE),
-        [(
-            super::extent(7 * PAGE + 100, 3 * PAGE - 100),
-            FreeClass::Dead,
-        )],
-        [],
-    );
+    let (post, eoa) = paged
+        .post_free(
+            ByteLength::new(3 * PAGE),
+            RelativeAddress::new(10 * PAGE),
+            [(
+                super::extent(7 * PAGE + 100, 3 * PAGE - 100),
+                FreeClass::Dead,
+            )],
+            [],
+        )
+        .unwrap();
     assert_eq!(eoa, RelativeAddress::new(8 * PAGE));
     assert_eq!(
         super::paged_sections(&post),
@@ -489,20 +510,24 @@ fn record_freed_and_record_freed_batch_restore_trailing_pages_above_page_thresho
     for &(start, len, ty) in seeded {
         single.seed(super::extent(start, len), Some(ty));
     }
-    single.finish_seed();
+    single.finish_seed().unwrap();
     let mut batch = single.clone();
     let freed_extent = super::extent(freed.0, freed.1);
-    single.record_freed(
-        ByteLength::new(3 * PAGE),
-        RelativeAddress::new(eoa),
-        freed_extent,
-        freed.2,
-    );
-    batch.record_freed_batch(
-        ByteLength::new(3 * PAGE),
-        RelativeAddress::new(eoa),
-        [(freed_extent, freed.2)],
-    );
+    single
+        .record_freed(
+            ByteLength::new(3 * PAGE),
+            RelativeAddress::new(eoa),
+            freed_extent,
+            freed.2,
+        )
+        .unwrap();
+    batch
+        .record_freed_batch(
+            ByteLength::new(3 * PAGE),
+            RelativeAddress::new(eoa),
+            [(freed_extent, freed.2)],
+        )
+        .unwrap();
     assert_eq!(super::paged_sections(&single.post), expected);
     assert_post(&single.post, &batch.post);
 }
@@ -517,12 +542,14 @@ fn unfinished_seed_promotes_preexisting_whole_pages_on_record_freed() {
     );
     assert!(paged.needs_full_promotion);
 
-    paged.record_freed(
-        ByteLength::new(1),
-        RelativeAddress::new(4 * PAGE),
-        super::extent(3 * PAGE, 64),
-        META,
-    );
+    paged
+        .record_freed(
+            ByteLength::new(1),
+            RelativeAddress::new(4 * PAGE),
+            super::extent(3 * PAGE, 64),
+            META,
+        )
+        .unwrap();
     assert!(!paged.needs_full_promotion);
     assert_eq!(
         super::paged_sections(&paged.post),
@@ -534,20 +561,20 @@ fn unfinished_seed_promotes_preexisting_whole_pages_on_record_freed() {
 fn return_allocation_and_allocation_snapshot_preserve_promotion_state() {
     let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
     paged.seed(super::extent(PAGE, PAGE / 2), Some(PageType::Meta));
-    paged.finish_seed();
+    paged.finish_seed().unwrap();
     assert!(!paged.needs_full_promotion);
 
     paged.return_allocation(super::extent(2 * PAGE, 128), PageType::Meta);
     assert!(!paged.needs_full_promotion);
     assert_eq!(
-        paged.sections().metadata(),
+        paged.sections().unwrap().metadata(),
         [super::extent(PAGE, PAGE / 2), super::extent(2 * PAGE, 128)]
     );
 
     paged.return_allocation(super::extent(3 * PAGE, PAGE), PageType::Meta);
     assert!(paged.needs_full_promotion);
     assert_eq!(
-        paged.sections().metadata(),
+        paged.sections().unwrap().metadata(),
         [
             super::extent(PAGE, PAGE / 2),
             super::extent(2 * PAGE, 128),
@@ -555,24 +582,29 @@ fn return_allocation_and_allocation_snapshot_preserve_promotion_state() {
         ]
     );
 
-    let snapshot = paged.allocation_snapshot();
-    paged.finish_seed();
+    let snapshot = paged.allocation_snapshot().unwrap();
+    paged.finish_seed().unwrap();
     assert!(!paged.needs_full_promotion);
-    assert_eq!(paged.sections().raw(), [super::extent(3 * PAGE, PAGE)]);
+    assert_eq!(
+        paged.sections().unwrap().raw(),
+        [super::extent(3 * PAGE, PAGE)]
+    );
 
     paged.restore_allocation(snapshot);
     assert!(paged.needs_full_promotion);
-    assert_eq!(paged.sections().raw(), []);
+    assert_eq!(paged.sections().unwrap().raw(), []);
 
-    paged.record_freed(
-        ByteLength::new(1),
-        RelativeAddress::new(6 * PAGE),
-        super::extent(5 * PAGE, 64),
-        RAW,
-    );
+    paged
+        .record_freed(
+            ByteLength::new(1),
+            RelativeAddress::new(6 * PAGE),
+            super::extent(5 * PAGE, 64),
+            RAW,
+        )
+        .unwrap();
     assert!(!paged.needs_full_promotion);
     assert_eq!(
-        paged.sections().raw(),
+        paged.sections().unwrap().raw(),
         [super::extent(3 * PAGE, PAGE), super::extent(5 * PAGE, 64)]
     );
 }
@@ -580,17 +612,44 @@ fn return_allocation_and_allocation_snapshot_preserve_promotion_state() {
 #[test]
 fn adopt_post_free_marks_full_promotion_only_when_appended_tail_completes_a_page() {
     let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
-    let (post, _) = paged.post_free(ByteLength::new(1), RelativeAddress::new(4 * PAGE), [], []);
+    let (post, _) = paged
+        .post_free(ByteLength::new(1), RelativeAddress::new(4 * PAGE), [], [])
+        .unwrap();
     paged.adopt_post_free(post, true, Some(super::extent(2 * PAGE + 256, PAGE - 256)));
     assert!(!paged.needs_full_promotion);
 
-    let (post, _) = paged.post_free(ByteLength::new(1), RelativeAddress::new(4 * PAGE), [], []);
+    let (post, _) = paged
+        .post_free(ByteLength::new(1), RelativeAddress::new(4 * PAGE), [], [])
+        .unwrap();
     paged.adopt_post_free(post, true, Some(super::extent(2 * PAGE, 256)));
     assert!(paged.needs_full_promotion);
 
-    let (promoted, _) = paged.post_free(ByteLength::new(1), RelativeAddress::new(4 * PAGE), [], []);
+    let (promoted, _) = paged
+        .post_free(ByteLength::new(1), RelativeAddress::new(4 * PAGE), [], [])
+        .unwrap();
     assert_eq!(
         super::paged_sections(&promoted),
         [vec![], vec![(2 * PAGE, PAGE)], vec![]]
+    );
+}
+
+#[test]
+fn small_batch_reserve_counts_distinguish_threshold_and_adjoining_returns() {
+    let post =
+        super::paged_free_space(&[vec![(PAGE, 64)], vec![(2 * PAGE, 64)], vec![(3 * PAGE, 64)]]);
+    let returned = [
+        (super::extent(PAGE + 64, 32), META),
+        (super::extent(PAGE + 256, 64), META),
+        (super::extent(PAGE + 512, 128), META),
+        (super::extent(2 * PAGE + 64, 32), RAW),
+        (super::extent(2 * PAGE + 256, 64), RAW),
+        (super::extent(2 * PAGE + 512, 128), RAW),
+        (super::extent(3 * PAGE + 64, 32), FreeClass::Dead),
+        (super::extent(3 * PAGE + 256, 64), FreeClass::Dead),
+        (super::extent(3 * PAGE + 512, 128), FreeClass::Dead),
+    ];
+    assert_eq!(
+        post.small_batch_reserve_counts(ByteLength::new(64), &returned),
+        (3, 2, 2, 2)
     );
 }

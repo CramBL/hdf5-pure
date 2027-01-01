@@ -69,22 +69,28 @@ fn admitted_snapshot_excludes_pending_padding_and_seedless_small_returns() {
         FileSpacePageSize::DEFAULT,
     );
     let admitted = extent(8256, 128);
-    space.record_freed(
-        RelativeAddress::new(16384),
-        admitted,
-        FreeClass::Page(PageType::Raw),
-    );
-    space.record_freed(
-        RelativeAddress::new(16384),
-        extent(12352, 32),
-        FreeClass::Page(PageType::Meta),
-    );
-    space.record_transition(PageType::Meta, PageTransition::Unchanged);
+    space
+        .record_freed(
+            RelativeAddress::new(16384),
+            admitted,
+            FreeClass::Page(PageType::Raw),
+        )
+        .unwrap();
+    space
+        .record_freed(
+            RelativeAddress::new(16384),
+            extent(12352, 32),
+            FreeClass::Page(PageType::Meta),
+        )
+        .unwrap();
+    space
+        .record_transition(PageType::Meta, PageTransition::Unchanged)
+        .unwrap();
     let transition = space
         .plan_transition(RelativeAddress::new(16448), PageType::Raw)
         .unwrap()
         .unwrap();
-    space.record_transition(PageType::Raw, transition);
+    space.record_transition(PageType::Raw, transition).unwrap();
     assert_eq!(
         space.pending_padding(PageType::Meta),
         Some([extent(16448, 4032)].as_slice())
@@ -112,7 +118,7 @@ fn admitted_snapshot_follows_reservation_and_restored_allocator_state(
         [(Some(ManagerKind::PagedSmallRaw), extent(4160, 128))],
     )
     .unwrap();
-    let prior = space.append_snapshot();
+    let prior = space.append_snapshot().unwrap();
     assert_eq!(
         space.admitted_snapshot().sections().collect::<Vec<_>>(),
         [(extent(4160, 128), class)]
@@ -188,7 +194,7 @@ fn snapshot_projection_preserves_current_manager_classes(
         ],
     )
     .unwrap();
-    let managers = ManagerSections::from_snapshot(space.admitted_snapshot());
+    let managers = ManagerSections::from_snapshot(space.admitted_snapshot()).unwrap();
     assert_eq!(
         managers
             .iter()
@@ -233,7 +239,7 @@ fn proposed_page_snapshot_excludes_owned_metadata_capacity() {
             (extent(8320, 3968), FreeClass::Page(PageType::Meta)),
         ]
     );
-    let managers = ManagerSections::from_snapshot(snapshot);
+    let managers = ManagerSections::from_snapshot(snapshot).unwrap();
     assert_eq!(managers.len(), 2);
     assert_eq!(managers[0].kind(), ManagerKind::PagedSmallMetadata);
     assert_eq!(managers[0].sections(), [extent(8320, 3968)]);
@@ -338,7 +344,7 @@ fn a_page_class_proves_no_ownership_or_availability_outside_its_fragment() {
         [(Some(ManagerKind::PagedSmallMetadata), seed)],
     )
     .unwrap();
-    let before = space.append_snapshot();
+    let before = space.append_snapshot().unwrap();
     assert_eq!(
         space.admitted_snapshot().partial_page_class(query),
         PageClassEvidence::Known(PageType::Meta)
@@ -380,6 +386,7 @@ fn reusable_sections_with_raw_merges_only_when_reusable_space_is_enabled(
     .unwrap();
     let merged: Vec<_> = space
         .reusable_sections_with_raw([extent(12480, 64)])
+        .unwrap()
         .collect();
     assert_eq!(
         merged,

@@ -192,7 +192,7 @@ impl PreparedV2HeaderUpdate {
                 freed: Vec::new(),
             }),
             Self::ContinuationSwitch(plan) => {
-                plan.write_continuation_chunks_and_encode_switch(phase_one.engine_mut())
+                plan.write_continuation_chunks_and_encode_switch(phase_one.engine_mut()?)
             }
         }
     }
@@ -232,9 +232,8 @@ impl PreparedV2HeaderUpdate {
                     next_chunks,
                 ))
             }
-            Self::ContinuationSwitch(plan) => {
-                plan.write_continuation_chunks_and_encode_switch_with_chunks(phase_one.engine_mut())
-            }
+            Self::ContinuationSwitch(plan) => plan
+                .write_continuation_chunks_and_encode_switch_with_chunks(phase_one.engine_mut()?),
         }
     }
 

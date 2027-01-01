@@ -2,18 +2,18 @@
 
 use alloc::collections::BTreeMap;
 use alloc::collections::VecDeque;
-use alloc::vec;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::FileSpacePageSize;
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::RelativeAddress;
 
 use super::FreeClass;
 use super::PageType;
 use super::PagedPostFree;
 use crate::admission::OrderedReturns;
-use crate::admission::Release;
 use crate::admission::TrackedSpace as _;
 use crate::extent::Extent;
 use crate::list::FreeList;
@@ -38,42 +38,53 @@ impl PagedPostFree {
         &mut self,
         threshold: ByteLength,
         extents: impl IntoIterator<Item = (Extent, FreeClass)>,
-    ) -> Vec<(Extent, FreeClass)> {
+    ) -> Result<Vec<(Extent, FreeClass)>, FormatError> {
         let mut extents = extents.into_iter();
         let Some(first) = extents.next() else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
         let Some(second) = extents.next() else {
-            return if self.release(threshold, first.0, first.1) == Release::Drop {
-                vec![first]
+            return if first.0.len() >= threshold || self.merges(first.0) {
+                self.try_track(first.0, first.1)?;
+                Ok(Vec::new())
             } else {
-                Vec::new()
+                core_private::vec_from_array([first])
             };
         };
-        let mut returned = vec![first, second];
-        returned.extend(extents);
-        #[expect(
-            clippy::expect_used,
-            reason = "callers return each allocation once, with its original length"
-        )]
-        let returned = OrderedReturns::new(returned).expect("returned allocations do not overlap");
+        let mut returned =
+            core_private::vec_with_exact_capacity(extents.size_hint().0.saturating_add(2))?;
+        returned.push(first);
+        returned.push(second);
+        for item in extents {
+            core_private::push_vec(&mut returned, item)?;
+        }
+        let returned =
+            OrderedReturns::from_disjoint(returned, "returned allocations do not overlap");
         if returned.len() <= SMALL_ADMISSION_BATCH_LIMIT {
             return self.release_small_batch(threshold, returned);
         }
-        let admission = PageAdmission::new(self, threshold, returned);
-        let ([meta, raw, dead], dropped) = admission.run();
+        let admission = PageAdmission::new(self, threshold, returned)?;
+        let PageAdmissionOutput {
+            classes: [meta, raw, dead],
+            dropped,
+        } = admission.run()?;
         self.meta = meta;
         self.raw = raw;
         self.dead = dead;
-        dropped
+        Ok(dropped)
     }
 
     fn release_small_batch(
         &mut self,
         threshold: ByteLength,
         returned: OrderedReturns<FreeClass>,
-    ) -> Vec<(Extent, FreeClass)> {
-        let mut pending = Vec::new();
+    ) -> Result<Vec<(Extent, FreeClass)>, FormatError> {
+        let (pending_count, meta_count, raw_count, dead_count) =
+            self.small_batch_reserve_counts(threshold, returned.as_slice());
+        let mut pending = core_private::vec_with_exact_capacity(pending_count)?;
+        self.meta.reserve_for_frees(meta_count)?;
+        self.raw.reserve_for_frees(raw_count)?;
+        self.dead.reserve_for_frees(dead_count)?;
         for (extent, class) in returned {
             if extent.len() >= threshold {
                 self.track_disjoint(extent, class);
@@ -94,10 +105,33 @@ impl PagedPostFree {
                 break;
             }
         }
-        pending
+        Ok(pending)
     }
 
-    fn track_disjoint(&mut self, extent: Extent, class: FreeClass) {
+    pub(super) fn small_batch_reserve_counts(
+        &self,
+        threshold: ByteLength,
+        returned: &[(Extent, FreeClass)],
+    ) -> (usize, usize, usize, usize) {
+        let mut pending_count = 0usize;
+        let mut meta_count = 0usize;
+        let mut raw_count = 0usize;
+        let mut dead_count = 0usize;
+        for &(extent, class) in returned {
+            if extent.len() < threshold {
+                pending_count += 1;
+            }
+            match class {
+                FreeClass::Dead if !self.dead.adjoins(extent) => dead_count += 1,
+                FreeClass::Page(PageType::Meta) if !self.meta.adjoins(extent) => meta_count += 1,
+                FreeClass::Page(PageType::Raw) if !self.raw.adjoins(extent) => raw_count += 1,
+                FreeClass::Dead | FreeClass::Page(PageType::Meta | PageType::Raw) => {}
+            }
+        }
+        (pending_count, meta_count, raw_count, dead_count)
+    }
+
+    pub(super) fn track_disjoint(&mut self, extent: Extent, class: FreeClass) {
         let list = match class {
             FreeClass::Dead => &mut self.dead,
             FreeClass::Page(PageType::Meta) => &mut self.meta,
@@ -136,7 +170,7 @@ impl<'a> PageAdmission<'a> {
         post: &'a PagedPostFree,
         threshold: ByteLength,
         returned: OrderedReturns<FreeClass>,
-    ) -> Self {
+    ) -> Result<Self, FormatError> {
         let PagedPostFree {
             page_size,
             meta,
@@ -145,14 +179,14 @@ impl<'a> PageAdmission<'a> {
             unclassified,
         } = post;
         let mut classes = [meta, raw, dead].map(ClassIndex::new);
-        let mut entries = Vec::new();
+        let mut entries = core_private::vec_with_exact_capacity(returned.len())?;
         let mut queue = VecDeque::new();
         for (extent, class) in returned {
             let state = if extent.len() >= threshold {
                 classes[ClassIndex::slot(class)].insert(extent);
                 AdmissionState::Admitted
             } else {
-                queue.push_back(entries.len());
+                push_queue(&mut queue, entries.len())?;
                 AdmissionState::Queued
             };
             entries.push(PendingReturn {
@@ -161,13 +195,13 @@ impl<'a> PageAdmission<'a> {
                 state,
             });
         }
-        Self {
+        Ok(Self {
             page_size: *page_size,
             classes,
             unclassified,
             returned: entries,
             queue,
-        }
+        })
     }
 
     /// Resolves the queue and returns canonical class lists and original dropped allocations.
@@ -178,7 +212,7 @@ impl<'a> PageAdmission<'a> {
     /// # Panics
     ///
     /// Panics if an admitted return overlaps indexed space of its class.
-    fn run(self) -> ([FreeList; 3], Vec<(Extent, FreeClass)>) {
+    fn run(self) -> Result<PageAdmissionOutput, FormatError> {
         let Self {
             page_size,
             mut classes,
@@ -208,18 +242,38 @@ impl<'a> PageAdmission<'a> {
             let right = returned.binary_search_by_key(&run.end(), |entry| entry.extent.start());
             for neighbor in [left, right].into_iter().flatten() {
                 if returned[neighbor].state == AdmissionState::Pending {
+                    push_queue(&mut queue, neighbor)?;
                     returned[neighbor].state = AdmissionState::Queued;
-                    queue.push_back(neighbor);
                 }
             }
         }
-        let dropped = returned
-            .into_iter()
-            .filter(|entry| entry.state == AdmissionState::Pending)
-            .map(|entry| (entry.extent, entry.class))
-            .collect();
-        (classes.map(ClassIndex::into_list), dropped)
+        let mut dropped = Vec::new();
+        for entry in returned {
+            if entry.state == AdmissionState::Pending {
+                core_private::push_vec(&mut dropped, (entry.extent, entry.class))?;
+            }
+        }
+        let [meta, raw, dead] = classes;
+        let lists = [meta.into_list()?, raw.into_list()?, dead.into_list()?];
+        Ok(PageAdmissionOutput {
+            classes: lists,
+            dropped,
+        })
     }
+}
+
+struct PageAdmissionOutput {
+    classes: [FreeList; 3],
+    dropped: Vec<(Extent, FreeClass)>,
+}
+
+fn push_queue(queue: &mut VecDeque<usize>, index: usize) -> Result<(), FormatError> {
+    let values = queue.len().saturating_add(1);
+    queue
+        .try_reserve(1)
+        .map_err(|source| FormatError::AllocationFailed { values, source })?;
+    queue.push_back(index);
+    Ok(())
 }
 
 /// An original allocation and class with its current admission decision.
@@ -317,14 +371,11 @@ impl ClassIndex {
     }
 
     /// Constructs a canonical free list.
-    #[expect(
-        clippy::expect_used,
-        reason = "insertion keeps each class's extents sorted, disjoint and coalesced"
-    )]
-    fn into_list(self) -> FreeList {
+    fn into_list(self) -> Result<FreeList, FormatError> {
         let Self { regions } = self;
-        FreeList::from_sorted(regions.into_values())
-            .expect("indexed free extents are sorted and disjoint")
+        FreeList::from_sorted(regions.into_values()).map_err(|error| {
+            error.into_format_error("indexed free extents are sorted and disjoint")
+        })
     }
 }
 
@@ -336,13 +387,16 @@ impl PagedPostFree {
         &mut self,
         threshold: ByteLength,
         returned: Vec<(Extent, FreeClass)>,
-    ) -> Vec<(Extent, FreeClass)> {
+    ) -> Result<Vec<(Extent, FreeClass)>, FormatError> {
         let returned = OrderedReturns::new(returned).expect("returned allocations do not overlap");
-        let admission = PageAdmission::new(self, threshold, returned);
-        let ([meta, raw, dead], dropped) = admission.run();
+        let admission = PageAdmission::new(self, threshold, returned)?;
+        let PageAdmissionOutput {
+            classes: [meta, raw, dead],
+            dropped,
+        } = admission.run()?;
         self.meta = meta;
         self.raw = raw;
         self.dead = dead;
-        dropped
+        Ok(dropped)
     }
 }

@@ -1197,7 +1197,7 @@ impl EditStore<'_> {
             }
             self.engine
                 .space
-                .record_transition(PageType::Raw, transition);
+                .record_transition(PageType::Raw, transition)?;
         }
         self.engine.image.append(bytes.as_ref())
     }
@@ -1340,22 +1340,18 @@ impl Store for EditStore<'_> {
         self.engine.require_disjoint_storage(range)
     }
 
-    fn retire(&mut self, retirement: RetiredChunk) {
+    fn retire(&mut self, retirement: RetiredChunk) -> Result<(), Error> {
         let (extent, class) = retirement.into_extent();
-        #[expect(
-            clippy::expect_used,
-            reason = "opening checks the base against the image length, and no truncation cuts below it"
-        )]
         let eoa = self
             .engine
             .context
             .address_map()
-            .to_stored(PhysicalAddress::new(self.engine.image.len()))
-            .expect("the image includes its base address");
-        self.engine.space.record_freed(eoa, extent, class);
+            .to_stored(PhysicalAddress::new(self.engine.image.len()))?;
+        self.engine.space.record_freed(eoa, extent, class)?;
         if self.engine.persist.is_some() {
             self.engine.fsm_dirty = true;
         }
+        Ok(())
     }
 
     fn allocation_publication(&self) -> &AllocationPublication {

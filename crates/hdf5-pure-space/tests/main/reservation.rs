@@ -401,7 +401,11 @@ fn aggregate_returns_keep_current_threshold_admission_inside_a_batch(
     )
     .unwrap();
     let mut batch = space.reservation_batch(count);
-    assert!(batch.release_aggregate(RelativeAddress::new(1000), extent(start, length)));
+    assert!(
+        batch
+            .release_aggregate(RelativeAddress::new(1000), extent(start, length))
+            .unwrap()
+    );
     assert_eq!(
         batch
             .reserve(request(96, PageType::Raw))
@@ -426,8 +430,16 @@ fn returning_batches_preserve_added_space_and_allocation_remainders(
 ) {
     let mut space = flat(initial);
     let mut batch = space.reservation_batch_with_returns(3);
-    assert!(batch.release_aggregate(RelativeAddress::new(1000), extent(100, 32)));
-    assert!(batch.release_aggregate(RelativeAddress::new(1000), extent(200, 64)));
+    assert!(
+        batch
+            .release_aggregate(RelativeAddress::new(1000), extent(100, 32))
+            .unwrap()
+    );
+    assert!(
+        batch
+            .release_aggregate(RelativeAddress::new(1000), extent(200, 64))
+            .unwrap()
+    );
     assert_eq!(
         batch.reserve(request(16, PageType::Raw)).unwrap().extent(),
         extent(100, 16)
@@ -859,7 +871,7 @@ fn flat_eof_placement_aligns_to_sector_and_accounts_for_gap_with_threshold() {
             .unwrap()
             .within_single_physical_sector()
     );
-    space.record_eof_placement(first);
+    space.record_eof_placement(first).unwrap();
     assert_eq!(
         space.reusable_sections().collect::<Vec<_>>(),
         [extent(300, 112)]
@@ -873,7 +885,7 @@ fn flat_eof_placement_aligns_to_sector_and_accounts_for_gap_with_threshold() {
         .unwrap();
     assert_eq!(second.extent(), extent(924, 200));
     assert_eq!(second.alignment_gap(), Some(extent(900, 24)));
-    space.record_eof_placement(second);
+    space.record_eof_placement(second).unwrap();
     assert_eq!(
         space.reusable_sections().collect::<Vec<_>>(),
         [extent(300, 112)]
@@ -886,7 +898,9 @@ fn paged_eof_placement_separates_old_tail_type_from_new_page_alignment_gap() {
     let page_size = FileSpacePageSize::try_from(1000).unwrap();
     let mut space =
         SessionSpace::from_strategy(Some(FileSpaceStrategy::Page), ByteLength::new(1), page_size);
-    space.record_transition(PageType::Raw, PageTransition::Unchanged);
+    space
+        .record_transition(PageType::Raw, PageTransition::Unchanged)
+        .unwrap();
 
     let req = request(512, PageType::Meta)
         .for_block()
@@ -908,7 +922,7 @@ fn paged_eof_placement_separates_old_tail_type_from_new_page_alignment_gap() {
             .unwrap()
             .within_single_physical_sector()
     );
-    space.record_eof_placement(eof);
+    space.record_eof_placement(eof).unwrap();
     assert_eq!(space.paged_tail_type(), Some(Some(PageType::Meta)));
     assert_eq!(
         space
@@ -923,12 +937,13 @@ fn paged_eof_placement_separates_old_tail_type_from_new_page_alignment_gap() {
 
     let (post, released_eoa) = space
         .paged_post_free(RelativeAddress::new(3000), [], [])
+        .unwrap()
         .unwrap();
     assert_eq!(released_eoa, RelativeAddress::new(3000));
-    let sections = post.sections();
+    let sections = post.sections().unwrap();
     assert_eq!(sections.metadata(), [extent(2000, 11)]);
     assert_eq!(sections.raw(), [extent(500, 1500)]);
-    let managers = ManagerSections::paged(&sections, page_size);
+    let managers = ManagerSections::paged(&sections, page_size).unwrap();
     assert_eq!(managers.len(), 3);
     assert_eq!(managers[0].kind(), ManagerKind::PagedSmallMetadata);
     assert_eq!(managers[0].sections(), [extent(2000, 11)]);
@@ -1260,7 +1275,9 @@ fn scalar_batch_release_aggregate_admits_only_for_flat_sessions(
     let spare = extent(4096, 128);
     let mut batch = space.reservation_batch(1);
     assert_eq!(
-        batch.release_aggregate(RelativeAddress::new(8192), spare),
+        batch
+            .release_aggregate(RelativeAddress::new(8192), spare)
+            .unwrap(),
         expected
     );
     batch.finish();

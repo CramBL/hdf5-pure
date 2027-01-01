@@ -349,9 +349,12 @@ impl FileAllocation {
                     Self::require_end_for(self.widths, self.base, end)?;
                     *aggregates = Some(next_aggregates);
                     self.end = end;
-                    if let Some(end) = space.as_mut().and_then(|space| {
-                        space.release_freed(self.end, allocation.released_extents())
-                    }) {
+                    if let Some(end) = space
+                        .as_mut()
+                        .map(|space| space.release_freed(self.end, allocation.released_extents()))
+                        .transpose()?
+                        .flatten()
+                    {
                         self.end = end;
                     }
                     Ok(allocation.extent().start())
@@ -362,7 +365,9 @@ impl FileAllocation {
                     self.end = end;
                     if let Some(end) = space
                         .as_mut()
-                        .and_then(|space| space.release_freed(self.end, placement.alignment_gap()))
+                        .map(|space| space.release_freed(self.end, placement.alignment_gap()))
+                        .transpose()?
+                        .flatten()
                     {
                         self.end = end;
                     }
@@ -483,14 +488,21 @@ impl FileAllocation {
                 }
             })?;
             self.end = released.end_of_allocation();
-            if let Some(end) = space.as_mut().and_then(|space| {
-                space.release_freed(
-                    self.end,
-                    [AllocationClass::Metadata, AllocationClass::Raw]
-                        .into_iter()
-                        .filter_map(|class| persist.then(|| released.released(class)).flatten()),
-                )
-            }) {
+            if let Some(end) = space
+                .as_mut()
+                .map(|space| {
+                    space.release_freed(
+                        self.end,
+                        [AllocationClass::Metadata, AllocationClass::Raw]
+                            .into_iter()
+                            .filter_map(|class| {
+                                persist.then(|| released.released(class)).flatten()
+                            }),
+                    )
+                })
+                .transpose()?
+                .flatten()
+            {
                 self.end = end;
             }
         }
@@ -1540,10 +1552,12 @@ mod tests {
             (slot2_start, u64::from(u16::MAX)),
             (slot3_start, probe3_len + 512),
         ] {
-            space.release_freed(
-                eoa,
-                [Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()],
-            );
+            space
+                .release_freed(
+                    eoa,
+                    [Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()],
+                )
+                .unwrap();
         }
         let mut allocation = FileAllocation {
             widths,
@@ -1649,10 +1663,12 @@ mod tests {
 
         let mut space = IndexedFlatSpace::new(ByteLength::new(1));
         for &(start, len) in &[(slot0_start, 4_100u64), (slot1_start, 4_600u64)] {
-            space.release_freed(
-                eoa,
-                [Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()],
-            );
+            space
+                .release_freed(
+                    eoa,
+                    [Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()],
+                )
+                .unwrap();
         }
         let mut allocation = FileAllocation {
             widths,

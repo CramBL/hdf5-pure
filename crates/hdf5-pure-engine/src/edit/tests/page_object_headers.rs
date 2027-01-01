@@ -40,7 +40,8 @@ fn complete_object_headers_use_checked_block_placement(
     );
     engine
         .space
-        .record_transition(PageType::Meta, PageTransition::Unchanged);
+        .record_transition(PageType::Meta, PageTransition::Unchanged)
+        .unwrap();
     let physical = engine.image.len();
     let stored = physical - base;
     assert_eq!(stored % PAGE, 0);

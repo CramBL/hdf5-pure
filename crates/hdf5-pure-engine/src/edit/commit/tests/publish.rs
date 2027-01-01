@@ -313,7 +313,7 @@ fn shrink_to_trailing_free_run_relocates_flat_tail_at_and_above_threshold(
         Some(ManagerKind::Flat),
         Extent::new(run_start, ByteLength::new(free_below)).unwrap(),
     );
-    engine.space.finish_seed();
+    engine.space.finish_seed().unwrap();
 
     let len_before = engine.image.len();
     let ext_before = engine
@@ -367,7 +367,7 @@ fn shrink_to_trailing_free_run_skips_flat_tail_below_threshold(
         Some(ManagerKind::Flat),
         Extent::new(run_start, ByteLength::new(free_below)).unwrap(),
     );
-    engine.space.finish_seed();
+    engine.space.finish_seed().unwrap();
 
     let len_before = engine.image.len();
     let ext_before = engine
@@ -414,7 +414,7 @@ fn shrink_to_trailing_free_run_relocates_flat_tail_with_trailing_free_run_above_
         Some(ManagerKind::Flat),
         Extent::new(tail.end(), ByteLength::new(above_len)).unwrap(),
     );
-    engine.space.finish_seed();
+    engine.space.finish_seed().unwrap();
 
     let len_before = engine.image.len();
     let ext_before = engine
@@ -462,7 +462,7 @@ fn shrink_to_trailing_free_run_skips_flat_tail_with_live_data_above_it() {
         Some(ManagerKind::Flat),
         Extent::new(reuse_start, ByteLength::new(512)).unwrap(),
     );
-    engine.space.finish_seed();
+    engine.space.finish_seed().unwrap();
 
     let len_before = engine.image.len();
     let ext_before = engine
@@ -518,7 +518,7 @@ fn shrink_to_trailing_free_run_relocates_paged_tail_at_end_of_allocation() {
             );
             cursor += size + 1;
         }
-        space.finish_seed();
+        space.finish_seed().unwrap();
     };
 
     build_paged(&probe_path, 4_096);
@@ -604,7 +604,7 @@ fn shrink_to_trailing_free_run_relocates_paged_tail_at_end_of_allocation() {
         Some(ManagerKind::PagedLargeGeneric),
         Extent::new(free_start, ByteLength::new(free_len)).unwrap(),
     );
-    engine.space.finish_seed();
+    engine.space.finish_seed().unwrap();
 
     let len_before = engine.image.len();
     engine.shrink_to_the_trailing_free_run(root).unwrap();
@@ -759,7 +759,7 @@ fn prepare_persistent_flat_tail_engine(path: &Path) -> (WriteEngine, Extent, Rel
         );
         cursor += size + 1;
     }
-    engine.space.finish_seed();
+    engine.space.finish_seed().unwrap();
     let root = engine
         .context
         .address_map()

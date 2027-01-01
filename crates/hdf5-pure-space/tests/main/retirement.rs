@@ -37,6 +37,7 @@ fn returned_allocations_reach_admission_with_their_original_boundaries(
             RelativeAddress::new(300),
             returned.into_iter().map(|(extent, _)| extent),
         )
+        .unwrap()
         .unwrap();
     assert_eq!(post.extents(), expected);
     assert_eq!(eoa, RelativeAddress::new(300));

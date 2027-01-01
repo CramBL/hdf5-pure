@@ -142,9 +142,9 @@ pub(in crate::edit) struct FixedHeaderPhaseOne<'a> {
 }
 
 impl FixedHeaderPhaseOne<'_> {
-    pub(in crate::edit) fn engine_mut(&mut self) -> &mut WriteEngine {
-        self.snapshot.capture_allocations_once(self.engine);
-        self.engine
+    pub(in crate::edit) fn engine_mut(&mut self) -> Result<&mut WriteEngine, FormatError> {
+        self.snapshot.capture_allocations_once(self.engine)?;
+        Ok(self.engine)
     }
 
     pub(in crate::edit) fn engine(&self) -> &WriteEngine {
@@ -178,11 +178,14 @@ impl FixedHeaderSnapshot {
         }
     }
 
-    fn capture_allocations_once(&mut self, engine: &WriteEngine) {
-        self.allocations.get_or_insert_with(|| AllocationSnapshot {
-            space: engine.space.append_snapshot(),
-            vl_overwrite_heaps: engine.vl_overwrite_heaps.clone(),
-        });
+    fn capture_allocations_once(&mut self, engine: &WriteEngine) -> Result<(), FormatError> {
+        if self.allocations.is_none() {
+            self.allocations = Some(AllocationSnapshot {
+                space: engine.space.append_snapshot()?,
+                vl_overwrite_heaps: engine.vl_overwrite_heaps.clone(),
+            });
+        }
+        Ok(())
     }
 }
 
@@ -334,7 +337,7 @@ impl WriteEngine {
         if self.persist.is_some() {
             if !to_free.is_empty() {
                 let eoa = self.end_of_allocation()?;
-                self.space.record_freed_batch(eoa, to_free);
+                self.space.record_freed_batch(eoa, to_free)?;
                 self.fsm_dirty = true;
             }
             return Ok(());

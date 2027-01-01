@@ -45,7 +45,7 @@ fn bulk_recovery_preserves_incremental_state_and_allocations(
     for (kind, extent) in sections {
         incremental.seed_persisted(kind, extent);
     }
-    incremental.finish_seed();
+    incremental.finish_seed().unwrap();
     assert_state(&bulk, &incremental);
     for (length, class) in [
         (16, AllocationClass::Metadata),
@@ -78,7 +78,7 @@ fn bulk_page_recovery_preserves_classified_and_unclassified_edges() {
         ]),
     )
     .unwrap();
-    let pages = space.paged_sections().unwrap();
+    let pages = space.paged_sections().unwrap().unwrap();
     assert_eq!(pages.metadata(), [extent(28688, 32)]);
     assert_eq!(pages.raw(), [extent(4096, 4096), extent(12288, 8192)]);
     assert_eq!(
@@ -150,7 +150,10 @@ fn assert_state(actual: &SessionSpace, expected: &SessionSpace) {
         actual.reusable_sections().collect::<Vec<_>>(),
         expected.reusable_sections().collect::<Vec<_>>()
     );
-    match (actual.paged_sections(), expected.paged_sections()) {
+    match (
+        actual.paged_sections().unwrap(),
+        expected.paged_sections().unwrap(),
+    ) {
         (Some(actual), Some(expected)) => {
             assert_eq!(actual.metadata(), expected.metadata());
             assert_eq!(actual.raw(), expected.raw());

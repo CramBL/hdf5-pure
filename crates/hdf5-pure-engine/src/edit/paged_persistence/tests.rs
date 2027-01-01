@@ -212,7 +212,9 @@ fn exact_manager_sizes_can_oscillate_while_owned_capacity_terminates() {
             .plan_paged_tail(RelativeAddress::new(8_192), &freed, &[], capacity, true)
             .unwrap()
             .unwrap();
-        let managers = ManagerSections::paged(&tail.post.sections(), FileSpacePageSize::DEFAULT);
+        let managers =
+            ManagerSections::paged(&tail.post.sections().unwrap(), FileSpacePageSize::DEFAULT)
+                .unwrap();
         160 + free_space_manager::manager_blocks_len(&managers, widths).unwrap()
     };
     assert_eq!(
@@ -231,10 +233,10 @@ fn exact_manager_sizes_can_oscillate_while_owned_capacity_terminates() {
     .unwrap()
     .unwrap();
     assert!(plan.tail.appended);
-    assert_eq!(plan.tail.post.sections().metadata().len(), 2);
+    assert_eq!(plan.tail.post.sections().unwrap().metadata().len(), 2);
     assert_complete_capacity(&plan, widths, 160);
     space.adopt_paged_post_free(plan.tail.post, true, None);
-    assert_eq!(space.paged_sections().unwrap().metadata().len(), 2);
+    assert_eq!(space.paged_sections().unwrap().unwrap().metadata().len(), 2);
 }
 
 #[test]
@@ -257,7 +259,7 @@ fn assert_tail_reuses_hole_from_470_bytes(hole: u64) {
         Some(ManagerKind::PagedSmallMetadata),
         Extent::new(RelativeAddress::new(4_096), ByteLength::new(hole)).unwrap(),
     );
-    let before = space.paged_sections().unwrap().metadata().to_vec();
+    let before = space.paged_sections().unwrap().unwrap().metadata().to_vec();
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let plan = plan_persistence(
         &space,
@@ -269,13 +271,13 @@ fn assert_tail_reuses_hole_from_470_bytes(hole: u64) {
         true,
     )
     .unwrap();
-    assert_eq!(space.paged_sections().unwrap().metadata(), before);
+    assert_eq!(space.paged_sections().unwrap().unwrap().metadata(), before);
     assert_eq!(plan.is_some(), hole >= 470);
     if let Some(plan) = plan {
         assert!(!plan.tail.appended);
         assert_eq!(plan.tail.allocation.start(), RelativeAddress::new(4_096));
         assert_complete_capacity(&plan, widths, 100);
-        let sections = plan.tail.post.sections();
+        let sections = plan.tail.post.sections().unwrap();
         assert_eq!(
             plan.tail.allocation.len().get()
                 + sections
@@ -310,7 +312,7 @@ fn pure_reuse_planning_keeps_all_capacity_owned(#[case] hole: u64, #[case] fits:
         Some(ManagerKind::PagedSmallMetadata),
         Extent::new(RelativeAddress::new(4_096), ByteLength::new(hole)).unwrap(),
     );
-    let before = space.paged_sections().unwrap().metadata().to_vec();
+    let before = space.paged_sections().unwrap().unwrap().metadata().to_vec();
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let plan = plan_persistence(
         &space,
@@ -323,7 +325,7 @@ fn pure_reuse_planning_keeps_all_capacity_owned(#[case] hole: u64, #[case] fits:
     )
     .unwrap();
     assert_eq!(plan.is_some(), fits);
-    assert_eq!(space.paged_sections().unwrap().metadata(), before);
+    assert_eq!(space.paged_sections().unwrap().unwrap().metadata(), before);
     if let Some(plan) = plan {
         assert!(!plan.tail.appended);
         assert_complete_capacity(&plan, widths, 160);
@@ -358,7 +360,7 @@ fn appended_capacity_preserves_even_the_smallest_known_tail(
     .unwrap()
     .unwrap();
     assert_complete_capacity(&plan, widths, extension);
-    let tail = plan.tail.post.sections();
+    let tail = plan.tail.post.sections().unwrap();
     assert_eq!(tail.metadata().len(), 1);
     assert_eq!(tail.metadata()[0].start(), plan.tail.allocation.end());
     assert_eq!(tail.metadata()[0].end(), plan.tail.final_eoa);
@@ -418,7 +420,10 @@ fn padded_managers_preserve_unclassified_generic_fragments() {
     .unwrap()
     .unwrap();
     assert!(plan.tail.appended);
-    assert_eq!(plan.tail.post.sections().unclassified(), [fragment]);
+    assert_eq!(
+        plan.tail.post.sections().unwrap().unclassified(),
+        [fragment]
+    );
     assert_complete_capacity(&plan, widths, 160);
 }
 
@@ -476,7 +481,7 @@ fn compact_runs_keep_projection_and_capacity_independent_of_page_count(#[case] p
         },
     );
     assert!(!plan.tail.appended);
-    assert_eq!(plan.tail.post.sections().raw(), [run]);
+    assert_eq!(plan.tail.post.sections().unwrap().raw(), [run]);
     assert_eq!(
         space.admitted_snapshot().sections().collect::<Vec<_>>(),
         before
@@ -671,7 +676,7 @@ fn a_reservation_preserves_a_compact_remaining_run(#[case] pages: u64) {
         post.reusable_bytes().unwrap().get() + plan.tail.allocation.len().get(),
         run.len().get()
     );
-    let managers = ManagerSections::from_snapshot(post);
+    let managers = ManagerSections::from_snapshot(post).unwrap();
     let generic = managers
         .iter()
         .find(|manager| manager.kind() == ManagerKind::PagedLargeGeneric)
@@ -721,7 +726,7 @@ fn legacy_per_page_input_is_persisted_as_a_complete_run() {
     .unwrap()
     .unwrap();
     assert_eq!(
-        plan.tail.post.sections().raw(),
+        plan.tail.post.sections().unwrap().raw(),
         [extent(4 * page, 3 * page)]
     );
     let (slot, _) = free_space_manager::manager_wire(ManagerKind::PagedLargeGeneric);
@@ -794,7 +799,7 @@ fn reused_tail_keeps_exact_minimum_terminal_chunk_boundary() {
         Some(ManagerKind::PagedSmallRaw),
         extent(4 * page.get() + 64, 64),
     );
-    space.finish_seed();
+    space.finish_seed().unwrap();
     assert_eq!(space.paged_tail_section_limit([]).unwrap(), 3);
 
     let plan = PagedPersistencePlan::new(
@@ -811,7 +816,15 @@ fn reused_tail_keeps_exact_minimum_terminal_chunk_boundary() {
     assert_eq!(plan.tail.allocation, hole);
     assert_eq!(plan.extension.last().unwrap().end(), hole.end());
     let trailing_gap = extent(hole.end().get() - min_terminal, min_terminal);
-    assert!(!plan.tail.post.sections().metadata().contains(&trailing_gap));
+    assert!(
+        !plan
+            .tail
+            .post
+            .sections()
+            .unwrap()
+            .metadata()
+            .contains(&trailing_gap)
+    );
     assert_complete_capacity(&plan, widths, extension_len);
     assert_emitted_manager_sections(&plan, widths);
 }
@@ -1065,7 +1078,7 @@ fn append_with_empty_base_and_page_aligned_capacity_uses_spare_byte_and_layout_f
     assert_ne!(plan.tail.allocation.len(), capacity.bytes.length());
     assert!(matches!(plan.coverage, PublicationReservation::Occupied(_)));
     assert_eq!(plan.blocks.len(), 1);
-    assert_eq!(plan.tail.post.sections().metadata().len(), 1);
+    assert_eq!(plan.tail.post.sections().unwrap().metadata().len(), 1);
     assert_complete_capacity(&plan, widths, extension);
     assert_emitted_manager_sections(&plan, widths);
 }
@@ -1134,7 +1147,7 @@ fn contiguous_append_matches_full_projection_with_and_without_metadata_tail(
             extent(12_288 + 64, len),
         );
     }
-    space.finish_seed();
+    space.finish_seed().unwrap();
     assert_eq!(
         capacity.bytes.get().is_multiple_of(page.get()),
         align_capacity_to_page
@@ -1171,7 +1184,7 @@ fn appended_page_layout_fallback_covers_empty_and_nonempty_internal_gaps(
     let extension = if expect_internal_gaps {
         space.seed_persisted(Some(ManagerKind::PagedSmallRaw), extent(512 + 32, 48));
         space.seed_persisted(Some(ManagerKind::PagedLargeGeneric), extent(1_024 + 32, 64));
-        space.finish_seed();
+        space.finish_seed().unwrap();
         200
     } else {
         let base_capacity = ManagerCapacity::new(0, RESERVATION_SECTION_LIMIT, 0, widths).unwrap();
@@ -1201,7 +1214,7 @@ fn reused_boundary_padding_refreshes_raw_and_generic_managers_after_page_promoti
         SessionSpace::from_strategy(Some(FileSpaceStrategy::Page), ByteLength::new(1), page);
     space.seed_persisted(Some(ManagerKind::PagedSmallMetadata), extent(8_172, 2_000));
     space.seed_persisted(Some(ManagerKind::PagedSmallRaw), extent(16_384 + 128, 64));
-    space.finish_seed();
+    space.finish_seed().unwrap();
     let freed = [(extent(4_096, 4_076), FreeClass::Page(PageType::Raw))];
 
     let plan = plan_persistence(
@@ -1219,7 +1232,7 @@ fn reused_boundary_padding_refreshes_raw_and_generic_managers_after_page_promoti
     assert_eq!(plan.tail.allocation.start(), RelativeAddress::new(8_172));
     assert_eq!(plan.extension[0].start(), RelativeAddress::new(8_192));
     assert_eq!(
-        plan.tail.post.sections().raw(),
+        plan.tail.post.sections().unwrap().raw(),
         [extent(4_096, 4_096), extent(16_384 + 128, 64)]
     );
     let (generic_slot, _) = free_space_manager::manager_wire(ManagerKind::PagedLargeGeneric);
@@ -1235,7 +1248,7 @@ fn placed_internal_padding_refreshes_raw_and_generic_managers_after_page_promoti
     let mut space =
         SessionSpace::from_strategy(Some(FileSpaceStrategy::Page), ByteLength::new(1), page);
     space.seed_persisted(Some(ManagerKind::PagedSmallMetadata), extent(8_000, 4_000));
-    space.finish_seed();
+    space.finish_seed().unwrap();
     let freed = [(extent(4_096, 3_904), FreeClass::Page(PageType::Raw))];
     let tail = space
         .plan_paged_tail(
@@ -1265,7 +1278,10 @@ fn placed_internal_padding_refreshes_raw_and_generic_managers_after_page_promoti
     };
 
     let plan = PagedPersistencePlan::placed(tail, layout, &[], base).unwrap();
-    assert_eq!(plan.tail.post.sections().raw(), [extent(4_096, 4_096)]);
+    assert_eq!(
+        plan.tail.post.sections().unwrap().raw(),
+        [extent(4_096, 4_096)]
+    );
     assert_eq!(plan.blocks.len(), 1);
     let (raw_slot, _) = free_space_manager::manager_wire(ManagerKind::PagedSmallRaw);
     let (generic_slot, _) = free_space_manager::manager_wire(ManagerKind::PagedLargeGeneric);

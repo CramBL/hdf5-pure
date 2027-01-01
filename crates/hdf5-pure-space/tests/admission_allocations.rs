@@ -11,8 +11,8 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
 use hdf5_pure_space::__private as free_space;
 use hdf5_pure_space::__private::{
-    Extent, FreeClass, FreeList, ManagerKind, ManagerSections, PageType, PagedPostFree,
-    SessionSpace, TrackedSpace as _,
+    Extent, FreeClass, FreeList, ManagerKind, ManagerSections, PageTransition, PageType,
+    PagedPostFree, SessionSpace, TrackedSpace as _,
 };
 use rstest::rstest;
 use test_util::allocation::{Measured, measure};
@@ -47,6 +47,7 @@ fn flat_return_allocations_scale_with_fragmented_extents(
             ByteLength::new(16),
             returned.iter().map(|&extent| (extent, ())),
         )
+        .unwrap()
     });
     assert!(dropped.is_empty());
     assert_eq!(list.extents(), expected);
@@ -86,7 +87,9 @@ fn page_return_allocations_scale_with_fragmented_extents(
     let region = format!("paged_fragmented_{count}_{reverse}");
     let limit = 4_096 + 512 * count;
     let (result, usage) = measure(&region, || {
-        space.paged_post_free(eoa, returned.iter().map(|&extent| (extent, RAW)), [])
+        space
+            .paged_post_free(eoa, returned.iter().map(|&extent| (extent, RAW)), [])
+            .unwrap()
     });
     assert_page_sections(result, eoa, &expected);
     assert_allocations(usage, expected.len(), limit, 72 + count / 8);
@@ -108,7 +111,9 @@ fn whole_page_returns_do_not_allocate_by_page_count(#[case] pages: u64) {
     let isolated = extent((pages + 3) * PAGE, PAGE);
     let eoa = RelativeAddress::new((pages + 10) * PAGE);
     let (result, usage) = measure(&format!("paged_run_{pages}"), || {
-        space.paged_post_free(eoa, [(run, PageType::Meta.into()), (isolated, RAW)], [])
+        space
+            .paged_post_free(eoa, [(run, PageType::Meta.into()), (isolated, RAW)], [])
+            .unwrap()
     });
     assert_page_sections(result, eoa, &[run, isolated]);
     assert_allocations(usage, 2, 4_096, 24);
@@ -138,21 +143,25 @@ fn paged_in_place_frees_do_not_allocate_by_tracked_section_count(#[case] batch: 
     let list_copy_bytes = (tracked.len() * size_of::<Extent>()) as u64;
     let ((), usage) = measure(&format!("paged_in_place_free_{batch}"), || {
         if batch {
-            space.record_freed_batch(
-                eoa,
-                [
-                    (freed_one, PageType::Meta.into()),
-                    (freed_two, RAW),
-                    (freed_three, PageType::Meta.into()),
-                ],
-            );
+            space
+                .record_freed_batch(
+                    eoa,
+                    [
+                        (freed_one, PageType::Meta.into()),
+                        (freed_two, RAW),
+                        (freed_three, PageType::Meta.into()),
+                    ],
+                )
+                .unwrap();
         } else {
-            space.record_freed(eoa, freed_one, PageType::Meta.into());
+            space
+                .record_freed(eoa, freed_one, PageType::Meta.into())
+                .unwrap();
         }
     });
     assert!(usage.bytes < list_copy_bytes / 16, "{usage}");
     assert!(usage.blocks <= 8, "{usage}");
-    let sections = space.paged_sections().unwrap();
+    let sections = space.paged_sections().unwrap().unwrap();
     if batch {
         assert_eq!(sections.metadata(), [freed_one, freed_three]);
         assert_eq!(sections.raw().len(), tracked.len() + 1);
@@ -161,6 +170,92 @@ fn paged_in_place_frees_do_not_allocate_by_tracked_section_count(#[case] batch: 
         assert_eq!(sections.metadata(), [freed_one]);
         assert_eq!(sections.raw(), tracked);
     }
+}
+
+#[test]
+fn paged_small_batch_with_multiple_pending_pads_does_not_allocate_by_tracked_section_count() {
+    let section_count = 3_840u64;
+    let tracked: Vec<_> = (0..section_count)
+        .map(|index| extent((index * 2 + 1) * PAGE + 64, 256))
+        .collect();
+    let mut space = SessionSpace::from_persisted(
+        Some(FileSpaceStrategy::Page),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+        tracked
+            .iter()
+            .map(|&extent| (Some(ManagerKind::PagedSmallRaw), extent)),
+    )
+    .unwrap();
+    let base_page = section_count * 2 + 4;
+    let meta_pads = [
+        extent(base_page * PAGE + 128, 256),
+        extent((base_page + 2) * PAGE + 128, 256),
+        extent((base_page + 4) * PAGE + 128, 256),
+    ];
+    let raw_pads = [
+        extent((base_page + 6) * PAGE + 128, 256),
+        extent((base_page + 8) * PAGE + 128, 256),
+    ];
+    for pad in meta_pads {
+        space
+            .record_page_padding(PageTransition::Pad {
+                extent: pad,
+                track_as: Some(PageType::Meta),
+            })
+            .unwrap();
+    }
+    for pad in raw_pads {
+        space
+            .record_page_padding(PageTransition::Pad {
+                extent: pad,
+                track_as: Some(PageType::Raw),
+            })
+            .unwrap();
+    }
+    let freed_meta = [
+        extent((base_page + 10) * PAGE + 64, 128),
+        extent((base_page + 12) * PAGE + 64, 128),
+        extent((base_page + 14) * PAGE + 64, 128),
+        extent((base_page + 16) * PAGE + 64, 128),
+    ];
+    let freed_raw = [
+        extent((base_page + 18) * PAGE + 64, 128),
+        extent((base_page + 20) * PAGE + 64, 128),
+        extent((base_page + 22) * PAGE + 64, 128),
+        extent((base_page + 24) * PAGE + 64, 128),
+    ];
+    let eoa = RelativeAddress::new((base_page + 30) * PAGE);
+    let list_copy_bytes = (tracked.len() * size_of::<Extent>()) as u64;
+    let batch = [
+        (freed_meta[0], PageType::Meta.into()),
+        (freed_raw[0], RAW),
+        (freed_meta[1], PageType::Meta.into()),
+        (freed_raw[1], RAW),
+        (freed_meta[2], PageType::Meta.into()),
+        (freed_raw[2], RAW),
+        (freed_meta[3], PageType::Meta.into()),
+        (freed_raw[3], RAW),
+    ];
+    let ((), usage) = measure("paged_in_place_multi_pad_small_batch", || {
+        space.record_freed_batch(eoa, batch).unwrap();
+    });
+    assert!(usage.bytes < list_copy_bytes / 16, "{usage}");
+    assert!(usage.blocks <= 8, "{usage}");
+    assert_eq!(space.pending_padding(PageType::Meta), Some([].as_slice()));
+    assert_eq!(space.pending_padding(PageType::Raw), Some([].as_slice()));
+    let sections = space.paged_sections().unwrap().unwrap();
+    let expected_meta: Vec<_> = meta_pads.into_iter().chain(freed_meta).collect();
+    let expected_raw_tail: Vec<_> = raw_pads.into_iter().chain(freed_raw).collect();
+    assert_eq!(sections.metadata(), expected_meta);
+    assert_eq!(
+        sections.raw().len(),
+        tracked.len() + expected_raw_tail.len()
+    );
+    assert_eq!(
+        &sections.raw()[tracked.len()..],
+        expected_raw_tail.as_slice()
+    );
 }
 
 #[test]
@@ -231,7 +326,10 @@ fn paged_small_metadata_padding_does_not_allocate_by_tracked_section_count() {
         tail.with_metadata_padding(&[gap]).unwrap()
     });
     assert!(!promoted);
-    assert_eq!(updated.post.sections().metadata()[tracked.len()], gap);
+    assert_eq!(
+        updated.post.sections().unwrap().metadata()[tracked.len()],
+        gap
+    );
     assert_eq!(usage.bytes, 0, "{usage}");
     assert_eq!(usage.blocks, 0, "{usage}");
 }
@@ -258,7 +356,9 @@ fn paged_single_kind_metadata_extraction_does_not_allocate_by_raw_section_count(
     .unwrap();
     let snapshot = space.admitted_snapshot();
     let (metadata, usage) = measure("paged_for_kind_metadata", || {
-        ManagerSections::for_kind(snapshot, ManagerKind::PagedSmallMetadata).unwrap()
+        ManagerSections::for_kind(snapshot, ManagerKind::PagedSmallMetadata)
+            .unwrap()
+            .unwrap()
     });
     assert_eq!(metadata.kind(), ManagerKind::PagedSmallMetadata);
     assert_eq!(metadata.sections(), [meta_extent]);
@@ -335,7 +435,7 @@ fn assert_page_sections(
 ) {
     let (post, result_eoa) = result.unwrap();
     assert_eq!(result_eoa, eoa);
-    let sections = post.sections();
+    let sections = post.sections().unwrap();
     assert!(sections.metadata().is_empty());
     assert_eq!(sections.raw(), expected);
     assert!(sections.unclassified().is_empty());

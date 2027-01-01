@@ -1177,7 +1177,8 @@ fn engine(base: u64) -> (tempfile::TempDir, WriteEngine) {
         SessionSpace::from_strategy(Some(FileSpaceStrategy::Page), ByteLength::new(1), page);
     engine
         .space
-        .record_transition(PageType::Meta, PageTransition::Unchanged);
+        .record_transition(PageType::Meta, PageTransition::Unchanged)
+        .unwrap();
     engine.append(&[17; 19]).unwrap();
     (directory, engine)
 }

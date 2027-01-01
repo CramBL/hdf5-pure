@@ -60,7 +60,7 @@ fn normalization_preserves_classified_edges_and_promotes_maximal_interiors(
         &mut reference.post.dead,
         PAGE,
     );
-    paged.finish_seed();
+    paged.finish_seed().unwrap();
     assert_eq!(
         [&paged.post.meta, &paged.post.raw, &paged.post.dead].map(FreeList::sections),
         expected
@@ -68,7 +68,7 @@ fn normalization_preserves_classified_edges_and_promotes_maximal_interiors(
     assert_eq!(paged.post.unclassified.sections(), unclassified);
     assert_same_state(&paged, &reference);
     let normalized = paged.clone();
-    paged.finish_seed();
+    paged.finish_seed().unwrap();
     assert_same_state(&paged, &normalized);
 }
 
@@ -94,9 +94,9 @@ proptest! {
             &mut reference.post.dead,
             page_size,
         );
-        paged.finish_seed();
+        paged.finish_seed().unwrap();
         assert_same_state(&paged, &reference);
-        paged.finish_seed();
+        paged.finish_seed().unwrap();
         assert_same_state(&paged, &reference);
         compare_allocations(paged, reference);
     }
@@ -108,11 +108,18 @@ proptest! {
         threshold_quarters in 1u64..=12,
     ) {
         let (mut paged, freed, old_blocks) = fragmented_state(&fragments, page_size);
-        paged.finish_seed();
+        paged.finish_seed().unwrap();
         let quarters: u64 = fragments.iter().map(|&(_, quarters)| quarters).sum();
         let eoa = RelativeAddress::new(page_size + quarters * page_size / 4);
         let threshold = threshold_quarters * page_size / 4;
-        let (post, actual_eoa) = paged.post_free(ByteLength::new(threshold), eoa, freed.clone(), old_blocks.clone());
+        let (post, actual_eoa) = paged
+            .post_free(
+                ByteLength::new(threshold),
+                eoa,
+                freed.clone(),
+                old_blocks.clone(),
+            )
+            .unwrap();
         let mut reference = paged.post.clone();
         let expected_eoa = release_reference(
             &mut reference,
@@ -150,7 +157,7 @@ proptest! {
         capacity_quarters in 1u64..=8,
     ) {
         let (mut paged, freed, old_blocks) = fragmented_state(&fragments, page_size);
-        paged.finish_seed();
+        paged.finish_seed().unwrap();
         let quarters: u64 = fragments.iter().map(|&(_, quarters)| quarters).sum();
         let eoa = RelativeAddress::new(
             (page_size + quarters * page_size / 4).next_multiple_of(page_size),
@@ -185,12 +192,14 @@ fn adjacent_completed_pages_retain_individual_threshold_admission(
         (extent(3 * PAGE - 100, 100), FreeClass::Dead),
         (extent(4 * PAGE - 100, 100), META),
     ];
-    let (post, eoa) = paged.post_free(
-        ByteLength::new(threshold),
-        RelativeAddress::new(4 * PAGE),
-        freed,
-        [],
-    );
+    let (post, eoa) = paged
+        .post_free(
+            ByteLength::new(threshold),
+            RelativeAddress::new(4 * PAGE),
+            freed,
+            [],
+        )
+        .unwrap();
     assert_eq!(eoa, RelativeAddress::new(expected_eoa));
     assert_eq!(paged_sections(&post), expected);
 }
@@ -409,7 +418,7 @@ pub(super) fn release_reference(
             pages.into_iter().map(|page| (page, RAW)),
         ));
     }
-    post.give_back(eoa, dropped).0
+    post.try_give_back(eoa, dropped).unwrap().0
 }
 
 /// Admits returns with a scalar pass repeated until no more returns can be admitted.

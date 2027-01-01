@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
+use hdf5_pure_space::__private::FreeListError;
 use hdf5_pure_space::__private::ReturnedExtents;
 
 use super::FreeClass;
@@ -46,7 +47,12 @@ impl WriteEngine {
         for extent in spare {
             to_free
                 .insert(extent, FreeClass::Dead)
-                .map_err(|error| FormatError::Internal(error.to_string()))?;
+                .map_err(|error| match error {
+                    FreeListError::Allocation(error) => error,
+                    error @ (FreeListError::Overlap { .. } | FreeListError::Unsorted { .. }) => {
+                        FormatError::Internal(error.to_string())
+                    }
+                })?;
         }
         self.publish_persisting(
             root,
@@ -117,13 +123,20 @@ impl WriteEngine {
         old_blocks: &[FreeExtent],
         extension_len: u64,
         target: FreeExtent,
-    ) -> Option<FlatTailLayout> {
-        let (post, mut eoa) = self.flat_post_free(eoa, to_free, old_blocks);
-        let projection = FlatProjection::new(post, self.context.widths()).ok()?;
-        let len = ByteLength::new(extension_len)
-            .checked_add(ByteLength::new(projection.managers().encoded_len()))?;
+    ) -> Result<Option<FlatTailLayout>, FormatError> {
+        let (post, mut eoa) = self.flat_post_free(eoa, to_free, old_blocks)?;
+        let projection = match FlatProjection::new(post, self.context.widths()) {
+            Ok(projection) => projection,
+            Err(error @ FormatError::AllocationFailed { .. }) => return Err(error),
+            Err(_) => return Ok(None),
+        };
+        let Some(len) = ByteLength::new(extension_len)
+            .checked_add(ByteLength::new(projection.managers().encoded_len()))
+        else {
+            return Ok(None);
+        };
         if len > target.len() {
-            return None;
+            return Ok(None);
         }
         let len = if projection.is_empty() {
             len
@@ -131,9 +144,12 @@ impl WriteEngine {
             target.len()
         };
         if eoa == target.end() {
-            eoa = target.start().checked_add(len.get()).ok()?;
+            let Ok(shortened) = target.start().checked_add(len.get()) else {
+                return Ok(None);
+            };
+            eoa = shortened;
         }
-        Some(projection.place(Some(target.start()), len.get(), eoa))
+        Ok(Some(projection.place(Some(target.start()), len.get(), eoa)))
     }
 }
 

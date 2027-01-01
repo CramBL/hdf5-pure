@@ -281,7 +281,7 @@ impl EntryPatch {
             }
         }
         for allocation in predecessors.drain(..) {
-            file.retire(RetiredChunk { allocation });
+            file.retire(RetiredChunk { allocation })?;
         }
         Ok(())
     }
@@ -667,7 +667,9 @@ mod tests {
             Ok(())
         }
 
-        fn retire(&mut self, _retirement: RetiredChunk) {}
+        fn retire(&mut self, _retirement: RetiredChunk) -> Result<(), Error> {
+            Ok(())
+        }
 
         fn allocation_publication(&self) -> &AllocationPublication {
             &self.publication

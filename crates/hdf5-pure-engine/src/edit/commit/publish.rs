@@ -159,7 +159,7 @@ impl WriteEngine {
             effective_eoa,
             aggregates,
             to_free.into_iter().map(|(extent, _)| extent),
-        );
+        )?;
         let tail = self.space.reclaimable_tail(effective_eoa, aggregates);
         let reclaimable = effective_eoa
             .checked_distance_from(tail.start())
@@ -289,7 +289,7 @@ impl WriteEngine {
             .flatten();
         let recycled = if let TailPlacement::Recycle(target) = placement {
             let layout =
-                self.recycled_tail_layout(current_eoa, to_free, &old_blocks, ext_len, target);
+                self.recycled_tail_layout(current_eoa, to_free, &old_blocks, ext_len, target)?;
             if layout.is_none() {
                 old_blocks.push(target);
             }
@@ -465,15 +465,16 @@ impl WriteEngine {
         eof: RelativeAddress,
         to_free: &ReturnedExtents,
         old_blocks: &[FreeExtent],
-    ) -> (FreeList, RelativeAddress) {
+    ) -> Result<(FreeList, RelativeAddress), FormatError> {
         let extents = to_free
             .entries()
             .iter()
             .map(|&(extent, _)| extent)
             .chain(old_blocks.iter().copied());
-        self.space
-            .flat_post_free(eof, extents)
-            .expect("the flat commit tail requires a flat session strategy")
+        Ok(self
+            .space
+            .flat_post_free(eof, extents)?
+            .expect("the flat commit tail requires a flat session strategy"))
     }
 
     /// Reserves a flat manager tail and computes the free space and EOA to publish.
@@ -512,7 +513,7 @@ impl WriteEngine {
         const ROUNDS: usize = 4;
 
         // Size the append fallback before trying reservations from reusable space.
-        let (probe, _) = self.flat_post_free(current_eoa, to_free, old_blocks);
+        let (probe, _) = self.flat_post_free(current_eoa, to_free, old_blocks)?;
         let projection = FlatProjection::new(probe, widths)?;
         let appended_len = flat_tail_capacity(ext_len, projection.managers(), widths, purpose)?;
         let mut proposed = appended_len;
@@ -529,7 +530,14 @@ impl WriteEngine {
                 break;
             };
             let at = reserved.start();
-            let (mut post, eoa) = self.flat_post_free(current_eoa, to_free, old_blocks);
+            let (mut post, eoa) = match self.flat_post_free(current_eoa, to_free, old_blocks) {
+                Ok(post_free) => post_free,
+                Err(error) => {
+                    self.space
+                        .return_allocation(reserved, AllocationClass::Metadata);
+                    return Err(error);
+                }
+            };
             // Exclude the released suffix before sizing the managers. The tail reservation
             // has already been removed from this list, so the trailing run starts at or
             // above the reservation's end.
@@ -1124,7 +1132,8 @@ mod tests {
         let managers = ManagerSections::flat(
             (0..sections)
                 .map(|i| Extent::new(RelativeAddress::new(i * 2), ByteLength::new(1)).unwrap()),
-        );
+        )
+        .unwrap();
         let minimum = ext_len + free_space_manager::manager_blocks_len(&managers, widths).unwrap();
         let free = FreeList::from_sorted(
             (0..sections)

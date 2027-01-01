@@ -268,7 +268,7 @@ impl<'a> ReservationPlan<'a> {
         if let Some(gap) = eof.alignment_gap() {
             engine.pad_eof_gap(gap)?;
         }
-        engine.space.record_eof_placement(*eof);
+        engine.space.record_eof_placement(*eof)?;
         if eof.alignment_gap().is_some() && engine.space.is_enabled() && !engine.space.is_paged() {
             engine.fsm_dirty = true;
         }
@@ -870,7 +870,8 @@ impl WriteEngine {
             return Ok(Some(physical));
         }
         if let Some(mut aggregation) = self.aggregation {
-            let placement = aggregation.reserve_with(offsets, addresses, request, |_, _| false)?;
+            let placement =
+                aggregation.reserve_with(offsets, addresses, request, |_, _| Ok(false))?;
             return Ok(Some(PhysicalAddress::new(placement.address())));
         }
         let cursor = addresses.to_stored(PhysicalAddress::new(self.image.len()))?;

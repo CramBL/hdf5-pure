@@ -394,19 +394,24 @@ impl WriteEngine {
         if self.persist.is_none() {
             return Ok(());
         }
-        self.append_allocator.pending = Some(AppendAllocationSnapshot {
+        let aggregate_eoa = self
+            .aggregation
+            .map(|aggregation| Ok::<_, FormatError>((aggregation, self.end_of_allocation()?)))
+            .transpose()?;
+        let snapshot = AppendAllocationSnapshot {
             length: self.image.len(),
-            space: self.space.append_snapshot(),
+            space: self.space.append_snapshot()?,
             aggregation: self.aggregation,
             fsm_dirty: self.fsm_dirty,
-        });
-        if let Some(aggregation) = self.aggregation {
-            let eoa = self.end_of_allocation()?;
-            for extent in aggregation.unused() {
-                self.space.record_freed(eoa, extent, FreeClass::Dead);
-            }
+        };
+        if let Some((aggregation, eoa)) = aggregate_eoa {
+            self.space.record_freed_batch(
+                eoa,
+                aggregation.unused().map(|extent| (extent, FreeClass::Dead)),
+            )?;
             self.aggregation = Some(AggregateSpace::new(eoa));
         }
+        self.append_allocator.pending = Some(snapshot);
         Ok(())
     }
 

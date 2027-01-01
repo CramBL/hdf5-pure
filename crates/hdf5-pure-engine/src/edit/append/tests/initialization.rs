@@ -241,7 +241,8 @@ fn engine(
     .unwrap();
     engine
         .space
-        .record_transition(PageType::Meta, PageTransition::Unchanged);
+        .record_transition(PageType::Meta, PageTransition::Unchanged)
+        .unwrap();
     (directory, engine, raw)
 }
 

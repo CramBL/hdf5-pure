@@ -1253,11 +1253,11 @@ impl WriteEngine {
 
         self.execute_fixed_header_commit_prepared(|phase_one| {
             if invalidates_heap_provenance {
-                phase_one.engine_mut().vl_overwrite_heaps.clear();
+                phase_one.engine_mut()?.vl_overwrite_heaps.clear();
             } else if !retired_vl_addresses.is_empty()
                 && !phase_one.engine().vl_overwrite_heaps.is_empty()
             {
-                let engine = phase_one.engine_mut();
+                let engine = phase_one.engine_mut()?;
                 for addr in &retired_vl_addresses {
                     engine.vl_overwrite_heaps.remove(addr);
                 }
@@ -1269,7 +1269,7 @@ impl WriteEngine {
             }
             let placed_paths = if !creations.is_empty() {
                 creations.place(
-                    phase_one.engine_mut(),
+                    phase_one.engine_mut()?,
                     &mut dataset_payloads,
                     &mut copy_payloads,
                     timestamp_update,
@@ -1306,7 +1306,7 @@ impl WriteEngine {
 
             switches.freed.extend(dying_spans);
             if !phase_one.engine().superseded_heaps.is_empty() {
-                let engine = phase_one.engine_mut();
+                let engine = phase_one.engine_mut()?;
                 switches.freed.extend(
                     engine
                         .superseded_heaps
@@ -3208,7 +3208,7 @@ fn apply_non_group_object(
             if let Some(write) = contiguous_write {
                 queue_contiguous_in_place_write(phase_one, overwrites, write, switches)?;
             }
-            let engine = phase_one.engine_mut();
+            let engine = phase_one.engine_mut()?;
             let new_id = place_continuation_capable_header(engine, &region, timestamp_update)?;
             if let Some(heaps) = engine.vl_overwrite_heaps.remove(&old_addr) {
                 engine
@@ -3242,7 +3242,7 @@ fn apply_non_group_object(
                     queue_contiguous_in_place_write(phase_one, overwrites, contiguous, switches)?;
                 }
                 DeferredHeaderWrite::CompactDeferred { source } => {
-                    let engine = phase_one.engine_mut();
+                    let engine = phase_one.engine_mut()?;
                     let raw =
                         engine.resolve_overwrite_bytes(header_addr, overwrites.take(source))?;
                     base_region = object_header::rebuild_compact_layout_region(&base_region, &raw)?;
@@ -3252,7 +3252,7 @@ fn apply_non_group_object(
                     source,
                     old_extent,
                 } => {
-                    let engine = phase_one.engine_mut();
+                    let engine = phase_one.engine_mut()?;
                     let raw =
                         engine.resolve_overwrite_bytes(header_addr, overwrites.take(source))?;
                     let stored_addr = if raw.is_empty() {
@@ -3291,7 +3291,7 @@ fn apply_non_group_object(
                         deferred,
                         old_chunk_spans,
                     } = *chunked;
-                    let engine = phase_one.engine_mut();
+                    let engine = phase_one.engine_mut()?;
                     let raw = if deferred {
                         engine.resolve_overwrite_bytes(header_addr, overwrites.take(source))?
                     } else {
@@ -3327,7 +3327,7 @@ fn apply_non_group_object(
                         new_dim,
                         old_storage_spans,
                     } = *append;
-                    let engine = phase_one.engine_mut();
+                    let engine = phase_one.engine_mut()?;
                     let encoded = match base_write {
                         None => {
                             let raw = append_payloads.take_concatenated(&append_ids);
@@ -3383,7 +3383,7 @@ fn apply_non_group_object(
             }
 
             if let Some(attrs) = attrs {
-                let engine = phase_one.engine_mut();
+                let engine = phase_one.engine_mut()?;
                 engine.place_edited_attrs(&mut base_region, attrs, placed_paths)?;
             }
             if ensure_attr_info {
@@ -3392,7 +3392,7 @@ fn apply_non_group_object(
 
             if let Some(path) = relocate_path {
                 let old_header_spans = chunks.spans();
-                let engine = phase_one.engine_mut();
+                let engine = phase_one.engine_mut()?;
                 let new_id =
                     place_continuation_capable_header(engine, &base_region, timestamp_update)?;
                 if let Some(heaps) = engine.vl_overwrite_heaps.remove(&header_addr) {
@@ -3495,7 +3495,7 @@ fn apply_existing_group(
                 relocated_paths,
             )?;
             let old_header_spans = chunks.spans();
-            let engine = phase_one.engine_mut();
+            let engine = phase_one.engine_mut()?;
             let new_id = place_continuation_capable_header(engine, &region, timestamp_update)?;
             if let Some(old_span) = old_header_spans.first()
                 && let Some(heaps) = engine.vl_overwrite_heaps.remove(&old_span.start())
@@ -3526,7 +3526,7 @@ fn apply_existing_group(
                 relocated_paths,
             )?;
             let old_header_spans = chunks.spans();
-            let engine = phase_one.engine_mut();
+            let engine = phase_one.engine_mut()?;
             let new_id = place_continuation_capable_header(engine, &region, timestamp_update)?;
             if let Some(old_span) = old_header_spans.first()
                 && let Some(heaps) = engine.vl_overwrite_heaps.remove(&old_span.start())
@@ -3629,7 +3629,7 @@ fn finalize_existing_group_region(
     }
     if let Some(attrs) = attrs {
         phase_one
-            .engine_mut()
+            .engine_mut()?
             .place_edited_attrs(&mut region, attrs, placed_paths)?;
     }
     if ensure_attr_info {
@@ -3637,7 +3637,7 @@ fn finalize_existing_group_region(
     }
     if dense_links {
         phase_one
-            .engine_mut()
+            .engine_mut()?
             .place_group_links(&mut region, true)?;
     }
 
@@ -3680,7 +3680,7 @@ fn queue_contiguous_in_place_write(
         return Ok(());
     }
     let raw = if deferred {
-        let engine = phase_one.engine_mut();
+        let engine = phase_one.engine_mut()?;
         engine.resolve_overwrite_bytes(header_addr, overwrites.take(source))?
     } else {
         overwrites.take(source).into_prepared()?

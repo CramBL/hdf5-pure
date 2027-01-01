@@ -361,7 +361,7 @@ impl ManagerProjection {
         snapshot: AdmittedFreeSnapshot<'_>,
         widths: FormatWidths,
     ) -> Result<Self, FormatError> {
-        Self::from_managers(widths, ManagerSections::from_snapshot(snapshot))
+        Self::from_managers(widths, ManagerSections::from_snapshot(snapshot)?)
     }
 
     /// Rebuilds the projected managers for `kinds` from `snapshot`, keeping the remaining managers.
@@ -394,7 +394,7 @@ impl ManagerProjection {
             if !selected[index] {
                 continue;
             }
-            let Some(sections) = ManagerSections::for_kind(snapshot, kind) else {
+            let Some(sections) = ManagerSections::for_kind(snapshot, kind)? else {
                 continue;
             };
             let block = ProjectedManager::new(&sections, self.widths)?;
@@ -862,9 +862,13 @@ mod tests {
             Extent::new(RelativeAddress::new(8192), ByteLength::new(page_size.get())).unwrap(),
         );
         let managers = ManagerSections::paged(
-            &space.paged_sections().expect("the strategy is PAGE"),
+            &space
+                .paged_sections()
+                .unwrap()
+                .expect("the strategy is PAGE"),
             page_size,
-        );
+        )
+        .unwrap();
         let plan = plan_managers(
             &managers,
             RelativeAddress::new(1000),
@@ -970,7 +974,8 @@ mod tests {
         let managers =
             ManagerSections::flat([
                 Extent::new(RelativeAddress::new(16), ByteLength::new(8)).unwrap()
-            ]);
+            ])
+            .unwrap();
         let error = plan_managers(
             &managers,
             RelativeAddress::new(start),
@@ -986,7 +991,8 @@ mod tests {
         let managers =
             ManagerSections::flat([
                 Extent::new(RelativeAddress::new(16), ByteLength::new(8)).unwrap()
-            ]);
+            ])
+            .unwrap();
         let length =
             manager_blocks_len(&managers, FormatWidths::from_sizes(8, 8).unwrap()).unwrap();
         let start = RelativeAddress::new(u64::MAX - length);
@@ -1014,7 +1020,7 @@ mod tests {
             Some(ManagerKind::PagedLargeGeneric),
             Extent::new(RelativeAddress::new(8_192), ByteLength::new(page.get())).unwrap(),
         );
-        space.finish_seed();
+        space.finish_seed().unwrap();
 
         let projection = ManagerProjection::new(space.admitted_snapshot(), widths)
             .unwrap()
@@ -1028,11 +1034,13 @@ mod tests {
         );
 
         let projection = ManagerProjection::new(space.admitted_snapshot(), widths).unwrap();
-        space.record_freed(
-            RelativeAddress::new(32_768),
-            Extent::new(RelativeAddress::new(100), ByteLength::new(128)).unwrap(),
-            FreeClass::Page(PageType::Meta),
-        );
+        space
+            .record_freed(
+                RelativeAddress::new(32_768),
+                Extent::new(RelativeAddress::new(100), ByteLength::new(128)).unwrap(),
+                FreeClass::Page(PageType::Meta),
+            )
+            .unwrap();
         let projection = projection
             .refresh_kinds(
                 space.admitted_snapshot(),
@@ -1050,11 +1058,13 @@ mod tests {
         );
 
         let projection = ManagerProjection::new(space.admitted_snapshot(), widths).unwrap();
-        space.record_freed(
-            RelativeAddress::new(32_768),
-            Extent::new(RelativeAddress::new(300), ByteLength::new(64)).unwrap(),
-            FreeClass::Page(PageType::Meta),
-        );
+        space
+            .record_freed(
+                RelativeAddress::new(32_768),
+                Extent::new(RelativeAddress::new(300), ByteLength::new(64)).unwrap(),
+                FreeClass::Page(PageType::Meta),
+            )
+            .unwrap();
         let projection = projection
             .refresh_kinds(
                 space.admitted_snapshot(),
@@ -1105,14 +1115,16 @@ mod tests {
             Some(ManagerKind::PagedSmallRaw),
             Extent::new(RelativeAddress::new(12_288 + 128), ByteLength::new(256)).unwrap(),
         );
-        space.finish_seed();
+        space.finish_seed().unwrap();
 
         let projection = ManagerProjection::new(space.admitted_snapshot(), widths).unwrap();
-        space.record_freed(
-            RelativeAddress::new(24_576),
-            Extent::new(RelativeAddress::new(6_144), ByteLength::new(2_048)).unwrap(),
-            FreeClass::Page(PageType::Meta),
-        );
+        space
+            .record_freed(
+                RelativeAddress::new(24_576),
+                Extent::new(RelativeAddress::new(6_144), ByteLength::new(2_048)).unwrap(),
+                FreeClass::Page(PageType::Meta),
+            )
+            .unwrap();
         let projection = projection
             .refresh_kinds(
                 space.admitted_snapshot(),
@@ -1152,7 +1164,7 @@ mod tests {
             Some(ManagerKind::PagedSmallRaw),
             Extent::new(RelativeAddress::new(5_000), ByteLength::new(200)).unwrap(),
         );
-        paged_space.finish_seed();
+        paged_space.finish_seed().unwrap();
 
         let error = projection
             .refresh_kinds(
@@ -1180,14 +1192,16 @@ mod tests {
             Some(ManagerKind::PagedSmallRaw),
             Extent::new(RelativeAddress::new(4_200), ByteLength::new(64)).unwrap(),
         );
-        space.finish_seed();
+        space.finish_seed().unwrap();
 
         let projection = ManagerProjection::new(space.admitted_snapshot(), widths).unwrap();
-        space.record_freed(
-            RelativeAddress::new(131_072),
-            Extent::new(RelativeAddress::new(70_000), ByteLength::new(64)).unwrap(),
-            FreeClass::Page(PageType::Meta),
-        );
+        space
+            .record_freed(
+                RelativeAddress::new(131_072),
+                Extent::new(RelativeAddress::new(70_000), ByteLength::new(64)).unwrap(),
+                FreeClass::Page(PageType::Meta),
+            )
+            .unwrap();
         let projection = projection
             .refresh_kinds(
                 space.admitted_snapshot(),

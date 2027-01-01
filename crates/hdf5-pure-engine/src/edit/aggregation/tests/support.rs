@@ -19,11 +19,11 @@ impl AggregateSpace {
             addresses,
             ReservationRequest::new(size, class),
             |eoa, released| {
-                if let Some((post, _)) = space.flat_post_free(eoa, [released]) {
+                if let Some((post, _)) = space.flat_post_free(eoa, [released])? {
                     space.adopt_flat_post_free(post);
-                    true
+                    Ok(true)
                 } else {
-                    false
+                    Ok(false)
                 }
             },
         )

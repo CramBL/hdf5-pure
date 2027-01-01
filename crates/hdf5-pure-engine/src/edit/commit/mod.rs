@@ -158,7 +158,7 @@ impl WriteEngine {
             .context
             .address_map()
             .to_physical(self.context.superblock().root_group_address())?;
-        let snapshot = self.snapshot_persist();
+        let snapshot = self.snapshot_persist()?;
         let result = self.commit_persisting_releasing_reserve(root, ReturnedExtents::default());
         if result.is_err() && !self.publication.attempted() {
             self.rollback_persist(snapshot);

@@ -270,7 +270,7 @@ fn array_store_allocations_reuse_partial_pages_of_the_requested_class(
     builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    let before = engine.space.paged_sections().unwrap();
+    let before = engine.space.paged_sections().unwrap().unwrap();
     let length = engine.image.len();
     assert!(
         before
@@ -316,7 +316,7 @@ fn array_store_allocations_reuse_partial_pages_of_the_requested_class(
             }
         })
         .collect();
-    let after = engine.space.paged_sections().unwrap();
+    let after = engine.space.paged_sections().unwrap().unwrap();
     let (actual, preserved) = match class {
         AllocationClass::Metadata => (after.metadata(), after.raw()),
         AllocationClass::Raw => (after.raw(), after.metadata()),
@@ -387,6 +387,7 @@ fn deleting_a_dense_attribute_owner_reclaims_its_heap_as_metadata(
         let before_persist = session
             .space
             .paged_sections()
+            .unwrap()
             .expect("the PAGE strategy installs per-type free lists");
         for &(range, _) in &storage {
             let addr = range.start().get();
@@ -404,6 +405,7 @@ fn deleting_a_dense_attribute_owner_reclaims_its_heap_as_metadata(
     let sections = reopened
         .space
         .paged_sections()
+        .unwrap()
         .expect("the PAGE strategy installs per-type free lists");
     let persisted_blocks = &reopened
         .persist
@@ -1236,6 +1238,7 @@ fn paged_open_seeds_each_manager_by_slot(
     let sections = s
         .space
         .paged_sections()
+        .unwrap()
         .expect("a paged file installs paged state");
     assert!(
         !sections.metadata().is_empty(),
@@ -1431,7 +1434,7 @@ fn a_paged_allocation_only_crosses_page_types_over_whole_free_pages() {
         ),
         "a raw allocation may open an empty metadata page"
     );
-    let sections = s.space.paged_sections().expect("still paged");
+    let sections = s.space.paged_sections().unwrap().expect("still paged");
     assert_eq!(
         sections.raw(),
         [FreeExtent::new(
@@ -1458,7 +1461,7 @@ fn a_paged_allocation_only_crosses_page_types_over_whole_free_pages() {
         ),
         "the claim must begin at the empty page, not at the run's start"
     );
-    let sections = s.space.paged_sections().expect("still paged");
+    let sections = s.space.paged_sections().unwrap().expect("still paged");
     assert_eq!(
         sections.raw(),
         [
@@ -1658,7 +1661,7 @@ fn a_flat_tail_takes_exactly_the_extent_it_records() {
             .unwrap()
             .into_parts();
         let free_after = free_total(&s);
-        let managers = ManagerSections::flat(post.extents().iter().copied());
+        let managers = ManagerSections::flat(post.extents().iter().copied()).unwrap();
         let written = EXT_LEN + free_space_manager::manager_blocks_len(&managers, widths).unwrap();
         match at {
             Some(at) => {
@@ -1729,7 +1732,8 @@ fn flat_tail_layout_reuses_hole_with_padding_when_remaining_managers_shrink_tail
     let probe_sections = ManagerSections::flat([
         FreeExtent::new(RelativeAddress::new(512), ByteLength::new(256)).unwrap(),
         FreeExtent::new(RelativeAddress::new(4_096), ByteLength::new(1_024)).unwrap(),
-    ]);
+    ])
+    .unwrap();
     let exact_hole_len =
         EXT_LEN + free_space_manager::manager_blocks_len(&probe_sections, widths).unwrap();
     let hole_one =
@@ -1803,7 +1807,7 @@ fn paged_tail_allocation_releases_unused_page_bytes() {
         after > before && (after - before).is_multiple_of(PAGE),
         "the commit opened whole pages ({before} -> {after})"
     );
-    let sections = s.space.paged_sections().expect("still paged");
+    let sections = s.space.paged_sections().unwrap().expect("still paged");
     let extent = sections
         .metadata()
         .iter()
@@ -1868,6 +1872,7 @@ fn deleted_chunk_index_is_freed_into_a_raw_manager() {
     let sections = s
         .space
         .paged_sections()
+        .unwrap()
         .expect("a paged file installs paged state");
     for &extent in sections.metadata() {
         for p in (extent.start().get() / page)..=((extent.end().get() - 1) / page) {
@@ -2147,7 +2152,13 @@ fn a_commit_after_an_append_preserves_published_raw_page_tails() {
         "ownership publication pads complete PAGE allocations"
     );
 
-    let before = engine.space.paged_sections().unwrap().raw().to_vec();
+    let before = engine
+        .space
+        .paged_sections()
+        .unwrap()
+        .unwrap()
+        .raw()
+        .to_vec();
     assert!(
         !before.is_empty(),
         "the append must leave a reusable raw tail"
@@ -2164,6 +2175,7 @@ fn a_commit_after_an_append_preserves_published_raw_page_tails() {
     let raw_free = engine
         .space
         .paged_sections()
+        .unwrap()
         .expect("the file is paged")
         .raw()
         .to_vec();

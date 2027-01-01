@@ -206,10 +206,14 @@ impl<'a> AdmittedFreeSnapshot<'a> {
     /// # Panics
     ///
     /// Panics in debug builds during iteration if a raw-data extent overlaps metadata free space.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
     pub fn reusable_sections_with_raw(
         self,
         raw_extents: impl IntoIterator<Item = Extent>,
-    ) -> impl Iterator<Item = Extent> + 'a {
+    ) -> Result<impl Iterator<Item = Extent> + 'a, FormatError> {
         let Self {
             lists: [first, second, _],
             page_size,
@@ -223,13 +227,16 @@ impl<'a> AdmittedFreeSnapshot<'a> {
             } else {
                 (&[][..], first)
             };
-            let mut free = second.cloned().unwrap_or_default();
+            let mut free = second
+                .map(FreeList::try_clone)
+                .transpose()?
+                .unwrap_or_default();
             for extent in raw_extents {
-                free.free(extent);
+                free.try_free(extent)?;
             }
             (first, free.into_extents())
         };
-        MergeExtents::new(first.iter().copied(), second.into_iter())
+        Ok(MergeExtents::new(first.iter().copied(), second.into_iter()))
     }
 
     pub(crate) fn lists(self) -> (&'a [Extent], &'a [Extent], &'a [Extent]) {

@@ -42,19 +42,25 @@ fn retained_view_preserves_exact_unclassified_dead_and_padding_ranges() {
         [(None, extent(8, 16))],
     )
     .unwrap();
-    space.record_freed(
-        RelativeAddress::new(4_096),
-        extent(520, 16),
-        FreeClass::Dead,
-    );
-    space.record_page_padding(PageTransition::Pad {
-        extent: extent(2_056, 504),
-        track_as: Some(PageType::Meta),
-    });
-    space.record_page_padding(PageTransition::Pad {
-        extent: extent(1_544, 504),
-        track_as: Some(PageType::Raw),
-    });
+    space
+        .record_freed(
+            RelativeAddress::new(4_096),
+            extent(520, 16),
+            FreeClass::Dead,
+        )
+        .unwrap();
+    space
+        .record_page_padding(PageTransition::Pad {
+            extent: extent(2_056, 504),
+            track_as: Some(PageType::Meta),
+        })
+        .unwrap();
+    space
+        .record_page_padding(PageTransition::Pad {
+            extent: extent(1_544, 504),
+            track_as: Some(PageType::Raw),
+        })
+        .unwrap();
     let expected = [
         (extent(8, 16), RetainedKind::Unclassified),
         (extent(520, 16), RetainedKind::Dead),
@@ -139,12 +145,14 @@ fn retained_view_follows_promotion_and_complete_allocator_restoration() {
         ByteLength::new(1),
         FileSpacePageSize::MIN,
     );
-    space.record_freed(
-        RelativeAddress::new(4_096),
-        extent(512, 256),
-        FreeClass::Dead,
-    );
-    let prior = space.append_snapshot();
+    space
+        .record_freed(
+            RelativeAddress::new(4_096),
+            extent(512, 256),
+            FreeClass::Dead,
+        )
+        .unwrap();
+    let prior = space.append_snapshot().unwrap();
     assert_eq!(
         space
             .retained_extents()
@@ -153,11 +161,13 @@ fn retained_view_follows_promotion_and_complete_allocator_restoration() {
         [(extent(512, 256), RetainedKind::Dead)]
     );
     assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
-    space.record_freed(
-        RelativeAddress::new(4_096),
-        extent(768, 256),
-        FreeClass::Page(PageType::Meta),
-    );
+    space
+        .record_freed(
+            RelativeAddress::new(4_096),
+            extent(768, 256),
+            FreeClass::Page(PageType::Meta),
+        )
+        .unwrap();
     assert_eq!(space.retained_extents().count(), 0);
     assert_eq!(
         space.reusable_sections().collect::<Vec<_>>(),

@@ -490,7 +490,15 @@ impl<'a> ReservationBatch<'a> {
     ///
     /// Panics if an admitted extent overlaps an indexed free region. Scalar batches panic in debug
     /// builds for admitted overlaps.
-    pub fn release_aggregate(&mut self, eoa: RelativeAddress, extent: Extent) -> bool {
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
+    pub fn release_aggregate(
+        &mut self,
+        eoa: RelativeAddress,
+        extent: Extent,
+    ) -> Result<bool, FormatError> {
         match &mut self.state {
             ReservationState::Flat {
                 free,
@@ -498,15 +506,16 @@ impl<'a> ReservationBatch<'a> {
                 reused_allocations: _,
             } => {
                 free.release(*threshold, extent, ());
-                true
+                Ok(true)
             }
-            ReservationState::Scalar(space) if !space.is_paged() && space.is_enabled() => {
-                space.record_freed(eoa, extent, FreeClass::Dead);
-                true
+            ReservationState::Scalar(space) => {
+                if !space.is_enabled() || space.is_paged() {
+                    return Ok(false);
+                }
+                space.record_freed(eoa, extent, FreeClass::Dead)?;
+                Ok(true)
             }
-            ReservationState::Disabled
-            | ReservationState::Paged { .. }
-            | ReservationState::Scalar(_) => false,
+            ReservationState::Disabled | ReservationState::Paged { .. } => Ok(false),
         }
     }
 
