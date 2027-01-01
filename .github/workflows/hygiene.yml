@@ -69,7 +69,7 @@ jobs:
           version="$(just interop::hdf5-bundled-version)"
           echo "hdf5-metno bundles $version"
           if ! just interop::hdf5-versions | grep -q "^${version%.*}\."; then
-            echo "::error::The series of $version is not in scripts/hdf5-releases.toml."
+            echo "::error::The series of $version is not in .config/hdf5-releases.toml."
             exit 1
           fi
 

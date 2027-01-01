@@ -48,7 +48,7 @@ shared type that needs a stable identity across crates belongs in `hdf5-pure-cor
 types belong in `hdf5-pure-engine`, and MATLAB v7.3 types belong in `hdf5-pure-mat`. The facade
 re-exports all three. Rust visibility, the
 `unnameable_types` lint, and review keep to this rule. `cargo-semver-checks` compares the stable
-crates with their last release, using the profiles in `scripts/api-profiles.toml`.
+crates with their last release, using the profiles in `.config/api-profiles.toml`.
 
 ## Test helpers
 

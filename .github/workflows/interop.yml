@@ -61,7 +61,7 @@ jobs:
               - scripts/h5lens.just
               - scripts/h5p-dev.just
               - scripts/constants.just
-              - scripts/hdf5-releases.toml
+              - .config/hdf5-releases.toml
               - .github/interop-pr-matrix.json
               - .github/workflows/interop.yml
 

@@ -24,7 +24,7 @@ hdf5-env VERSION: ensure-h5p-dev
 hdf5-release-feature VERSION: ensure-h5p-dev
     @{{ H5P_DEV }} hdf5 feature {{ VERSION }}
 
-# Every release scripts/hdf5-releases.toml lists, oldest first, or with `--json` as a JSON array.
+# Every release .config/hdf5-releases.toml lists, oldest first, or with `--json` as a JSON array.
 hdf5-versions *ARGS: ensure-h5p-dev
     @{{ H5P_DEV }} hdf5 list {{ ARGS }}
 
