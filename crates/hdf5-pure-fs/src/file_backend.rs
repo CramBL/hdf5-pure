@@ -13,6 +13,7 @@ use std::path::Path;
 #[cfg(not(any(unix, windows)))]
 use std::sync::{Mutex, PoisonError};
 
+use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::{FormatError, Source};
 use hdf5_pure_io::__private::{self as image_io, StorageBackend, StorageError};
 
@@ -177,12 +178,13 @@ impl FileBackend {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if `offset + len` overflows [`u64`],
-    /// [`FormatError::UnexpectedSourceEof`] if the range exceeds the current file length, or
+    /// [`FormatError::UnexpectedSourceEof`] if the range exceeds the current file length,
+    /// [`FormatError::AllocationFailed`] if allocating the read buffer fails, or
     /// [`FormatError::Source`] if reading file metadata or bytes fails.
     pub fn read_exact_at_live(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
         let available = self.live_bound_for(offset, len)?;
         image_io::checked_range_end(offset, len, available)?;
-        let mut buf = vec![0u8; len];
+        let mut buf = core_private::zeroed_bytes(len)?;
         image_io::read_bounded(self, available, offset, &mut buf)
             .map_err(StorageError::into_format_error)?;
         Ok(buf)
