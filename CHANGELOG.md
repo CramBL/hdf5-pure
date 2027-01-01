@@ -27,6 +27,9 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Added
 
+- `StagedGroup::with_link_phase_change` and the matching link creation-order method configure link
+  policies for groups staged during in-place editing
+  ([#1835](https://github.com/hdf5-pure/hdf5-pure/pull/1835)).
 - `Group::create_soft_link` and the matching external-link and staged-group methods stage soft and
   external links when editing HDF5 files
   ([#1834](https://github.com/hdf5-pure/hdf5-pure/pull/1834)).
@@ -43,6 +46,9 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Fixed
 
+- Fixed `File::commit` assigning link creation-order values out of staging order when multiple
+  links are staged on a tracked group in one commit
+  ([#1835](https://github.com/hdf5-pure/hdf5-pure/pull/1835)).
 - Fixed `File::dataset` and related path operations accepting object paths containing NUL bytes
   ([#1808](https://github.com/hdf5-pure/hdf5-pure/pull/1808)).
 

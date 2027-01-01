@@ -485,6 +485,124 @@ fn created_policy_survives_edit_boundaries_and_symbolic_links(
     directory.close().unwrap();
 }
 
+#[cfg(feature = "__libhdf5-1.10")]
+#[rstest]
+#[case::always_dense_fsm(
+    LinkPhaseChange::AlwaysDense,
+    GroupStorageType::Dense,
+    GroupStorageType::Dense,
+    false
+)]
+#[case::always_dense_paged(
+    LinkPhaseChange::AlwaysDense,
+    GroupStorageType::Dense,
+    GroupStorageType::Dense,
+    true
+)]
+#[case::custom_reverts_fsm(SMALL, GroupStorageType::Compact, GroupStorageType::Compact, false)]
+#[case::custom_reverts_paged(SMALL, GroupStorageType::Compact, GroupStorageType::Compact, true)]
+#[case::one_way_stays_dense_fsm(
+    ONE_WAY_SMALL,
+    GroupStorageType::Compact,
+    GroupStorageType::Dense,
+    false
+)]
+#[case::one_way_stays_dense_paged(
+    ONE_WAY_SMALL,
+    GroupStorageType::Compact,
+    GroupStorageType::Dense,
+    true
+)]
+fn in_place_staged_group_link_phase_change_matches_libhdf5_thresholds_and_transitions(
+    #[case] policy: LinkPhaseChange,
+    #[case] initial_storage: GroupStorageType,
+    #[case] after_delete_storage: GroupStorageType,
+    #[case] paged: bool,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("staged-phase-change.h5");
+    let settings = if paged {
+        FileSpaceSettings::page().with_persistence(true).build()
+    } else {
+        FileSpaceSettings::fsm_aggr().with_persistence(true).build()
+    };
+    let mut builder = FileBuilder::new();
+    builder.with_create_properties(FileCreateProperties::new().with_file_space_settings(settings));
+    builder.write(&path).unwrap();
+
+    let file = session::open_rw(&path).unwrap();
+    file.root()
+        .create_group_with("staged", |group| {
+            group.with_link_phase_change(policy);
+            group.create_dataset("d0", |dataset| {
+                dataset.with_data::<i32>(&[0]);
+            });
+            group.create_dataset("d1", |dataset| {
+                dataset.with_data::<i32>(&[1]);
+            });
+        })
+        .unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let expected_native = NativeLinkPhaseChange {
+        max_compact: u32::from(policy.max_compact()),
+        min_dense: u32::from(policy.min_dense()),
+    };
+    let native = libhdf5::File::open(&path).unwrap();
+    let group = native.group("staged").unwrap();
+    assert_eq!(
+        group.gcpl().unwrap().get_link_phase_change().unwrap(),
+        expected_native
+    );
+    assert_eq!(group.info().unwrap().storage_type, initial_storage);
+    assert_eq!(group.info().unwrap().nlinks, 2);
+    drop(group);
+    native.close().unwrap();
+
+    let file = session::open_rw(&path).unwrap();
+    file.group("staged")
+        .unwrap()
+        .create_dataset("d2", |dataset| {
+            dataset.with_data::<i32>(&[2]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let native = libhdf5::File::open(&path).unwrap();
+    let group = native.group("staged").unwrap();
+    assert_eq!(
+        group.gcpl().unwrap().get_link_phase_change().unwrap(),
+        expected_native
+    );
+    assert_eq!(group.info().unwrap().storage_type, GroupStorageType::Dense);
+    assert_eq!(group.info().unwrap().nlinks, 3);
+    drop(group);
+    native.close().unwrap();
+
+    let file = session::open_rw(&path).unwrap();
+    let staged = file.group("staged").unwrap();
+    staged.delete("d0").unwrap();
+    staged.delete("d1").unwrap();
+    staged.delete("d2").unwrap();
+    file.commit().unwrap();
+    drop(staged);
+    file.close().unwrap();
+
+    let native = libhdf5::File::open(&path).unwrap();
+    let group = native.group("staged").unwrap();
+    assert_eq!(
+        group.gcpl().unwrap().get_link_phase_change().unwrap(),
+        expected_native
+    );
+    assert_eq!(group.info().unwrap().storage_type, after_delete_storage);
+    assert_eq!(group.info().unwrap().nlinks, 0);
+    drop(group);
+    native.close().unwrap();
+    directory.close().unwrap();
+}
+
 fn configured_builder(
     policy: LinkPhaseChange,
     target: Target,
@@ -780,6 +898,8 @@ fn check_edited(
 const THRESHOLDS: LinkPhaseChange = LinkPhaseChange::from_constants::<12, 8>();
 const ONE_WAY: LinkPhaseChange = LinkPhaseChange::from_constants::<12, 0>();
 const SMALL: LinkPhaseChange = LinkPhaseChange::from_constants::<2, 1>();
+#[cfg(feature = "__libhdf5-1.10")]
+const ONE_WAY_SMALL: LinkPhaseChange = LinkPhaseChange::from_constants::<2, 0>();
 const HIGH_BYTES: LinkPhaseChange = LinkPhaseChange::from_constants::<513, 257>();
 
 // "The Group Info Message" in the format specification, version 4.0, defines these

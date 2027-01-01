@@ -5,6 +5,10 @@ use std::path::Path;
 
 use hdf5_pure::CreationOrder;
 use hdf5_pure::Datatype;
+#[cfg(feature = "__libhdf5-1.10")]
+use hdf5_pure::ExternalLink;
+#[cfg(feature = "__libhdf5-1.10")]
+use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileCreateProperties;
 #[cfg(feature = "__libhdf5-1.10")]
@@ -16,11 +20,15 @@ use hdf5_pure::LibVer;
 use hdf5_pure::LinkPhaseChange;
 #[cfg(feature = "__libhdf5-1.10")]
 use hdf5_pure::OffsetWidth;
+#[cfg(feature = "__libhdf5-1.10")]
+use hdf5_pure::SoftLink;
 use hdf5_pure::UserblockSize;
 use libhdf5::GroupStorageType;
 use libhdf5::IndexType;
 use libhdf5::IterationOrder;
 use libhdf5::plist::group_create::LinkCreationOrder;
+#[cfg(feature = "__libhdf5-1.10")]
+use libhdf5::plist::group_create::LinkPhaseChange as NativeLinkPhaseChange;
 use rstest::rstest;
 #[cfg(feature = "__libhdf5-1.10")]
 use test_util_hdf5::native::creation_order;
@@ -305,6 +313,155 @@ fn libhdf5_verifies_in_place_edits_and_continues_creation_order_on_written_group
             ("c_added_by_pure".into(), 2),
             ("a_after_delete".into(), 3),
             ("b_added_by_libhdf5".into(), 4),
+        ],
+    );
+    dir.close().unwrap();
+}
+
+#[cfg(feature = "__libhdf5-1.10")]
+#[rstest]
+#[case::default_compact(LinkPhaseChange::default(), false)]
+#[case::always_dense(LinkPhaseChange::AlwaysDense, true)]
+#[case::custom_dense(COMPACT_LIMIT_TWO, true)]
+fn libhdf5_verifies_staged_group_creation_order_and_interleaved_link_order(
+    #[case] phase_change: LinkPhaseChange,
+    #[case] expect_dense: bool,
+    #[values(
+        CreationOrder::Untracked,
+        CreationOrder::Tracked,
+        CreationOrder::Indexed
+    )]
+    order: CreationOrder,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("staged-creation-order.h5");
+    let foreign_path = dir.path().join("foreign.h5");
+
+    let mut foreign_builder = FileBuilder::new();
+    foreign_builder
+        .create_dataset("foreign_ds")
+        .with_data::<i32>(&[77]);
+    foreign_builder.write(&foreign_path).unwrap();
+    let foreign = File::open(&foreign_path).unwrap();
+
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("seed").with_data::<i32>(&[11]);
+    builder.write(&path).unwrap();
+
+    let file = session::open_rw(&path).unwrap();
+    file.root()
+        .create_group_with("in_place", |group| {
+            group
+                .with_link_phase_change(phase_change)
+                .with_link_creation_order(order);
+            group.create_soft_link("z_soft", SoftLink::new("/seed").unwrap());
+            group.create_dataset("y_refs", |dataset| {
+                dataset.with_path_references(&["in_place/a_target"]);
+            });
+            group.create_group_with("x_sub", |sub| {
+                sub.create_dataset("inner", |dataset| {
+                    dataset.with_data::<i32>(&[5]);
+                });
+            });
+            group.create_external_link("w_ext", ExternalLink::new("other.h5", "/payload").unwrap());
+            group.create_dataset("a_target", |dataset| {
+                dataset.with_data::<i32>(&[42]);
+            });
+        })
+        .unwrap();
+    file.copy("/seed", "/in_place/v_same").unwrap();
+    file.copy_from(&foreign, "/foreign_ds", "/in_place/u_cross")
+        .unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+    foreign.close().unwrap();
+
+    let native = libhdf5::File::open(&path).unwrap();
+    let native_group = native.group("in_place").unwrap();
+    assert_eq!(
+        native_group
+            .gcpl()
+            .unwrap()
+            .get_link_phase_change()
+            .unwrap(),
+        NativeLinkPhaseChange {
+            max_compact: u32::from(phase_change.max_compact()),
+            min_dense: u32::from(phase_change.min_dense()),
+        }
+    );
+    assert_eq!(
+        native_group
+            .dataset("a_target")
+            .unwrap()
+            .read_raw::<i32>()
+            .unwrap(),
+        [42]
+    );
+    assert_eq!(
+        native_group
+            .dataset("v_same")
+            .unwrap()
+            .read_raw::<i32>()
+            .unwrap(),
+        [11]
+    );
+    assert_eq!(
+        native_group
+            .dataset("u_cross")
+            .unwrap()
+            .read_raw::<i32>()
+            .unwrap(),
+        [77]
+    );
+    drop(native_group);
+    native.close().unwrap();
+
+    assert_libhdf5_link_order_with_next(
+        &path,
+        "in_place",
+        order,
+        expect_dense,
+        7,
+        &[
+            ("z_soft".into(), 0),
+            ("y_refs".into(), 1),
+            ("x_sub".into(), 2),
+            ("w_ext".into(), 3),
+            ("a_target".into(), 4),
+            ("v_same".into(), 5),
+            ("u_cross".into(), 6),
+        ],
+    );
+
+    let file = session::open_rw(&path).unwrap();
+    let group = file.group("in_place").unwrap();
+    group.delete("x_sub").unwrap();
+    group
+        .create_dataset("b_added_by_pure", |dataset| {
+            dataset.with_data::<i32>(&[99]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+    drop(group);
+    file.close().unwrap();
+
+    creation_order::add_reference_group(&path, "in_place/c_added_by_libhdf5");
+
+    assert_libhdf5_link_order_with_next(
+        &path,
+        "in_place",
+        order,
+        expect_dense,
+        9,
+        &[
+            ("z_soft".into(), 0),
+            ("y_refs".into(), 1),
+            ("w_ext".into(), 3),
+            ("a_target".into(), 4),
+            ("v_same".into(), 5),
+            ("u_cross".into(), 6),
+            ("b_added_by_pure".into(), 7),
+            ("c_added_by_libhdf5".into(), 8),
         ],
     );
     dir.close().unwrap();
