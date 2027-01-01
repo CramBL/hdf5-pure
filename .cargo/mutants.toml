@@ -128,8 +128,8 @@ exclude_re = [
     '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace (?:<= with >|!= with ==) in PagedPostFree::promote_all_whole_free_pages$',
 
     # Empty-input and small-delta guards dispatch to equivalent page-promotion paths.
-    '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace <= with > in PagedPostFree::promote_whole_free_pages_for$',
-    '^crates/hdf5-pure-space/src/paged/mod\.rs:1687:\d+: replace \|\| with && in PagedPostFree::promote_whole_free_pages_for$',
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace <= with > in PagedPostFree::promote_whole_free_pages_with_spans$',
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:2102:\d+: replace \|\| with && in PagedPostFree::promote_whole_free_pages_with_spans$',
 
     # Re-promoting a page already wholly in `raw` leaves every free list unchanged.
     '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace > with >= in PagedPostFree::is_page_promotable$',
