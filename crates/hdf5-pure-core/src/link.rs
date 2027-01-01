@@ -355,6 +355,7 @@ impl UserDefinedLink {
             fallible_alloc::vec_with_exact_capacity(USER_DEFINED_KIND_PREFIX + bytes.len())?;
         storage.push(kind.get());
         storage.extend_from_slice(bytes);
+        debug_assert_eq!(storage.len(), storage.capacity());
         Ok(Self(storage.into_boxed_slice()))
     }
 
@@ -547,6 +548,7 @@ pub fn external_link_from_bytes(
     storage.extend_from_slice(&filename_len.to_le_bytes());
     storage.extend_from_slice(filename);
     storage.extend_from_slice(object_path);
+    debug_assert_eq!(storage.len(), storage.capacity());
     Ok(ExternalLink(storage.into_boxed_slice()))
 }
 
