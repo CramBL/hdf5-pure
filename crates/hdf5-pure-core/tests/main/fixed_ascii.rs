@@ -46,3 +46,41 @@ fn fixed_ascii_width_rejects_width_exceeding_u32_max() {
         }
     );
 }
+
+#[test]
+fn fixed_ascii_width_append_decoded_appends_elements_and_preserves_output_on_error() {
+    let width = FixedAsciiWidth::<3>::parse().unwrap();
+    assert_eq!(width.get().get(), 3);
+
+    let mut output = vec![FixedAscii::<3>::new("a").unwrap()];
+    width.append_decoded(b"", &mut output).unwrap();
+    assert_eq!(output, [FixedAscii::<3>::new("a").unwrap()]);
+
+    width.append_decoded(b"bc\0def", &mut output).unwrap();
+    let expected = vec![
+        FixedAscii::<3>::new("a").unwrap(),
+        FixedAscii::<3>::new("bc").unwrap(),
+        FixedAscii::<3>::new("def").unwrap(),
+    ];
+    assert_eq!(output, expected);
+
+    assert_eq!(
+        width.append_decoded(b"abcd", &mut output).unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 3,
+            actual: 4,
+        }
+    );
+    assert_eq!(output, expected);
+
+    assert_eq!(
+        width
+            .append_decoded(b"ab\0x\xffz", &mut output)
+            .unwrap_err(),
+        FormatError::InvalidAscii {
+            index: 4,
+            byte: 0xff,
+        }
+    );
+    assert_eq!(output, expected);
+}

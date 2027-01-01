@@ -1,5 +1,6 @@
 use core::num::NonZeroU32;
 
+use hdf5_pure_core::__private::CheckedCompoundBuilder;
 use hdf5_pure_core::{
     ArrayType, CharacterSet, CompoundMember, CompoundType, CompoundTypeBuilder, Datatype,
     DatatypeByteOrder, DatatypeMemberName, FixedAscii, FixedPointType, FloatingPointType,
@@ -763,5 +764,90 @@ fn array_compound_field_rejects_zero_length_invalid_datatypes_and_wrong_buffer_l
             expected: 12,
             actual: 9,
         }
+    );
+}
+
+#[test]
+fn checked_compound_builder_builds_members_and_rejects_bounds_overlap_and_duplicates() {
+    let mut builder = CheckedCompoundBuilder::new(const { NonZeroU32::new(16).unwrap() }, 2);
+    builder
+        .push_checked(c"first", 0, const { NonZeroU32::new(4).unwrap() }, || {
+            Ok(Datatype::u32())
+        })
+        .unwrap();
+    builder
+        .push_checked(c"second", 8, const { NonZeroU32::new(8).unwrap() }, || {
+            Ok(Datatype::f64())
+        })
+        .unwrap();
+
+    let mut invoked = false;
+    let out_of_bounds = builder
+        .push_checked(
+            c"past_end",
+            14,
+            const { NonZeroU32::new(4).unwrap() },
+            || {
+                invoked = true;
+                Ok(Datatype::u32())
+            },
+        )
+        .unwrap_err();
+    assert_eq!(
+        out_of_bounds,
+        FormatError::CompoundFieldOutOfBounds {
+            name: DatatypeMemberName::from(c"past_end"),
+            offset: 14,
+            field_size: 4,
+            compound_size: 16,
+        }
+    );
+    assert!(!invoked);
+
+    let overlap = builder
+        .push_checked(c"overlap", 2, const { NonZeroU32::new(4).unwrap() }, || {
+            invoked = true;
+            Ok(Datatype::u32())
+        })
+        .unwrap_err();
+    assert_eq!(
+        overlap,
+        FormatError::CompoundFieldOverlap {
+            first: DatatypeMemberName::from(c"first"),
+            second: DatatypeMemberName::from(c"overlap"),
+        }
+    );
+    assert!(!invoked);
+
+    let compound = builder.finish().unwrap();
+    assert_eq!(compound.size().get(), 16);
+    assert_eq!(compound.members().len(), 2);
+    assert_eq!(
+        compound.members()[0].name(),
+        &DatatypeMemberName::from(c"first")
+    );
+    assert_eq!(compound.members()[0].byte_offset(), 0);
+    assert_eq!(compound.members()[0].datatype(), &Datatype::u32());
+    assert_eq!(
+        compound.members()[1].name(),
+        &DatatypeMemberName::from(c"second")
+    );
+    assert_eq!(compound.members()[1].byte_offset(), 8);
+    assert_eq!(compound.members()[1].datatype(), &Datatype::f64());
+
+    let mut duplicate = CheckedCompoundBuilder::new(const { NonZeroU32::new(8).unwrap() }, 2);
+    duplicate
+        .push_checked(c"same", 0, const { NonZeroU32::new(4).unwrap() }, || {
+            Ok(Datatype::u32())
+        })
+        .unwrap();
+    duplicate
+        .push_checked(c"same", 4, const { NonZeroU32::new(4).unwrap() }, || {
+            Ok(Datatype::u32())
+        })
+        .unwrap();
+    assert_eq!(
+        duplicate.finish().unwrap_err(),
+        FormatError::DuplicateCompoundField(DatatypeMemberName::from(c"same"))
     );
 }
