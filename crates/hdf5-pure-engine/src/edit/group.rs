@@ -39,11 +39,11 @@ use crate::link_phase_change::{LinkPhaseChange, LinkPhaseChangeExt as _, LinkSto
 use crate::object_path::PathComponentBuf;
 use crate::source::OriginalSource as _;
 
-mod hard_link;
 mod link_patches;
+mod link_record;
 
-pub(super) use hard_link::PreparedHardLinkRecord;
 pub(super) use link_patches::LinkPatches;
+pub(super) use link_record::PreparedLinkRecord;
 
 impl WriteEngine {
     pub(super) fn convert_symbol_table_region(
@@ -619,7 +619,7 @@ impl OhRegion {
     ) -> Result<(), Error> {
         let name = PathComponentBuf::new(name)
             .ok_or_else(|| FormatError::InvalidLinkName(name.to_owned()))?;
-        let mut record = PreparedHardLinkRecord::new(
+        let mut record = PreparedLinkRecord::hard(
             self.widths().offsets,
             self.record_format(),
             &name,

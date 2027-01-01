@@ -14,7 +14,7 @@ use hdf5_pure_metadata::__private::{AddressMap, ImageFormat};
 
 use super::*;
 use crate::edit::attributes::{self, AttrOp, EditedAttrs};
-use crate::edit::group::{LinkPatches, PreparedHardLinkRecord};
+use crate::edit::group::{LinkPatches, PreparedLinkRecord};
 use crate::edit::object_header::{self, HeaderRecordFormat, ObjectHeaderChunks};
 use crate::object_path::PathComponentBuf;
 use crate::source::{BytesSource, OpenedSource};
@@ -268,7 +268,7 @@ fn v1_prepared_hard_link_and_link_patches_preserve_eight_byte_alignment() {
         .push_message(GroupInfo::DEFAULT, MessageFlags::NONE, 0)
         .unwrap();
 
-    let mut record = PreparedHardLinkRecord::new(
+    let mut record = PreparedLinkRecord::hard(
         OffsetWidth::Eight,
         HeaderRecordFormat::V1,
         &PathComponentBuf::new("child").unwrap(),
