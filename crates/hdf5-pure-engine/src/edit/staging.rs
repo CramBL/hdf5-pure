@@ -17,9 +17,11 @@ use super::attributes::AttrOp;
 use super::copy::CopyTree;
 use super::{AppendBuilder, FlatDataset, WriteEngine};
 use crate::chunked_write::{self, FilterSpec, PartialEdgeFiltering, StorageAllocation};
+use crate::creation_order::CreationOrder;
 use crate::dataset_request::ValueOverwrite;
 use crate::error::Error;
 use crate::layout_info::{ChunkIndex, ContiguousStorage, Layout};
+use crate::link_phase_change::LinkPhaseChange;
 use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::source::OriginalSource as _;
 
@@ -68,7 +70,12 @@ impl WriteEngine {
             Some((_, repeated)) => repeated,
             None => self.creations.issue(),
         };
-        self.staged.push_group(path.clone(), creation);
+        self.staged.push_group(StagedGroupCreation {
+            path: path.clone(),
+            creation,
+            link_phase_change: LinkPhaseChange::default(),
+            link_creation_order: CreationOrder::Untracked,
+        });
         Ok(creation)
     }
 
@@ -240,16 +247,16 @@ impl WriteEngine {
 
         let mut seen: BTreeSet<&str> = BTreeSet::new();
         let mut out: Vec<StagedChild> = Vec::new();
-        for &(ref path, creation) in &self.staged.groups {
-            if let Some(name) = path.name_under(parent) {
+        for group in &self.staged.groups {
+            if let Some(name) = group.path.name_under(parent) {
                 let name = name.as_str();
                 if seen.insert(name) {
                     out.push(StagedChild {
                         name: name.to_owned(),
-                        path: path.clone(),
+                        path: group.path.clone(),
                         kind: StagedKind::Group,
                         replaces_link: base_deleted || deleted_here.contains(name),
-                        creation,
+                        creation: group.creation,
                     });
                 }
             }
@@ -290,18 +297,18 @@ impl WriteEngine {
 
         let mut seen: BTreeSet<&str> = BTreeSet::new();
         let mut out: Vec<StagedChild> = Vec::new();
-        for &(ref path, creation) in &self.staged.groups {
-            let Some(leaf) = path.components().last() else {
+        for group in &self.staged.groups {
+            let Some(leaf) = group.path.components().last() else {
                 continue;
             };
-            let parent = path.prefix(path.len() - 1);
+            let parent = group.path.prefix(group.path.len() - 1);
             if parent_matches(&parent) && seen.insert(leaf.as_str()) {
                 out.push(StagedChild {
                     name: leaf.as_str().to_owned(),
-                    path: path.clone(),
+                    path: group.path.clone(),
                     kind: StagedKind::Group,
-                    replaces_link: self.staged.deletes_hand_over(path),
-                    creation,
+                    replaces_link: self.staged.deletes_hand_over(&group.path),
+                    creation: group.creation,
                 });
             }
         }
@@ -432,7 +439,7 @@ pub(super) struct StagedEdits {
     writes: Vec<StagedEntry<ValueOverwrite>>,
     /// Full dataset paths and elements to append after the committed values.
     appends: Vec<StagedEntry<AppendBuilder>>,
-    groups: Vec<(ObjectPathBuf, CreationId)>,
+    groups: Vec<StagedGroupCreation>,
     group_attrs: Vec<(ObjectPathBuf, AttrOp)>,
     dataset_attrs: Vec<(ObjectPathBuf, AttrOp)>,
     deletes: Vec<ObjectPathBuf>,
@@ -505,9 +512,9 @@ impl StagedEdits {
         &self.appends
     }
 
-    /// Returns group creation paths in staging order, including repeated paths.
-    pub(super) fn groups(&self) -> impl Iterator<Item = &ObjectPathBuf> {
-        self.groups.iter().map(|(path, _)| path)
+    /// Returns group creations in staging order, including repeated paths.
+    pub(super) fn groups(&self) -> &[StagedGroupCreation] {
+        &self.groups
     }
 
     /// Returns group attribute operations with their target paths, in staging order.
@@ -551,8 +558,8 @@ impl StagedEdits {
     }
 
     /// Stages a group creation and indexes its full path.
-    fn push_group(&mut self, path: ObjectPathBuf, creation: CreationId) {
-        self.push(StagedOp::CreateGroup(path, creation));
+    fn push_group(&mut self, group: StagedGroupCreation) {
+        self.push(StagedOp::CreateGroup(group));
     }
 
     /// Records one typed operation and updates any creation index.
@@ -574,11 +581,11 @@ impl StagedEdits {
                     creation,
                 });
             }
-            StagedOp::CreateGroup(path, creation) => {
+            StagedOp::CreateGroup(group) => {
                 self.group_at
-                    .entry(path.clone())
+                    .entry(group.path.clone())
                     .or_insert(self.groups.len());
-                self.groups.push((path, creation));
+                self.groups.push(group);
             }
             StagedOp::DeleteObject(path) => self.deletes.push(path),
             StagedOp::EditDatasetAttribute(path, operation) => {
@@ -611,7 +618,7 @@ impl StagedEdits {
             }
         }
         for i in mark.groups..self.groups.len() {
-            let key = self.groups[i].0.clone();
+            let key = self.groups[i].path.clone();
             if self.group_at.get(&key) == Some(&i) {
                 self.group_at.remove(&key);
             }
@@ -667,7 +674,7 @@ impl StagedEdits {
             datasets.retain(|staged| !path.covers_child(&staged.parent, &staged.dataset.name));
             writes.retain(|entry| !entry.path.starts_with(path));
             appends.retain(|entry| !entry.path.starts_with(path));
-            groups.retain(|(p, _)| !p.starts_with(path));
+            groups.retain(|group| !group.path.starts_with(path));
             group_attrs.retain(|(p, _)| !p.starts_with(path));
             dataset_attrs.retain(|(p, _)| !p.starts_with(path));
             copies.retain(|(_, dst)| !dst.starts_with(path));
@@ -704,8 +711,8 @@ impl StagedEdits {
                 .entry(staged.parent.join(&staged.dataset.name))
                 .or_insert(i);
         }
-        for (i, (path, _)) in groups.iter().enumerate() {
-            group_at.entry(path.clone()).or_insert(i);
+        for (i, group) in groups.iter().enumerate() {
+            group_at.entry(group.path.clone()).or_insert(i);
         }
     }
 
@@ -755,8 +762,8 @@ impl StagedEdits {
         let groups = self
             .groups
             .iter()
-            .filter(|(group, _)| group.starts_with(path))
-            .map(|&(_, creation)| creation);
+            .filter(|group| group.path.starts_with(path))
+            .map(|group| group.creation);
         datasets.chain(groups)
     }
 
@@ -765,8 +772,8 @@ impl StagedEdits {
         if let Some(i) = self.dataset_position(path) {
             return Some((StagedKind::Dataset, self.datasets.get(i)?.creation));
         }
-        let (group, creation) = self.groups.get(*self.group_at.get(path)?)?;
-        (group == path).then_some((StagedKind::Group, *creation))
+        let group = self.groups.get(*self.group_at.get(path)?)?;
+        (group.path == *path).then_some((StagedKind::Group, group.creation))
     }
 
     /// Returns whether a staged creation exists at `path` or any of its ancestors.
@@ -777,7 +784,7 @@ impl StagedEdits {
     /// Returns whether the indexed group position contains `path`.
     fn has_group_at(&self, path: &ObjectPathBuf) -> bool {
         match self.group_at.get(path) {
-            Some(&i) => self.groups.get(i).is_some_and(|(p, _)| p == path),
+            Some(&i) => self.groups.get(i).is_some_and(|group| group.path == *path),
             None => false,
         }
     }
@@ -814,6 +821,13 @@ pub(super) struct StagedDataset {
     pub(super) parent: ObjectPathBuf,
     pub(super) dataset: FlatDataset,
     creation: CreationId,
+}
+
+pub(super) struct StagedGroupCreation {
+    pub(super) path: ObjectPathBuf,
+    creation: CreationId,
+    pub(super) link_phase_change: LinkPhaseChange,
+    pub(super) link_creation_order: CreationOrder,
 }
 
 /// The object kind of a pending creation.
@@ -918,7 +932,7 @@ pub(super) enum StagedOp {
     CopyObjectFrom(ObjectPathBuf, CopyTree),
     /// The parent group path and prepared dataset, whose name is its final path component.
     CreateDataset(ObjectPathBuf, FlatDataset, CreationId),
-    CreateGroup(ObjectPathBuf, CreationId),
+    CreateGroup(StagedGroupCreation),
     DeleteObject(ObjectPathBuf),
     EditDatasetAttribute(ObjectPathBuf, AttrOp),
     EditGroupAttribute(ObjectPathBuf, AttrOp),

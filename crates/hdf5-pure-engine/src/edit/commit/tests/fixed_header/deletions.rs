@@ -1710,3 +1710,155 @@ fn open_rw_and_commit_do_not_read_untouched_sibling_headers(#[case] kind: Fixtur
     );
     drop(f);
 }
+
+#[test]
+fn group_replacement_switches_before_unreplaced_group_unlink() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("replace_before_unlink.h5");
+    let mut builder = FileBuilder::new();
+    builder.create_group_with("replaced_parent", |group| {
+        group.create_group("target");
+        group.create_dataset("keep").with_data::<i32>(&[1, 2, 3, 4]);
+    });
+    builder.create_group_with("unlinked_parent", |group| {
+        group
+            .create_dataset("doomed")
+            .with_data::<i32>(&[5, 6, 7, 8]);
+        group.create_dataset("keep").with_data::<i32>(&[9, 10]);
+    });
+    builder.write(&path).unwrap();
+
+    let replaced_parent_addr = support::group_header_address(&path, "replaced_parent");
+    let unlinked_parent_addr = support::group_header_address(&path, "unlinked_parent");
+
+    let mut engine = open_rw_engine(&path);
+    engine.set_sync_policy(SyncPolicy::Always);
+    let replaced_parent_span = support::read_object_chunks(&engine, replaced_parent_addr)[0].span;
+    let unlinked_parent_span = support::read_object_chunks(&engine, unlinked_parent_addr)[0].span;
+
+    let replaced_target = ObjectPathBuf::parse("replaced_parent/target").unwrap();
+    engine.delete(&replaced_target).unwrap();
+    engine.create_group(&replaced_target).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("unlinked_parent/doomed").unwrap())
+        .unwrap();
+
+    disk_log::start();
+    engine.commit().unwrap();
+    let recording = disk_log::finish();
+    drop(engine);
+
+    let replace_writes = support::write_event_indices_overlapping(&recording, replaced_parent_span);
+    let unlink_writes = support::write_event_indices_overlapping(&recording, unlinked_parent_span);
+    let syncs = support::sync_event_indices(&recording, Synchronization::All);
+    assert!(!replace_writes.is_empty());
+    assert!(!unlink_writes.is_empty());
+    let last_replace = *replace_writes.last().unwrap();
+    let first_unlink = unlink_writes[0];
+    assert!(
+        last_replace < first_unlink,
+        "replaced parent write {last_replace} must precede unreplaced unlink write {first_unlink}"
+    );
+    assert!(
+        syncs
+            .iter()
+            .any(|&sync| last_replace < sync && sync < first_unlink),
+        "expected Synchronization::All between stage 3b ({last_replace}) and stage 3c ({first_unlink}): {syncs:?}"
+    );
+
+    let reopened = File::open(&path).unwrap();
+    assert!(
+        reopened
+            .group("replaced_parent/target")
+            .unwrap()
+            .datasets()
+            .unwrap()
+            .is_empty()
+    );
+    reader_test_util::assert_path_not_found(
+        &reopened.dataset("unlinked_parent/doomed").unwrap_err(),
+        "unlinked_parent/doomed",
+    );
+    drop(reopened);
+    dir.close().unwrap();
+}
+
+#[rstest]
+#[case::unrelated_existing_parent("other/copied")]
+#[case::replaced_recreated_parent("replaced/copied")]
+fn copy_destination_with_present_ancestors_commits_alongside_group_replacement(
+    #[case] destination: &str,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("copy_replace_ancestor.h5");
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("src").with_data::<i32>(&[11, 22]);
+    builder.create_group_with("replaced", |group| {
+        group.create_group("missing");
+    });
+    builder.create_group("other");
+    builder.write(&path).unwrap();
+
+    let mut engine = open_rw_engine(&path);
+    let replaced = ObjectPathBuf::parse("replaced").unwrap();
+    engine.delete(&replaced).unwrap();
+    engine.create_group(&replaced).unwrap();
+    engine
+        .copy(
+            &ObjectPathBuf::parse("src").unwrap(),
+            &ObjectPathBuf::parse(destination).unwrap(),
+        )
+        .unwrap();
+    engine.commit().unwrap();
+    drop(engine);
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .dataset(destination)
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        [11, 22]
+    );
+    drop(reopened);
+    dir.close().unwrap();
+}
+
+#[test]
+fn copy_destination_under_unrecreated_replaced_ancestor_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("copy_replace_missing_ancestor.h5");
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("src").with_data::<i32>(&[11, 22]);
+    builder.create_group_with("replaced", |group| {
+        group.create_group("missing");
+    });
+    builder.write(&path).unwrap();
+
+    let mut engine = open_rw_engine(&path);
+    let replaced = ObjectPathBuf::parse("replaced").unwrap();
+    engine.delete(&replaced).unwrap();
+    engine.create_group(&replaced).unwrap();
+    engine
+        .copy(
+            &ObjectPathBuf::parse("src").unwrap(),
+            &ObjectPathBuf::parse("replaced/missing/copied").unwrap(),
+        )
+        .unwrap();
+
+    let err = engine.commit().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported(
+                "a staged edit names a group at or under a replaced path that this \
+                 commit does not itself create\n\
+                 HINT: create it in the same commit, or use separate commits"
+            )
+        ),
+        "{err:?}"
+    );
+    drop(engine);
+    dir.close().unwrap();
+}

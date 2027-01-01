@@ -13,7 +13,7 @@ use crate::edit::copy::CopyTree;
 use crate::edit::dataset::FlatDataset;
 use crate::edit::group::{self, LinkCreationOrder, PreparedLinkRecord};
 use crate::edit::object_header::{self, OhRegion, TimestampUpdate};
-use crate::edit::staging::StagedDataset;
+use crate::edit::staging::{StagedDataset, StagedGroupCreation};
 use crate::edit::{UNDEF, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::object_path::{ObjectPathBuf, PathComponentBuf};
@@ -122,7 +122,7 @@ struct NewGroupPlan {
 
 #[derive(Clone, Copy)]
 pub(super) struct CreationPlanInputs<'a> {
-    pub(super) new_group_paths: &'a BTreeSet<ObjectPathBuf>,
+    pub(super) new_groups: &'a BTreeMap<ObjectPathBuf, &'a StagedGroupCreation>,
     pub(super) new_group_attrs: &'a BTreeMap<ObjectPathBuf, Vec<&'a AttrOp>>,
     pub(super) datasets: &'a [StagedDataset],
     pub(super) copies: &'a [PlannedCopy],
@@ -144,7 +144,7 @@ impl PlannedCreations {
         inputs: &CreationPlanInputs<'_>,
     ) -> Result<Self, Error> {
         let CreationPlanInputs {
-            new_group_paths,
+            new_groups: staged_groups,
             new_group_attrs,
             datasets,
             copies,
@@ -167,7 +167,7 @@ impl PlannedCreations {
                 .entry(planned.parent.clone())
                 .or_default()
                 .push((planned.dst.clone(), planned.id));
-            if new_group_paths.contains(&planned.parent) {
+            if staged_groups.contains_key(&planned.parent) {
                 new_child_copies
                     .entry(planned.parent.clone())
                     .or_default()
@@ -192,7 +192,7 @@ impl PlannedCreations {
 
         let mut new_child_groups: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, PathComponentBuf)>> =
             BTreeMap::new();
-        for path in new_group_paths {
+        for path in staged_groups.keys() {
             let Some((parent, leaf)) = path.split_leaf() else {
                 return Err(Error::EditUnsupported("cannot create the root group"));
             };
@@ -202,7 +202,7 @@ impl PlannedCreations {
                 .push((path.clone(), leaf));
         }
 
-        let mut order_set: BTreeSet<ObjectPathBuf> = new_group_paths.clone();
+        let mut order_set: BTreeSet<ObjectPathBuf> = staged_groups.keys().cloned().collect();
         order_set.extend(copies_by_parent.keys().cloned());
         order_set.extend(raw_datasets_by_parent.keys().cloned());
         let mut placement_order: Vec<ObjectPathBuf> = order_set.into_iter().collect();
@@ -216,8 +216,12 @@ impl PlannedCreations {
             datasets_by_parent.insert(parent, entries.into_iter().map(|(id, _)| id).collect());
         }
 
-        for path in new_group_paths {
-            let mut region = group::fresh_group_region(widths)?;
+        for (path, staged_group) in staged_groups {
+            let mut region = group::fresh_group_region_with_properties(
+                widths,
+                staged_group.link_phase_change,
+                staged_group.link_creation_order,
+            )?;
             let attrs = if let Some(ops) = new_group_attrs.get(path) {
                 let edits = attributes::plan_attr_ops_with_target(
                     &opened,
@@ -337,7 +341,7 @@ impl PlannedCreations {
                     prior_paths.insert(dataset_path);
                 }
             }
-            if new_group_paths.contains(key) {
+            if staged_groups.contains_key(key) {
                 prior_paths.insert(key.clone());
             } else if !relocating_existing_paths.contains(key) {
                 fixed_prior_groups.insert(key.clone());

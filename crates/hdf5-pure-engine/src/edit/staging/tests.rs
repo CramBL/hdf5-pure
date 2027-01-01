@@ -2,13 +2,16 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Link;
 use hdf5_pure_core::MaxExtent;
 use rstest::rstest;
 
-use super::StagedKind;
+use super::{CreationState, StagedGroupCreation, StagedKind, StagedOp};
+use crate::creation_order::CreationOrder;
 use crate::edit::{AppendBuilder, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::file_lock::FileLocking;
+use crate::link_phase_change::LinkPhaseChange;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
@@ -203,6 +206,216 @@ fn nested_batches_restore_indexes_and_keep_the_outer_guard(#[case] retain_outer:
         vec![1]
     );
     engine.commit().unwrap();
+    drop(engine);
+    dir.close().unwrap();
+}
+
+#[test]
+fn create_group_defaults_properties_and_preserves_repeated_identity_across_rollback_and_discard() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("groups.h5");
+    let mut engine = open_session(&path);
+    let alpha = ObjectPathBuf::parse("alpha").unwrap();
+    let beta = ObjectPathBuf::parse("beta").unwrap();
+    let child = ObjectPathBuf::parse("alpha/child").unwrap();
+    let default_group = ObjectPathBuf::parse("default_group").unwrap();
+
+    let alpha_id = engine.create_group(&alpha).unwrap();
+    let staged_alpha = engine.staged_object(&alpha).unwrap();
+    assert_eq!(staged_alpha.kind, StagedKind::Group);
+    assert_eq!(staged_alpha.creation, alpha_id);
+
+    let err = engine
+        .stage_atomically(|session| {
+            let repeated = session.create_group(&alpha)?;
+            assert_eq!(repeated, alpha_id);
+            session.create_group(&beta)?;
+            Err::<(), Error>(Error::EditUnsupported("rollback groups"))
+        })
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::EditUnsupported("rollback groups")),
+        "{err:?}"
+    );
+    assert_eq!(engine.staged_object(&alpha).unwrap().creation, alpha_id);
+    assert!(engine.staged_object(&beta).is_none());
+    assert_eq!(
+        engine
+            .staged_children(&ObjectPathBuf::root())
+            .into_iter()
+            .map(|entry| (entry.name, entry.creation))
+            .collect::<Vec<_>>(),
+        vec![("alpha".to_owned(), alpha_id)]
+    );
+
+    let repeated = engine.create_group(&alpha).unwrap();
+    assert_eq!(repeated, alpha_id);
+    let child_id = engine.create_group(&child).unwrap();
+    assert_eq!(
+        engine
+            .staged_children(&ObjectPathBuf::root())
+            .into_iter()
+            .map(|entry| (entry.name, entry.creation))
+            .collect::<Vec<_>>(),
+        vec![("alpha".to_owned(), alpha_id)]
+    );
+
+    engine.delete(&alpha).unwrap();
+    assert_eq!(engine.creation_state(alpha_id), CreationState::Discarded);
+    assert_eq!(engine.creation_state(child_id), CreationState::Discarded);
+    assert!(engine.staged_object(&alpha).is_none());
+    assert!(engine.staged_object(&child).is_none());
+    assert!(engine.staged_children(&ObjectPathBuf::root()).is_empty());
+    assert!(!engine.has_staged_edits());
+
+    engine.create_group(&default_group).unwrap();
+    engine.commit().unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    let group = file.group("default_group").unwrap();
+    assert_eq!(
+        group.link_phase_change().unwrap(),
+        LinkPhaseChange::default()
+    );
+    assert_eq!(
+        group.link_creation_order().unwrap(),
+        CreationOrder::Untracked
+    );
+    drop(file);
+    dir.close().unwrap();
+}
+
+#[rstest]
+#[case::default_thresholds(LinkPhaseChange::default())]
+#[case::always_dense(LinkPhaseChange::AlwaysDense)]
+#[case::custom_thresholds(LinkPhaseChange::from_constants::<1, 1>())]
+fn staged_group_creation_properties_propagate_through_commit(
+    #[case] phase_change: LinkPhaseChange,
+    #[values(
+        CreationOrder::Untracked,
+        CreationOrder::Tracked,
+        CreationOrder::Indexed
+    )]
+    creation_order: CreationOrder,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("group_props.h5");
+    let mut engine = open_session(&path);
+    let group_path = ObjectPathBuf::parse("configured").unwrap();
+    let creation = engine.creations.issue();
+    engine
+        .staged
+        .push(StagedOp::CreateGroup(StagedGroupCreation {
+            path: group_path.clone(),
+            creation,
+            link_phase_change: phase_change,
+            link_creation_order: creation_order,
+        }));
+    engine
+        .stage_created_dataset(
+            &ObjectPathBuf::parse("configured/first").unwrap(),
+            dataset(&[1]),
+        )
+        .unwrap();
+    engine
+        .stage_created_dataset(
+            &ObjectPathBuf::parse("configured/second").unwrap(),
+            dataset(&[2]),
+        )
+        .unwrap();
+    engine.commit().unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    let group = file.group("configured").unwrap();
+    assert_eq!(group.link_phase_change().unwrap(), phase_change);
+    assert_eq!(group.link_creation_order().unwrap(), creation_order);
+    let links: Vec<Link> = group
+        .links()
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(links.len(), 2);
+    let orders: Vec<Option<u64>> = links.iter().map(Link::creation_order).collect();
+    if matches!(creation_order, CreationOrder::Untracked) {
+        assert_eq!(orders, vec![None, None]);
+    } else {
+        let mut sorted = orders;
+        sorted.sort();
+        assert_eq!(sorted, vec![Some(0), Some(1)]);
+    }
+    assert_eq!(group.dataset("first").unwrap().read::<i32>().unwrap(), [1]);
+    assert_eq!(group.dataset("second").unwrap().read::<i32>().unwrap(), [2]);
+    drop(file);
+    dir.close().unwrap();
+}
+
+#[test]
+fn staged_children_under_matching_parents_resolves_group_parents() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("alias_parents.h5");
+    let mut builder = FileBuilder::new();
+    builder.create_group("existing");
+    builder.write(&path).unwrap();
+
+    let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
+    let existing = ObjectPathBuf::parse("existing").unwrap();
+    let sub = ObjectPathBuf::parse("existing/sub").unwrap();
+    let nested = ObjectPathBuf::parse("existing/sub/nested").unwrap();
+    let sub_id = engine.create_group(&sub).unwrap();
+    engine.create_group(&nested).unwrap();
+
+    let children = engine.staged_children_under_matching_parents(|parent| parent == &existing);
+    assert_eq!(
+        children
+            .into_iter()
+            .map(|child| (child.name, child.path, child.kind, child.creation))
+            .collect::<Vec<_>>(),
+        vec![("sub".to_owned(), sub, StagedKind::Group, sub_id)]
+    );
+    drop(engine);
+    dir.close().unwrap();
+}
+
+#[test]
+fn discarding_first_staged_group_preserves_unrelated_appends_and_reindexes_remaining_groups() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("discard_reindex.h5");
+    let mut engine = open_session(&path);
+
+    let mut append = AppendBuilder::new();
+    append.append::<i32>(&[3]);
+    engine
+        .stage_dataset_append(&ObjectPathBuf::parse("appendable").unwrap(), append)
+        .unwrap();
+    let first = ObjectPathBuf::parse("first").unwrap();
+    let second = ObjectPathBuf::parse("second").unwrap();
+    engine.create_group(&first).unwrap();
+    let second_id = engine.create_group(&second).unwrap();
+
+    engine.delete(&first).unwrap();
+    assert!(engine.staged_object(&first).is_none());
+    let surviving = engine.staged_object(&second).unwrap();
+    assert_eq!(surviving.kind, StagedKind::Group);
+    assert_eq!(surviving.creation, second_id);
+
+    engine.commit().unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("appendable").unwrap().read::<i32>().unwrap(),
+        [1, 3]
+    );
+    assert!(file.group("second").unwrap().datasets().unwrap().is_empty());
+    let err = file.group("first").unwrap_err();
+    let Error::Format(FormatError::PathNotFound(missing)) = &err else {
+        panic!("expected PathNotFound, got {err:?}");
+    };
+    assert_eq!(missing, "first");
+    drop(file);
+    dir.close().unwrap();
 }
 
 fn open_session(path: &Path) -> WriteEngine {
