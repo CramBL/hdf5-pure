@@ -6,6 +6,7 @@ use core::ops::Deref;
 
 use crate::address::{BaseAddress, PhysicalAddress};
 use crate::error::FormatError;
+use crate::fallible_alloc;
 use crate::region::{FileRange, FileRegion};
 
 /// Immutable bytes associated with a checked physical file range.
@@ -147,10 +148,17 @@ impl<'a> MetadataBytes<'a> {
     ///
     /// Reuses the backing vector when this is its sole owner. Copies borrowed bytes and
     /// clones a vector shared with other owners.
-    pub fn into_vec(self) -> Vec<u8> {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AllocationFailed`] if reserving the output vector fails.
+    pub fn into_vec(self) -> Result<Vec<u8>, FormatError> {
         match self.backing {
-            MetadataBacking::Borrowed(region) => region.bytes().to_vec(),
-            MetadataBacking::Shared { allocation, .. } => Arc::unwrap_or_clone(allocation),
+            MetadataBacking::Borrowed(region) => fallible_alloc::copy_slice(region.bytes()),
+            MetadataBacking::Shared { allocation, .. } => match Arc::try_unwrap(allocation) {
+                Ok(vec) => Ok(vec),
+                Err(shared) => fallible_alloc::copy_slice(shared.as_slice()),
+            },
         }
     }
 }
@@ -469,6 +477,33 @@ mod tests {
             cloned.region().subregion(cloned.range()).unwrap(),
             owner.region()
         );
+    }
+
+    #[test]
+    fn into_vec_reuses_unique_shared_allocation_and_copies_borrowed_or_aliased() {
+        let mut data = Vec::with_capacity(64);
+        data.extend_from_slice(&[1, 2, 3, 4]);
+        let ptr = data.as_ptr();
+        let cap = data.capacity();
+        let unique = MetadataBytes::from_vec(512, data).unwrap();
+        let moved = unique.into_vec().unwrap();
+        assert_eq!(moved, [1, 2, 3, 4]);
+        assert_eq!(moved.as_ptr(), ptr);
+        assert_eq!(moved.capacity(), cap);
+
+        let shared = MetadataBytes::from_vec(512, moved).unwrap();
+        let alias = shared.clone();
+        let copied = shared.into_vec().unwrap();
+        assert_eq!(copied, [1, 2, 3, 4]);
+        assert_ne!(copied.as_ptr(), alias.as_ptr());
+        assert_eq!(copied.capacity(), 4);
+        assert_eq!(alias.as_ref(), &[1, 2, 3, 4]);
+
+        let raw = [5u8, 6, 7];
+        let borrowed = MetadataBytes::from_slice(0, &raw).unwrap();
+        let copied_borrowed = borrowed.into_vec().unwrap();
+        assert_eq!(copied_borrowed, [5, 6, 7]);
+        assert_eq!(copied_borrowed.capacity(), 3);
     }
 
     #[test]

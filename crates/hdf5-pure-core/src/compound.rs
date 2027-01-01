@@ -2,8 +2,6 @@
 
 use alloc::format;
 use alloc::string::String;
-use alloc::vec;
-use alloc::vec::Vec;
 use core::array;
 use core::num::NonZeroU32;
 
@@ -16,6 +14,7 @@ use crate::datatype::layout::{FixedPointType, FloatingPointLayout, FloatingPoint
 use crate::datatype::member_name::DatatypeMemberName;
 use crate::datatype::string::{CharacterSet, StringPadding, StringType};
 use crate::error::FormatError;
+use crate::fallible_alloc;
 use crate::fixed_ascii::{FixedAscii, FixedAsciiWidth};
 
 /// A type that can occupy one field of an HDF5 compound value.
@@ -343,7 +342,7 @@ impl<T: H5CompoundField, const N: usize> H5CompoundField for [T; N] {
         let len = array_len::<N>()?;
         Ok(Datatype::Array(ArrayType::new(
             T::datatype()?,
-            vec![len.get()],
+            fallible_alloc::vec_from_array([len.get()])?,
         )?))
     }
 
@@ -430,7 +429,8 @@ macro_rules! impl_compound_tuple {
 
             fn datatype() -> Result<CompoundType, FormatError> {
                 let mut offset = 0u64;
-                let mut members = Vec::new();
+                let mut members =
+                    fallible_alloc::vec_with_exact_capacity([$(stringify!($index)),+].len())?;
                 $(
                     let datatype = $type::datatype()?;
                     let field_size = datatype

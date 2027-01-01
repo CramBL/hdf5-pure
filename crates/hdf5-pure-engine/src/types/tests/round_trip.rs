@@ -145,10 +145,14 @@ fn a_full_range_unsigned_value_survives_at_every_length() {
         ("two", vec![u64::MAX, 1]),
     ] {
         let value = read.get(name).expect("present");
-        assert_eq!(value.to_u64s(), Some(expected), "{name} must read unsigned");
+        assert_eq!(
+            value.to_u64s(),
+            Ok(Some(expected)),
+            "{name} must read unsigned"
+        );
         assert_eq!(
             value.to_i64s(),
-            None,
+            Ok(None),
             "{name} does not fit an i64 and must not wrap"
         );
     }

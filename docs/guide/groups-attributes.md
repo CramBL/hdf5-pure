@@ -150,7 +150,7 @@ let fields: Option<&[String]> = attrs.get("MATLAB_fields").and_then(AttrValue::a
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-[`as_i64`](crate::AttrValue::as_i64), [`as_u64`](crate::AttrValue::as_u64), [`as_f64`](crate::AttrValue::as_f64), [`to_i64s`](crate::AttrValue::to_i64s), [`to_u64s`](crate::AttrValue::to_u64s) and [`to_f64s`](crate::AttrValue::to_f64s) do the same for numbers. The prefix states the cost: `as_*` borrows or copies, `to_*` allocates. [`as_i64`](crate::AttrValue::as_i64) widens the narrower integer variants and reports `None` for a value above `i64::MAX`, per element, so the same holds for [`to_i64s`](crate::AttrValue::to_i64s) at any length. The float accessors do not convert integers, so a caller that accepts either calls both.
+[`as_i64`](crate::AttrValue::as_i64), [`as_u64`](crate::AttrValue::as_u64), [`as_f64`](crate::AttrValue::as_f64), [`to_i64s`](crate::AttrValue::to_i64s), [`to_u64s`](crate::AttrValue::to_u64s) and [`to_f64s`](crate::AttrValue::to_f64s) do the same for numbers. The prefix states the cost: `as_*` borrows or copies, and `to_*` allocates fallibly. [`as_i64`](crate::AttrValue::as_i64) widens the narrower integer variants and reports `None` for a value above `i64::MAX`, per element, so the same holds for [`to_i64s`](crate::AttrValue::to_i64s) at any length. The float accessors do not convert integers, so a caller that accepts either calls both.
 
 What a read cannot recover, because [`AttrValue`](crate::AttrValue) has no way to express it. Each of these reads correctly, and each would come back differently if it were *rewritten from the value*, which is why [`repack`](crate::repack()) copies an attribute's encoding:
 

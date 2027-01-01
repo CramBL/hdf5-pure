@@ -461,7 +461,7 @@ impl<A: Address, R: ReadAt<A>> ReadAt<A> for CorruptOnceReadAt<R> {
         let bytes = self.inner.read_metadata(address, len)?;
         if let Some(index) = self.maybe_flip_index(address.get(), bytes.len()) {
             let range = bytes.range();
-            let mut corrupted = bytes.into_vec();
+            let mut corrupted = bytes.into_vec()?;
             if let Some(byte) = corrupted.get_mut(index) {
                 *byte ^= 0xff;
             }

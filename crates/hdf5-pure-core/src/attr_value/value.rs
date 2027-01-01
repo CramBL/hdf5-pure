@@ -1,11 +1,11 @@
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 use core::num::NonZeroU32;
 
 use crate::display;
 use crate::error::FormatError;
+use crate::fallible_alloc;
 
 /// A typed HDF5 attribute value.
 ///
@@ -319,7 +319,7 @@ impl AttrValue {
 /// text. An integer spans four widths at two signednesses. Each accessor spans
 /// every variant with that shape and returns `None` for the rest.
 ///
-/// The prefix indicates the cost. `as_*` borrows or copies. `to_*` allocates,
+/// The prefix indicates the cost. `as_*` borrows or copies. `to_*` allocates fallibly,
 /// which the numeric plurals do because narrower widths have no `&[i64]` or
 /// `&[f64]` slice to borrow.
 ///
@@ -336,7 +336,7 @@ impl AttrValue {
 /// let one = AttrValue::String("m/s".into());
 /// assert_eq!(one.as_strings().unwrap(), ["m/s"]);
 ///
-/// assert_eq!(AttrValue::I32(-7).to_i64s(), Some(vec![-7]));
+/// assert_eq!(AttrValue::I32(-7).to_i64s(), Ok(Some(vec![-7])));
 /// ```
 impl AttrValue {
     /// Returns the value as a string slice if it holds exactly one string.
@@ -420,7 +420,11 @@ impl AttrValue {
     /// Returns `None` for a non-integer value, and for an unsigned value with
     /// any element above [`i64::MAX`]. The range check applies per element so
     /// values never wrap. Read those through [`to_u64s`](AttrValue::to_u64s).
-    pub fn to_i64s(&self) -> Option<Vec<i64>> {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AllocationFailed`] if reserving the output vector fails.
+    pub fn to_i64s(&self) -> Result<Option<Vec<i64>>, FormatError> {
         self.int_elements()
     }
 
@@ -429,7 +433,11 @@ impl AttrValue {
     ///
     /// Returns `None` for a non-integer value, and for a signed value with any
     /// negative element.
-    pub fn to_u64s(&self) -> Option<Vec<u64>> {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AllocationFailed`] if reserving the output vector fails.
+    pub fn to_u64s(&self) -> Result<Option<Vec<u64>>, FormatError> {
         self.int_elements()
     }
 
@@ -488,7 +496,7 @@ impl AttrValue {
     ///
     /// Widths go through `i128` for the same reason as
     /// [`single_int`](AttrValue::single_int), converting each element once.
-    fn int_elements<T: TryFrom<i128>>(&self) -> Option<Vec<T>> {
+    fn int_elements<T: TryFrom<i128>>(&self) -> Result<Option<Vec<T>>, FormatError> {
         match self {
             Self::I8Array(v) => many_ints(v),
             Self::I16Array(v) => many_ints(v),
@@ -505,7 +513,12 @@ impl AttrValue {
             | Self::U8(_)
             | Self::U16(_)
             | Self::U32(_)
-            | Self::U64(_) => Some(vec![self.single_int()?]),
+            | Self::U64(_) => {
+                let Some(value) = self.single_int() else {
+                    return Ok(None);
+                };
+                Ok(Some(fallible_alloc::vec_from_array([value])?))
+            }
             Self::F32(_)
             | Self::F32Array(_)
             | Self::F64(_)
@@ -522,7 +535,7 @@ impl AttrValue {
             | Self::VarLenString(_)
             | Self::VarLenStringArray(_)
             | Self::VarLenAsciiString(_)
-            | Self::VarLenAsciiStringArray(_) => None,
+            | Self::VarLenAsciiStringArray(_) => Ok(None),
         }
     }
 
@@ -577,12 +590,18 @@ impl AttrValue {
     /// Returns every float the value holds, viewing a scalar as one element.
     ///
     /// Returns `None` for a non-float value.
-    pub fn to_f64s(&self) -> Option<Vec<f64>> {
-        match self {
-            Self::F32(v) => Some(vec![f64::from(*v)]),
-            Self::F32Array(v) => Some(v.iter().copied().map(f64::from).collect()),
-            Self::F64(v) => Some(vec![*v]),
-            Self::F64Array(v) => Some(v.clone()),
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AllocationFailed`] if reserving the output vector fails.
+    pub fn to_f64s(&self) -> Result<Option<Vec<f64>>, FormatError> {
+        Ok(match self {
+            Self::F32(v) => Some(fallible_alloc::vec_from_array([f64::from(*v)])?),
+            Self::F32Array(v) => Some(fallible_alloc::collect_exact_size(
+                v.iter().copied().map(f64::from),
+            )?),
+            Self::F64(v) => Some(fallible_alloc::vec_from_array([*v])?),
+            Self::F64Array(v) => Some(fallible_alloc::copy_slice(v)?),
             Self::I8(_)
             | Self::I8Array(_)
             | Self::I16(_)
@@ -612,7 +631,7 @@ impl AttrValue {
             | Self::VarLenStringArray(_)
             | Self::VarLenAsciiString(_)
             | Self::VarLenAsciiStringArray(_) => None,
-        }
+        })
     }
 
     /// Returns the type name of this value, such as `"f64"` or `"ascii_string[]"`.
@@ -796,8 +815,17 @@ fn single_element<E: Into<i128> + Copy>(values: &[E]) -> Option<i128> {
 /// Converts every element of an integer array to `T` for
 /// [`AttrValue::int_elements`]. Returns `None` if any element does not fit in
 /// `T`.
-fn many_ints<T: TryFrom<i128>, E: Into<i128> + Copy>(values: &[E]) -> Option<Vec<T>> {
-    values.iter().map(|&e| T::try_from(e.into()).ok()).collect()
+fn many_ints<T: TryFrom<i128>, E: Into<i128> + Copy>(
+    values: &[E],
+) -> Result<Option<Vec<T>>, FormatError> {
+    let mut converted = fallible_alloc::vec_with_exact_capacity(values.len())?;
+    for &element in values {
+        let Ok(value) = T::try_from(element.into()) else {
+            return Ok(None);
+        };
+        converted.push(value);
+    }
+    Ok(Some(converted))
 }
 
 /// A bracketed element list, elided past [`ATTR_DISPLAY_MAX_ELEMENTS`].

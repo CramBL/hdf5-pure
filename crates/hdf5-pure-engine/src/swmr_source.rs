@@ -153,7 +153,7 @@ impl Source for SwmrSource {
 
     fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
         match &self.cache {
-            Some(_) => Ok(self.read_metadata(offset, len)?.into_vec()),
+            Some(_) => self.read_metadata(offset, len)?.into_vec(),
             None => self.source.read_exact_at_live(offset, len),
         }
     }

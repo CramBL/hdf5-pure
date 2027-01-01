@@ -366,7 +366,7 @@ impl HeapObjectState {
                 }
             })?
         } else {
-            encoded.into_vec()
+            encoded.into_vec()?
         };
         layout.associate_decoded(&reference, &decoded)?;
         Ok(decoded)
@@ -541,7 +541,7 @@ fn read_unfiltered_direct_block(
     } else {
         None
     };
-    Ok((source.read_range(object.range())?.into_vec(), cached))
+    Ok((source.read_range(object.range())?.into_vec()?, cached))
 }
 
 fn verify_direct_block_checksum(
@@ -726,7 +726,7 @@ impl CachedDirectBlock {
         let origin = BaseAddress::new(source.origin()?.get());
         let start = origin.resolve(self.address)?.checked_add(span.start)?;
         let range = FileRange::new(start, span.end - span.start)?;
-        Ok(source.read_range(range)?.into_vec())
+        source.read_range(range)?.into_vec()
     }
 }
 

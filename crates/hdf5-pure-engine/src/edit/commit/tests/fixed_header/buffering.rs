@@ -188,13 +188,15 @@ fn switched_writes_invalidate_metadata_cache() {
         .image
         .read_metadata(cached_offset, cached_len)
         .unwrap()
-        .into_vec();
+        .into_vec()
+        .unwrap();
     assert_eq!(first_read, vec![0x11; cached_len]);
     let second_read = engine
         .image
         .read_metadata(cached_offset, cached_len)
         .unwrap()
-        .into_vec();
+        .into_vec()
+        .unwrap();
     assert_eq!(second_read, first_read);
     let stats_before = engine.image.metadata_cache_stats().unwrap();
     assert_eq!(stats_before.hits(), 1);
@@ -217,7 +219,8 @@ fn switched_writes_invalidate_metadata_cache() {
         .image
         .read_metadata(cached_offset, cached_len)
         .unwrap()
-        .into_vec();
+        .into_vec()
+        .unwrap();
     let mut expected = vec![0x11u8; cached_len];
     expected[16..32].copy_from_slice(&updated_slice);
     assert_eq!(after_switch, expected);

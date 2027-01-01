@@ -7,6 +7,7 @@ use super::compound_builder::{CompoundTypeBuilder, ExplicitCompoundTypeBuilder};
 use super::compound_member::CompoundMember;
 use super::definition::Datatype;
 use super::member_name::DatatypeMemberName;
+use crate::fallible_alloc;
 use crate::{FormatError, OffsetWidth};
 
 /// A compound datatype with a positive element size and checked, non-overlapping members.
@@ -181,7 +182,7 @@ impl CheckedCompoundBuilder {
             })?;
         let datatype = make_datatype()?;
         let member = CompoundMember::new(DatatypeMemberName::from(name), offset, datatype);
-        push_member_bounded(&mut self.members, self.expected_count, member)
+        fallible_alloc::push_vec_bounded(&mut self.members, self.expected_count, member)
     }
 
     #[expect(
@@ -270,25 +271,5 @@ pub(super) fn check_unique_member_names(members: &[CompoundMember]) -> Result<()
             return Err(FormatError::DuplicateCompoundField(member.name().clone()));
         }
     }
-    Ok(())
-}
-
-fn push_member_bounded(
-    members: &mut Vec<CompoundMember>,
-    expected_count: usize,
-    member: CompoundMember,
-) -> Result<(), FormatError> {
-    let index = members.len();
-    if members.capacity() == index {
-        let remaining = expected_count.saturating_sub(index).max(1);
-        let additional = index.max(4).min(remaining);
-        members
-            .try_reserve_exact(additional)
-            .map_err(|source| FormatError::AllocationFailed {
-                values: index + additional,
-                source,
-            })?;
-    }
-    members.push(member);
     Ok(())
 }

@@ -52,7 +52,7 @@ fn owned_metadata_clones_keep_bytes_after_the_original_is_dropped() {
     assert_eq!(retained.offset(), 512);
     assert_eq!(retained.as_ref(), &[1, 2, 3]);
     assert_eq!(retained.as_ptr(), pointer);
-    let owned = retained.into_vec();
+    let owned = retained.into_vec().unwrap();
     assert_eq!(owned, vec![1, 2, 3]);
     assert_eq!(owned.as_ptr(), pointer);
 }

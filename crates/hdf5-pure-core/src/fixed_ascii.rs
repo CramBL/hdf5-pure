@@ -5,6 +5,7 @@ use core::num::NonZeroU32;
 use core::str;
 
 use crate::error::FormatError;
+use crate::fallible_alloc;
 
 /// A null-padded ASCII string with `N` bytes of storage.
 ///
@@ -158,8 +159,9 @@ impl<const N: usize> FixedAsciiWidth<N> {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::DataSizeMismatch`] if `raw.len()` is not a multiple of `N`, or
-    /// [`FormatError::InvalidAscii`] if `raw` contains a non-ASCII byte.
+    /// Returns [`FormatError::DataSizeMismatch`] if `raw.len()` is not a multiple of `N`,
+    /// [`FormatError::InvalidAscii`] if `raw` contains a non-ASCII byte, or
+    /// [`FormatError::AllocationFailed`] if reserving capacity in `output` fails.
     pub fn append_decoded(
         self,
         raw: &[u8],
@@ -173,6 +175,7 @@ impl<const N: usize> FixedAsciiWidth<N> {
             });
         }
         require_ascii(raw)?;
+        fallible_alloc::reserve_vec(output, elements.len())?;
         output.extend(elements.iter().map(|&bytes| FixedAscii { bytes }));
         Ok(())
     }
