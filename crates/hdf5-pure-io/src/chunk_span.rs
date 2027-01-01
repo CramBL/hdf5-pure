@@ -12,6 +12,7 @@
 
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::__private::AddressRangeExt as _;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::ReadAt;
@@ -52,11 +53,12 @@ impl ChunkSpanReader {
         I: IntoIterator<Item = (RelativeAddress, N)>,
         N: Into<u64>,
     {
-        let mut ranges: Vec<_> = chunks
-            .into_iter()
-            .map(|(address, size)| AddressRange::new(address, size.into()))
-            .collect::<Result<_, _>>()
-            .ok()?;
+        let iter = chunks.into_iter();
+        let mut ranges = core_private::vec_with_exact_capacity(iter.size_hint().0).ok()?;
+        for (address, size) in iter {
+            let range = AddressRange::new(address, size.into()).ok()?;
+            core_private::push_vec(&mut ranges, range).ok()?;
+        }
         if ranges.len() < 2 {
             return None;
         }
@@ -84,7 +86,7 @@ impl ChunkSpanReader {
                     )
                     .ok()?;
                 }
-                _ => spans.push(range),
+                _ => core_private::push_vec(&mut spans, range).ok()?,
             }
         }
 
@@ -136,13 +138,7 @@ impl ChunkSpanReader {
                 self.held = None;
                 span.require_within(source.len())?;
                 let span_len = ByteLength::new(span.length()).to_usize()?;
-                self.buf
-                    .try_reserve(span_len.saturating_sub(self.buf.len()))
-                    .map_err(|source| FormatError::AllocationFailed {
-                        values: span_len,
-                        source,
-                    })?;
-                self.buf.resize(span_len, 0);
+                core_private::resize_vec(&mut self.buf, span_len, 0)?;
                 source.read_into(span.start(), &mut self.buf)?;
                 self.held = Some(span);
                 span

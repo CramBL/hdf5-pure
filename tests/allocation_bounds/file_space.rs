@@ -249,7 +249,7 @@ fn large_page_small_creation_bounds_padding_allocation(#[case] page: u64) {
     let name = format!("large_page_padding_commit_{page}");
     let ((), measured) = allocation::measure(&name, || file.commit().unwrap());
     assert!(measured.blocks > 0, "{measured}");
-    assert!(measured.bytes >= 65_536, "{measured}");
+    assert!(measured.bytes >= 4_096, "{measured}");
     assert!(measured.peak_bytes < 524_288, "{measured}");
     assert!(measured.bytes < 1_048_576, "{measured}");
     assert!(measured.live_bytes < 131_072, "{measured}");

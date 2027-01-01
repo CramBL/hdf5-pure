@@ -231,22 +231,19 @@ fn emit_with_scratch_keeps_u64_geometry_with_small_stack_scratch(
 #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[test]
 fn emit_with_scratch_allocates_no_heap_memory() {
-    let mut control_total = 0_u64;
-    let ((), control) =
-        test_util::allocation::measure("emit_with_scratch_allocating_control", || {
-            zeros::emit(range(64, 8192), |_offset, bytes| {
-                control_total += bytes.len() as u64;
-                Ok::<(), Infallible>(())
-            })
-            .unwrap();
-        });
-    assert_eq!(control_total, 8192);
-    assert!(control.blocks > 0, "{control}");
-    assert!(control.bytes >= 8192, "{control}");
+    let mut emit_total = 0_u64;
+    test_util::allocation::assert_no_allocations("emit_const_buffer", 8192, || {
+        zeros::emit(range(64, 8192), |_offset, bytes| {
+            emit_total += bytes.len() as u64;
+            Ok::<(), Infallible>(())
+        })
+        .unwrap();
+    });
+    assert_eq!(emit_total, 8192);
 
     let mut scratch = [0xEE; 1024];
     let mut total = 0_u64;
-    let ((), measured) = test_util::allocation::measure("emit_with_scratch_stack_buffer", || {
+    test_util::allocation::assert_no_allocations("emit_with_scratch_stack_buffer", 8192, || {
         zeros::emit_with_scratch(range(64, 8192), &mut scratch, |_offset, bytes| {
             total += bytes.len() as u64;
             Ok::<(), Infallible>(())
@@ -254,10 +251,6 @@ fn emit_with_scratch_allocates_no_heap_memory() {
         .unwrap();
     });
     assert_eq!(total, 8192);
-    assert_eq!(measured.blocks, 0, "{measured}");
-    assert_eq!(measured.bytes, 0, "{measured}");
-    assert_eq!(measured.peak_bytes, 0, "{measured}");
-    assert_eq!(measured.live_bytes, 0, "{measured}");
 }
 
 fn range(start: u64, length: u64) -> FileRange {

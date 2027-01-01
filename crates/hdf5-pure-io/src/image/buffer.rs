@@ -1,10 +1,9 @@
 //! Page-based write buffering over a [`StorageBackend`].
 
 use alloc::collections::BTreeMap;
-use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::__private::{self as core_private, ByteLength};
 use hdf5_pure_core::FormatError;
 
 use super::storage::{self, StorageBackend, StorageError};
@@ -100,10 +99,11 @@ impl<S: StorageBackend> BufferedWrites<S> {
     /// # Errors
     ///
     /// Returns [`StorageError::Backend`] if reading the length or bytes fails, or
-    /// [`StorageError::Format`] if the length exceeds [`usize::MAX`].
+    /// [`StorageError::Format`] if the length exceeds [`usize::MAX`] or allocating the buffer
+    /// fails.
     pub fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<S::Error>> {
         let length = self.store.len().map_err(StorageError::Backend)?;
-        let mut bytes = vec![0; ByteLength::new(length).to_usize()?];
+        let mut bytes = core_private::zeroed_bytes(ByteLength::new(length).to_usize()?)?;
         storage::read_bounded(&self.store, length, 0, &mut bytes)?;
         Ok(bytes)
     }
@@ -149,7 +149,8 @@ impl<S: StorageBackend> BufferedWrites<S> {
     /// # Errors
     ///
     /// Returns [`StorageError::Backend`] if flushing pending writes fails, or [`StorageError::Format`]
-    /// if reading or representing a clean gap between pending writes fails.
+    /// if reserving buffer capacity or reading or representing a clean gap between pending writes
+    /// fails.
     pub fn set_mode(&mut self, mode: WriteBuffering) -> Result<(), StorageError<S::Error>> {
         self.flush()?;
         self.mode = mode;
@@ -161,8 +162,8 @@ impl<S: StorageBackend> BufferedWrites<S> {
     /// # Errors
     ///
     /// Returns [`StorageError::Backend`] if issuing writes fails, or [`StorageError::Format`] if
-    /// `offset + bytes.len()` overflows `u64`, a merged run exceeds [`usize::MAX`], or reading or
-    /// representing a clean gap between pending writes fails.
+    /// `offset + bytes.len()` overflows `u64`, a merged run exceeds [`usize::MAX`], reserving
+    /// buffer capacity fails, or reading or representing a clean gap between pending writes fails.
     pub fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<S::Error>> {
         // Above the mode check: an empty write is a no-op under every mode,
         // so returning early avoids a redundant seek and write.
@@ -214,7 +215,8 @@ impl<S: StorageBackend> BufferedWrites<S> {
     /// # Errors
     ///
     /// Returns [`StorageError::Backend`] if issuing pending writes fails, or [`StorageError::Format`]
-    /// if reading or representing a clean gap between pending writes fails.
+    /// if reserving buffer capacity or reading or representing a clean gap between pending writes
+    /// fails.
     pub(super) fn begin_zero_range(&mut self, length: u64) -> Result<bool, StorageError<S::Error>> {
         let bypass = length != 0
             && self
@@ -231,8 +233,8 @@ impl<S: StorageBackend> BufferedWrites<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`StorageError::Backend`] if writing fails, or [`StorageError::Format`] if reading or
-    /// representing a clean gap between pending writes fails.
+    /// Returns [`StorageError::Backend`] if writing fails, or [`StorageError::Format`] if reserving
+    /// buffer capacity or reading or representing a clean gap between pending writes fails.
     pub(super) fn write_zero_chunk(
         &mut self,
         offset: u64,
@@ -262,7 +264,8 @@ impl<S: StorageBackend> BufferedWrites<S> {
     /// # Errors
     ///
     /// Returns [`StorageError::Backend`] if issuing gathered writes fails, or [`StorageError::Format`]
-    /// if reading or representing a clean gap between pending ranges fails.
+    /// if reserving buffer capacity or reading or representing a clean gap between pending ranges
+    /// fails.
     pub fn ordering_barrier(&mut self) -> Result<(), StorageError<S::Error>> {
         match self.mode {
             WriteBuffering::Unbuffered | WriteBuffering::Session { .. } => Ok(()),
@@ -279,7 +282,8 @@ impl<S: StorageBackend> BufferedWrites<S> {
     /// # Errors
     ///
     /// Returns [`StorageError::Backend`] if issuing writes fails, or [`StorageError::Format`] if
-    /// reading or representing a clean gap between pending ranges fails.
+    /// reserving buffer capacity or reading or representing a clean gap between pending ranges
+    /// fails.
     pub fn flush(&mut self) -> Result<(), StorageError<S::Error>> {
         // A flush is where the page size is spent. An unbuffered image never
         // reaches here with runs, and a mode change flushes under the old size.
@@ -294,8 +298,8 @@ impl<S: StorageBackend> BufferedWrites<S> {
                 self.stored_len,
             ) {
                 let gap_at = start + bytes.len() as u64;
+                let filled = bytes.len();
                 if gap_at < next {
-                    let filled = bytes.len();
                     // The one length here not bounded by a buffer already in
                     // memory: it is the hole between two runs sharing a page, so
                     // it is bounded by the page size, which is the file's to
@@ -307,7 +311,10 @@ impl<S: StorageBackend> BufferedWrites<S> {
                             return Err(StorageError::Format(e));
                         }
                     };
-                    bytes.resize(resized, 0);
+                    if let Err(e) = core_private::resize_vec(&mut bytes, resized, 0) {
+                        self.pending.restore(start, bytes);
+                        return Err(StorageError::Format(e));
+                    }
                     if let Err(e) = storage::read_bounded(
                         &self.store,
                         self.stored_len,
@@ -321,7 +328,11 @@ impl<S: StorageBackend> BufferedWrites<S> {
                         return Err(StorageError::Format(e.into_format_error()));
                     }
                 }
-                self.pending.append_first(&mut bytes);
+                if let Err(e) = self.pending.append_first(&mut bytes) {
+                    bytes.truncate(filled);
+                    self.pending.restore(start, bytes);
+                    return Err(StorageError::Format(e));
+                }
             }
             if let Err(e) = self.issue(start, &bytes) {
                 self.pending.restore(start, bytes);
@@ -386,7 +397,8 @@ impl<S: StorageBackend> BufferedWrites<S> {
     /// # Errors
     ///
     /// Returns [`StorageError::Backend`] if flushing or synchronizing fails, or
-    /// [`StorageError::Format`] if reading or representing a clean gap between pending writes fails.
+    /// [`StorageError::Format`] if reserving buffer capacity or reading or representing a clean gap
+    /// between pending writes fails.
     pub fn sync_data(&mut self) -> Result<(), StorageError<S::Error>> {
         self.flush()?;
         self.store.sync_data().map_err(StorageError::Backend)
@@ -397,7 +409,8 @@ impl<S: StorageBackend> BufferedWrites<S> {
     /// # Errors
     ///
     /// Returns [`StorageError::Backend`] if flushing or synchronizing fails, or
-    /// [`StorageError::Format`] if reading or representing a clean gap between pending writes fails.
+    /// [`StorageError::Format`] if reserving buffer capacity or reading or representing a clean gap
+    /// between pending writes fails.
     pub fn sync_all(&mut self) -> Result<(), StorageError<S::Error>> {
         self.flush()?;
         self.store.sync_all().map_err(StorageError::Backend)
@@ -456,7 +469,7 @@ impl PendingWrites {
             && let Some((&k, run)) = self.runs.range_mut(..offset).next_back()
             && k + run.len() as u64 == offset
         {
-            run.extend_from_slice(bytes);
+            core_private::extend_vec_from_slice(run, bytes)?;
             self.pending_bytes += bytes.len();
             debug_assert!(self.invariants_hold(), "insert: extension path");
             return Ok(());
@@ -474,14 +487,14 @@ impl PendingWrites {
                 break;
             }
             hi = hi.max(k + v.len() as u64);
-            absorbed.push(k);
+            core_private::push_vec(&mut absorbed, k)?;
         }
         debug_assert!(
             lo <= offset && hi >= offset + bytes.len() as u64,
             "the merged span must contain the write that caused it"
         );
         let span = ByteLength::new(hi - lo).to_usize()?;
-        let mut merged = vec![0u8; span];
+        let mut merged = core_private::zeroed_bytes(span)?;
         for k in absorbed {
             if let Some(old) = self.runs.remove(&k) {
                 self.pending_bytes -= old.len();
@@ -513,11 +526,16 @@ impl PendingWrites {
         Some((start, bytes))
     }
 
-    fn append_first(&mut self, bytes: &mut Vec<u8>) {
+    fn append_first(&mut self, bytes: &mut Vec<u8>) -> Result<(), FormatError> {
+        let Some((_, tail)) = self.runs.first_key_value() else {
+            return Ok(());
+        };
+        core_private::reserve_vec(bytes, tail.len())?;
         if let Some((_, tail)) = self.runs.pop_first() {
             self.pending_bytes -= tail.len();
             bytes.extend_from_slice(&tail);
         }
+        Ok(())
     }
 
     fn restore(&mut self, start: u64, bytes: Vec<u8>) {

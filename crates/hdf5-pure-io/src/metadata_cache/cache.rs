@@ -316,17 +316,18 @@ impl MetadataReadCache {
         }
         let end = offset.saturating_add(len as u64);
         let first = offset.saturating_sub(self.longest_entry as u64);
-        let overlapping_keys: Vec<(u64, usize)> = self
+        let mut cursor = (first, 0);
+        while let Some(&key) = self
             .entries
-            .range((first, 0)..(end, 0))
-            .filter(|((entry_offset, entry_len), _)| {
+            .range(cursor..(end, 0))
+            .find(|((entry_offset, entry_len), _)| {
                 entry_offset.saturating_add(*entry_len as u64) > offset
             })
-            .map(|(key, _)| *key)
-            .collect();
-        self.invalidations += overlapping_keys.len() as u64;
-        for key in overlapping_keys {
+            .map(|(key, _)| key)
+        {
             self.remove(key);
+            self.invalidations += 1;
+            cursor = key;
         }
     }
 
