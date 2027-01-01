@@ -8,8 +8,8 @@ use hdf5_pure_core::__private::{FileRange, PHYSICAL_SECTOR_SIZE};
 #[cfg(feature = "deflate")]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::{
-    AttrValue, BaseAddress, CharacterSet, FileSpaceSettings, MaxExtent, MessageType,
-    PhysicalAddress, UserblockSize,
+    AttrValue, BaseAddress, CharacterSet, ExternalLink, FileSpaceSettings, LinkOrder, MaxExtent,
+    MessageType, PhysicalAddress, SoftLink, UserblockSize,
 };
 use hdf5_pure_format::__private::{
     DecodeFrame as _, LinkInfoMessage, MessageFlags, ObjectHeaderContinuedChunkZero, write,
@@ -30,8 +30,8 @@ use crate::object_path::ObjectPathBuf;
 use crate::source::{BytesSource, MetadataCacheConfig};
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::{
-    AppendBuilder, ContiguousStorage, File, FileAccessProperties, FileBuilder, FileLocking, Layout,
-    LibVer, LinkPhaseChange, Object, PersistedFreeSpacePolicy, SyncPolicy,
+    AppendBuilder, ContiguousStorage, CreationOrder, File, FileAccessProperties, FileBuilder,
+    FileLocking, Layout, LibVer, LinkPhaseChange, Object, PersistedFreeSpacePolicy, SyncPolicy,
 };
 
 fn open_rw_engine(path: &Path) -> WriteEngine {
@@ -1117,4 +1117,177 @@ fn multi_stage_revision_reclaims_intermediate_continuation_chunk_past_pre_phase_
     let attrs: BTreeMap<_, _> = file.dataset("slot").unwrap().attrs().unwrap();
     assert_eq!(attrs["large_attr"], AttrValue::U8Array(vec![0xAB; 2_500]));
     drop(file);
+}
+
+#[test]
+fn tracked_groups_emit_mixed_links_in_staging_order_and_untracked_groups_keep_placement_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("link_order.h5");
+    let foreign_path = dir.path().join("foreign.h5");
+
+    let mut foreign_builder = FileBuilder::new();
+    foreign_builder
+        .create_dataset("foreign_ds")
+        .with_data::<i32>(&[5]);
+    foreign_builder.write(&foreign_path).unwrap();
+    let foreign = File::open(&foreign_path).unwrap();
+
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("seed").with_data::<i32>(&[7]);
+    builder.create_group_with("tracked_existing", |group| {
+        group.with_link_creation_order(CreationOrder::Tracked);
+        group.create_dataset("initial").with_data::<i32>(&[0]);
+    });
+    builder.create_group("untracked_existing");
+    builder.write(&path).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    let tracked_existing = file.group("tracked_existing").unwrap();
+    tracked_existing
+        .create_soft_link("z_soft", SoftLink::new("/seed").unwrap())
+        .unwrap();
+    file.copy_from(&foreign, "/foreign_ds", "/tracked_existing/y_cross")
+        .unwrap();
+    tracked_existing
+        .create_dataset("x_refs", |dataset| {
+            dataset.with_path_references(&["tracked_existing/a_target"]);
+        })
+        .unwrap();
+    tracked_existing.create_group("w_group").unwrap();
+    file.copy("/seed", "/tracked_existing/v_same").unwrap();
+    tracked_existing
+        .create_external_link("u_ext", ExternalLink::new("other.h5", "/p").unwrap())
+        .unwrap();
+    tracked_existing
+        .create_dataset("a_target", |dataset| {
+            dataset.with_data::<i32>(&[42]);
+        })
+        .unwrap();
+
+    file.root()
+        .create_group_with("tracked_new", |group| {
+            group.with_link_creation_order(CreationOrder::Tracked);
+            group.create_soft_link("z_soft", SoftLink::new("/seed").unwrap());
+            group.create_dataset("y_ds", |dataset| {
+                dataset.with_data::<i32>(&[1]);
+            });
+            group.create_group("x_group");
+            group.create_external_link("w_ext", ExternalLink::new("other.h5", "/q").unwrap());
+        })
+        .unwrap();
+    file.copy("/seed", "/tracked_new/v_same").unwrap();
+
+    let untracked = file.group("untracked_existing").unwrap();
+    untracked
+        .create_soft_link("z_soft", SoftLink::new("/seed").unwrap())
+        .unwrap();
+    untracked.create_group("y_group").unwrap();
+    untracked
+        .create_dataset("x_refs", |dataset| {
+            dataset.with_path_references(&["untracked_existing/a_target"]);
+        })
+        .unwrap();
+    untracked
+        .create_dataset("a_target", |dataset| {
+            dataset.with_data::<i32>(&[9]);
+        })
+        .unwrap();
+    file.copy("/seed", "/untracked_existing/b_same").unwrap();
+    file.copy_from(&foreign, "/foreign_ds", "/untracked_existing/c_cross")
+        .unwrap();
+
+    file.commit().unwrap();
+    drop((tracked_existing, untracked));
+    file.close().unwrap();
+    foreign.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    let tracked_existing = reopened.group("tracked_existing").unwrap();
+    let tracked_native: Vec<(String, Option<u64>)> = tracked_existing
+        .links()
+        .unwrap()
+        .map(|entry| {
+            let link = entry.unwrap();
+            (
+                link.name().as_str().unwrap().to_owned(),
+                link.creation_order(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        tracked_native,
+        vec![
+            ("initial".into(), Some(0)),
+            ("z_soft".into(), Some(1)),
+            ("y_cross".into(), Some(2)),
+            ("x_refs".into(), Some(3)),
+            ("w_group".into(), Some(4)),
+            ("v_same".into(), Some(5)),
+            ("u_ext".into(), Some(6)),
+            ("a_target".into(), Some(7)),
+        ]
+    );
+    let tracked_by_order: Vec<(String, Option<u64>)> = tracked_existing
+        .links_in_order(LinkOrder::CreationOrder)
+        .unwrap()
+        .map(|entry| {
+            let link = entry.unwrap();
+            (
+                link.name().as_str().unwrap().to_owned(),
+                link.creation_order(),
+            )
+        })
+        .collect();
+    assert_eq!(tracked_by_order, tracked_native);
+
+    let tracked_new = reopened.group("tracked_new").unwrap();
+    let new_native: Vec<(String, Option<u64>)> = tracked_new
+        .links()
+        .unwrap()
+        .map(|entry| {
+            let link = entry.unwrap();
+            (
+                link.name().as_str().unwrap().to_owned(),
+                link.creation_order(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        new_native,
+        vec![
+            ("z_soft".into(), Some(0)),
+            ("y_ds".into(), Some(1)),
+            ("x_group".into(), Some(2)),
+            ("w_ext".into(), Some(3)),
+            ("v_same".into(), Some(4)),
+        ]
+    );
+
+    let untracked = reopened.group("untracked_existing").unwrap();
+    let untracked_native: Vec<(String, Option<u64>)> = untracked
+        .links()
+        .unwrap()
+        .map(|entry| {
+            let link = entry.unwrap();
+            (
+                link.name().as_str().unwrap().to_owned(),
+                link.creation_order(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        untracked_native,
+        vec![
+            ("b_same".into(), None),
+            ("c_cross".into(), None),
+            ("a_target".into(), None),
+            ("x_refs".into(), None),
+            ("y_group".into(), None),
+            ("z_soft".into(), None),
+        ]
+    );
+
+    drop((tracked_existing, tracked_new, untracked));
+    reopened.close().unwrap();
+    dir.close().unwrap();
 }

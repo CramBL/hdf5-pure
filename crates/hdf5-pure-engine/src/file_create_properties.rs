@@ -161,8 +161,8 @@ use crate::link_phase_change::LinkPhaseChange;
 /// | `H5Pset_fill_value` / `H5Pset_fill_time` (`dcpl`) | `DatasetBuilder::with_fill_value`, `DatasetBuilder::with_fill_time` | **Genuine** (per dataset) | Encodes the fill value and fill time in a v3 Fill Value message, and `Dataset::fill_value` and `Dataset::fill_time` read them back, from this crate's files and the C library's. |
 /// | `H5Pset_obj_track_times` (`ocpl`) | none | **Unsupported** | Every object is written with times untracked, which is equivalent to `false`, and tracking cannot be enabled. |
 /// | `H5Pset_sym_k` / `H5Pset_istore_k` | none | **N/A** | The v3 superblock omits these fields, and every group is new-style, with link messages and a v2 object header. |
-/// | `H5Pset_link_phase_change` (`gcpl`) | [`with_root_group_link_phase_change`](Self::with_root_group_link_phase_change) | **Genuine** | Sets root link thresholds. [`FileBuilder::with_root_group_link_phase_change`](crate::FileBuilder::with_root_group_link_phase_change) sets the same root policy on the builder, and [`GroupBuilder::with_link_phase_change`](crate::GroupBuilder::with_link_phase_change) sets each nested group's thresholds. |
-/// | `H5Pset_link_creation_order` (`gcpl`) | [`with_root_group_link_creation_order`](Self::with_root_group_link_creation_order) | **Genuine** | Sets root link creation-order tracking and indexing. [`FileBuilder::with_root_group_link_creation_order`](crate::FileBuilder::with_root_group_link_creation_order) sets the same root policy on the builder, and [`GroupBuilder::with_link_creation_order`](crate::GroupBuilder::with_link_creation_order) sets each nested group's policy. |
+/// | `H5Pset_link_phase_change` (`gcpl`) | [`with_root_group_link_phase_change`](Self::with_root_group_link_phase_change) | **Genuine** | Sets root link thresholds. [`FileBuilder::with_root_group_link_phase_change`](crate::FileBuilder::with_root_group_link_phase_change) sets the same root policy on the builder, [`GroupBuilder::with_link_phase_change`](crate::GroupBuilder::with_link_phase_change) sets each nested group's thresholds when creating a file, and [`StagedGroup::with_link_phase_change`](crate::StagedGroup::with_link_phase_change) sets them when editing in place. |
+/// | `H5Pset_link_creation_order` (`gcpl`) | [`with_root_group_link_creation_order`](Self::with_root_group_link_creation_order) | **Genuine** | Sets root link creation-order tracking and indexing. [`FileBuilder::with_root_group_link_creation_order`](crate::FileBuilder::with_root_group_link_creation_order) sets the same root policy on the builder, [`GroupBuilder::with_link_creation_order`](crate::GroupBuilder::with_link_creation_order) sets each nested group's policy when creating a file, and [`StagedGroup::with_link_creation_order`](crate::StagedGroup::with_link_creation_order) sets it when editing in place. |
 /// | `H5Pset_est_link_info` (`gcpl`) | none | **Unsupported** | New groups use default entry estimates. |
 ///
 /// [space-fsm]: FileSpaceSettings::fsm_aggr
@@ -330,8 +330,11 @@ impl FileCreateProperties {
 
     /// Sets the root group's compact and dense link storage thresholds.
     ///
-    /// The default is [`LinkPhaseChange::default`]. Nested groups have their own policies, set through
-    /// `GroupBuilder::with_link_phase_change`.
+    /// The default is [`LinkPhaseChange::default`]. Nested groups have their own policies, set
+    /// through [`GroupBuilder::with_link_phase_change`](crate::GroupBuilder::with_link_phase_change)
+    /// when creating a file or
+    /// [`StagedGroup::with_link_phase_change`](crate::StagedGroup::with_link_phase_change) when
+    /// editing in place.
     ///
     /// # Examples
     ///
@@ -355,7 +358,10 @@ impl FileCreateProperties {
     /// Sets the root group's link creation-order tracking and indexing policy.
     ///
     /// The default is [`CreationOrder::Untracked`]. Nested groups have their own policies, set
-    /// through [`GroupBuilder::with_link_creation_order`](crate::GroupBuilder::with_link_creation_order).
+    /// through [`GroupBuilder::with_link_creation_order`](crate::GroupBuilder::with_link_creation_order)
+    /// when creating a file or
+    /// [`StagedGroup::with_link_creation_order`](crate::StagedGroup::with_link_creation_order) when
+    /// editing in place.
     ///
     /// When tracking is enabled, the writer assigns zero-based creation-order values in the order
     /// links are attached to the root group.
