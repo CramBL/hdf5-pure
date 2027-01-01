@@ -143,7 +143,7 @@ selection. `-p <package>` or `--workspace` replaces the selection, along with
 the features a `-full` recipe adds.
 
 [architecture]: ARCHITECTURE.md#test-helpers
-[profiles]: scripts/api-profiles.toml
+[profiles]: .config/api-profiles.toml
 [seals]: tests/main/seals.rs
 [fixtures]: tests/data/NOTICE.md
 [errors]: CODE_STYLE.md#assert-the-exact-error
