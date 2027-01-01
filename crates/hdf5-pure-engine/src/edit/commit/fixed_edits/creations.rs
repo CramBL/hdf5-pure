@@ -11,7 +11,7 @@ use super::InvalidatedAddresses;
 use crate::edit::attributes::{self, AttrOp, EditedAttrs};
 use crate::edit::copy::CopyTree;
 use crate::edit::dataset::FlatDataset;
-use crate::edit::group::{self, LinkCreationOrder, PreparedHardLinkRecord};
+use crate::edit::group::{self, LinkCreationOrder, PreparedLinkRecord};
 use crate::edit::object_header::{self, OhRegion, TimestampUpdate};
 use crate::edit::staging::StagedDataset;
 use crate::edit::{UNDEF, WriteEngine};
@@ -116,7 +116,7 @@ struct NewGroupPlan {
     region: OhRegion,
     attrs: Option<EditedAttrs>,
     dense_links: bool,
-    records: Vec<(ObjectPathBuf, PreparedHardLinkRecord)>,
+    records: Vec<(ObjectPathBuf, PreparedLinkRecord)>,
     order: LinkCreationOrder,
 }
 
@@ -271,7 +271,7 @@ impl PlannedCreations {
             } else {
                 let mut dry_run = region.clone();
                 for (child_path, name) in adding {
-                    let record = PreparedHardLinkRecord::new(
+                    let record = PreparedLinkRecord::hard(
                         dry_run.widths().offsets,
                         dry_run.record_format(),
                         name,

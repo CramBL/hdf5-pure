@@ -36,8 +36,7 @@ use crate::edit::dataset::{
     OverwriteBytes, OverwriteHeaderInspection, OverwriteLayout,
 };
 use crate::edit::group::{
-    self, ConvertedSymbolTableGroup, GroupInfo, LinkCreationOrder, LinkPatches,
-    PreparedHardLinkRecord,
+    self, ConvertedSymbolTableGroup, GroupInfo, LinkCreationOrder, LinkPatches, PreparedLinkRecord,
 };
 use crate::edit::group_links;
 use crate::edit::object_header::fixed_v1::{
@@ -574,7 +573,7 @@ struct ExistingGroupPlacement {
     chunks: ObjectHeaderChunks,
     region: OhRegion,
     switch_stage: SwitchStage,
-    additions: Vec<(ObjectPathBuf, PreparedHardLinkRecord)>,
+    additions: Vec<(ObjectPathBuf, PreparedLinkRecord)>,
     repoints: Vec<(PathComponentBuf, ObjectPathBuf)>,
     link_order: Option<LinkCreationOrder>,
     dense_links: bool,
@@ -1734,7 +1733,7 @@ impl WriteEngine {
             let mut records = Vec::with_capacity(adding.len());
             let mut dry_run_links = base_region.clone();
             for (child_path, leaf) in adding {
-                let record = PreparedHardLinkRecord::new(
+                let record = PreparedLinkRecord::hard(
                     dry_run_links.widths().offsets,
                     dry_run_links.record_format(),
                     &leaf,
