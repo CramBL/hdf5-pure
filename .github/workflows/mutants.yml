@@ -121,7 +121,7 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
           TARGET_MUTANTS_PER_SHARD: "30"
-          MAX_SHARDS: "4"
+          MAX_SHARDS: "12"
         run: |
           set -euo pipefail
           mutants_list="$(just soundness::mutants-diff "origin/$BASE" --list --colors never)"
