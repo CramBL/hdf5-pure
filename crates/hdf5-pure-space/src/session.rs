@@ -1,5 +1,6 @@
 use core::iter::Peekable;
 
+use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::FileSpacePageSize;
@@ -62,6 +63,27 @@ impl FlatSpace {
         self.tail_drops.truncate_above(eoa);
         let cut = reclaimable_tail(Some(self), eoa, aggregates).start();
         self.tail_drops.retain_from(cut);
+    }
+
+    fn record_non_persistent_freed(
+        &mut self,
+        eoa: RelativeAddress,
+        aggregates: Option<&ClassicAggregators>,
+        extents: impl IntoIterator<Item = Extent>,
+    ) -> Result<(), FormatError> {
+        let iter = extents.into_iter();
+        let mut batch = core_private::vec_with_exact_capacity(iter.size_hint().0)?;
+        for extent in iter {
+            core_private::push_vec(&mut batch, (extent, ()))?;
+        }
+        self.tail_drops.reserve_for_frees(batch.len())?;
+        let dropped = self.free.release_each(self.threshold, batch)?;
+        self.retain_reachable_tail_drops(
+            eoa,
+            aggregates,
+            dropped.into_iter().map(|(extent, ())| extent),
+        );
+        Ok(())
     }
 }
 
@@ -207,8 +229,9 @@ impl SessionSpace {
     ///
     /// # Errors
     ///
-    /// Returns [`FreeListError::Unsorted`] if a section starts before the preceding section, or
-    /// [`FreeListError::Overlap`] if their starts are ordered but their ranges overlap.
+    /// Returns [`FreeListError::Unsorted`] if a section starts before the preceding section,
+    /// [`FreeListError::Overlap`] if their starts are ordered but their ranges overlap, or
+    /// [`FreeListError::Allocation`] if reserving buffer capacity fails.
     ///
     /// # Examples
     ///
@@ -229,7 +252,7 @@ impl SessionSpace {
     ///     ],
     /// )?;
     /// let page = Extent::new(metadata.start(), ByteLength::new(4_096)).unwrap();
-    /// assert_eq!(space.paged_sections().unwrap().raw(), [page]);
+    /// assert_eq!(space.paged_sections().unwrap().unwrap().raw(), [page]);
     /// assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(4_096));
     /// assert_eq!(space.allocate(ByteLength::new(4_096), AllocationClass::Metadata), Some(page));
     /// # Ok::<(), hdf5_pure_space::__private::FreeListError>(())
@@ -346,10 +369,15 @@ impl SessionSpace {
     }
 
     /// Finishes strategy-specific normalization after persisted sections are seeded.
-    pub fn finish_seed(&mut self) {
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
+    pub fn finish_seed(&mut self) -> Result<(), FormatError> {
         if let Self::Paged(space) = self {
-            space.paged.finish_seed();
+            space.paged.finish_seed()?;
         }
+        Ok(())
     }
 
     /// Borrows reusable space for sequential reservations with shared lookup state.
@@ -428,7 +456,7 @@ impl SessionSpace {
     /// );
     /// let spare = Extent::new(RelativeAddress::new(100), ByteLength::new(32)).unwrap();
     /// let mut batch = space.reservation_batch_with_returns(2);
-    /// assert!(batch.release_aggregate(RelativeAddress::new(1_000), spare));
+    /// assert!(batch.release_aggregate(RelativeAddress::new(1_000), spare).unwrap());
     /// let request = ReservationRequest::new(
     ///     NonZeroByteLength::new(16).unwrap(), AllocationClass::Raw,
     /// );
@@ -503,7 +531,7 @@ impl SessionSpace {
     ///     Some(ManagerKind::PagedSmallRaw),
     ///     Extent::new(RelativeAddress::new(8_208), ByteLength::new(256)).unwrap(),
     /// );
-    /// space.finish_seed();
+    /// space.finish_seed().unwrap();
     /// let raw = space.allocate(ByteLength::new(64), AllocationClass::Raw).unwrap();
     /// space.return_allocation(raw, AllocationClass::Raw);
     /// let index = space.allocate_with_page_type(
@@ -673,10 +701,14 @@ impl SessionSpace {
     }
 
     /// Returns reusable extents with extra raw allocations folded back into the snapshot.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
     pub fn reusable_sections_with_raw(
         &self,
         raw_extents: impl IntoIterator<Item = Extent>,
-    ) -> impl Iterator<Item = Extent> + '_ {
+    ) -> Result<impl Iterator<Item = Extent> + '_, FormatError> {
         self.admitted_snapshot()
             .reusable_sections_with_raw(raw_extents)
     }
@@ -715,24 +747,20 @@ impl SessionSpace {
     }
 
     /// Admits freed extents into flat space and retains sub-threshold extents reachable from `eoa`.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
     pub fn record_non_persistent_freed(
         &mut self,
         eoa: RelativeAddress,
         aggregates: Option<&ClassicAggregators>,
         extents: impl IntoIterator<Item = Extent>,
-    ) {
+    ) -> Result<(), FormatError> {
         let Self::Flat(space) = self else {
-            return;
+            return Ok(());
         };
-        let dropped = space.free.release_each(
-            space.threshold,
-            extents.into_iter().map(|extent| (extent, ())),
-        );
-        space.retain_reachable_tail_drops(
-            eoa,
-            aggregates,
-            dropped.into_iter().map(|(extent, ())| extent),
-        );
+        space.record_non_persistent_freed(eoa, aggregates, extents)
     }
 
     /// Returns the reclaimable trailing run reaching `eoa` across flat free space, tail drops, and unused aggregates.
@@ -764,31 +792,76 @@ impl SessionSpace {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`ClassicAggregators::reset`].
+    /// Returns [`FormatError::OffsetOverflow`] if resetting an aggregate overflows,
+    /// [`FormatError::Internal`] if an aggregate reservation exceeds `eoa`, or
+    /// [`FormatError::AllocationFailed`] if reserving free-list capacity fails.
     pub fn truncate_non_persistent_tail(
         &mut self,
         eoa: RelativeAddress,
         aggregates: Option<&mut ClassicAggregators>,
-    ) -> Result<RelativeAddress, AggregationError> {
+    ) -> Result<RelativeAddress, FormatError> {
         let cut = self.reclaimable_tail_start(eoa, aggregates.as_deref());
-        let released = aggregates.map(|policy| policy.reset(eoa)).transpose()?;
+        let mut next_aggregates = aggregates.as_deref().copied();
+        let released = next_aggregates
+            .as_mut()
+            .map(|policy| policy.reset(eoa))
+            .transpose()
+            .map_err(|error| match error {
+                AggregationError::OffsetOverflow { offset, length } => {
+                    FormatError::OffsetOverflow { offset, length }
+                }
+                AggregationError::EndOfAllocationTooSmall { .. } => {
+                    FormatError::Internal("aggregate reservation exceeds the editor EOA".into())
+                }
+            })?;
         if let Self::Flat(space) = self {
-            space.free.truncate_above(cut);
-            space.tail_drops.clear();
+            let mut interior = [None; 2];
+            let mut count = 0usize;
             if let Some(released) = released {
-                let interior = [AllocationClass::Metadata, AllocationClass::Raw]
-                    .into_iter()
-                    .filter_map(|class| released.released(class))
-                    .filter(|extent| {
+                for class in [AllocationClass::Metadata, AllocationClass::Raw] {
+                    if let Some(extent) = released.released(class) {
                         debug_assert!(
                             extent.end() <= cut || extent.start() >= cut,
                             "an aggregate unused span must not straddle the reclaimable tail cut"
                         );
-                        extent.end() <= cut
-                    })
-                    .map(|extent| (extent, ()));
-                drop(space.free.release_each(space.threshold, interior));
+                        if extent.end() <= cut {
+                            interior[count] = Some(extent);
+                            count += 1;
+                        }
+                    }
+                }
             }
+            space.free.reserve_for_frees(count)?;
+            space.free.truncate_above(cut);
+            space.tail_drops.clear();
+            let mut pending = [None; 2];
+            let mut pending_count = 0usize;
+            for extent in interior.into_iter().take(count).flatten() {
+                if extent.len() >= space.threshold {
+                    space.free.free(extent);
+                } else {
+                    pending[pending_count] = Some(extent);
+                    pending_count += 1;
+                }
+            }
+            loop {
+                let mut merged = false;
+                for slot in &mut pending[..pending_count] {
+                    if let Some(extent) = *slot
+                        && space.free.adjoins(extent)
+                    {
+                        space.free.free(extent);
+                        *slot = None;
+                        merged = true;
+                    }
+                }
+                if !merged {
+                    break;
+                }
+            }
+        }
+        if let (Some(policy), Some(next)) = (aggregates, next_aggregates) {
+            *policy = next;
         }
         Ok(cut)
     }
@@ -843,58 +916,75 @@ impl SessionSpace {
     ///     Some(FileSpaceStrategy::Page), ByteLength::new(64), FileSpacePageSize::DEFAULT,
     /// );
     /// let retired = Extent::new(RelativeAddress::new(8_192), ByteLength::new(128)).unwrap();
-    /// space.record_freed(RelativeAddress::new(12_288), retired, FreeClass::Page(PageType::Raw));
+    /// space.record_freed(RelativeAddress::new(12_288), retired, FreeClass::Page(PageType::Raw)).unwrap();
     /// assert_eq!(space.allocate(ByteLength::new(128), AllocationClass::Metadata), None);
     /// assert_eq!(space.allocate(ByteLength::new(128), AllocationClass::Raw), Some(retired));
     /// ```
-    pub fn record_freed(&mut self, eoa: RelativeAddress, extent: Extent, class: FreeClass) {
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
+    pub fn record_freed(
+        &mut self,
+        eoa: RelativeAddress,
+        extent: Extent,
+        class: FreeClass,
+    ) -> Result<(), FormatError> {
         match self {
-            Self::Disabled => {}
+            Self::Disabled => Ok(()),
             Self::Flat(space) => {
-                space.free.release(space.threshold, extent, ());
+                if extent.len() >= space.threshold || space.free.adjoins(extent) {
+                    space.free.try_free(extent)?;
+                }
+                Ok(())
             }
-            Self::Paged(space) => {
-                space
-                    .paged
-                    .record_freed(space.threshold, eoa, extent, class);
-            }
+            Self::Paged(space) => space
+                .paged
+                .record_freed(space.threshold, eoa, extent, class),
         }
     }
 
     /// Records a batch of retired extents under the session's admission policy.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
     pub fn record_freed_batch(
         &mut self,
         eoa: RelativeAddress,
         extents: impl IntoIterator<Item = (Extent, FreeClass)>,
-    ) {
+    ) -> Result<(), FormatError> {
         match self {
-            Self::Disabled => {}
+            Self::Disabled => Ok(()),
             Self::Flat(space) => {
                 drop(space.free.release_each(
                     space.threshold,
                     extents.into_iter().map(|(extent, _)| (extent, ())),
-                ));
+                )?);
+                Ok(())
             }
-            Self::Paged(space) => {
-                space
-                    .paged
-                    .record_freed_batch(space.threshold, eoa, extents);
-            }
+            Self::Paged(space) => space
+                .paged
+                .record_freed_batch(space.threshold, eoa, extents),
         }
     }
 
     /// Builds the flat free-space state that a persisting commit would publish.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
     pub fn flat_post_free(
         &self,
         eof: RelativeAddress,
         extents: impl IntoIterator<Item = Extent>,
-    ) -> Option<(FreeList, RelativeAddress)> {
+    ) -> Result<Option<(FreeList, RelativeAddress)>, FormatError> {
         let Self::Flat(space) = self else {
-            return None;
+            return Ok(None);
         };
-        let mut post = space.free.clone();
-        let eoa = post.release_all(space.threshold, eof, extents);
-        Some((post, eoa))
+        let mut post = space.free.try_clone()?;
+        let eoa = post.release_all(space.threshold, eof, extents)?;
+        Ok(Some((post, eoa)))
     }
 
     /// Adopts the flat free list after its publication succeeds.
@@ -911,20 +1001,25 @@ impl SessionSpace {
     }
 
     /// Builds the PAGE free-space state that a persisting commit would publish.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
     pub fn paged_post_free(
         &self,
         eoa: RelativeAddress,
         freed: impl IntoIterator<Item = (Extent, FreeClass)>,
         old_blocks: impl IntoIterator<Item = Extent>,
-    ) -> Option<(PagedPostFree, RelativeAddress)> {
+    ) -> Result<Option<(PagedPostFree, RelativeAddress)>, FormatError> {
         let Self::Paged(space) = self else {
-            return None;
+            return Ok(None);
         };
-        Some(
-            space
-                .paged
-                .post_free(space.threshold, eoa, freed, old_blocks),
-        )
+        Ok(Some(space.paged.post_free(
+            space.threshold,
+            eoa,
+            freed,
+            old_blocks,
+        )?))
     }
 
     /// Bounds the PAGE section count after adding `extents`, before metadata reservation.
@@ -990,12 +1085,12 @@ impl SessionSpace {
     ///     reused.allocation,
     ///     Extent::new(RelativeAddress::new(4_096), ByteLength::new(256)).unwrap(),
     /// );
-    /// assert_eq!(reused.post.sections().metadata(), [
+    /// assert_eq!(reused.post.sections()?.metadata(), [
     ///     Extent::new(RelativeAddress::new(4_352), ByteLength::new(256)).unwrap(),
     ///     freed[0].0, old_blocks[0],
     /// ]);
-    /// assert!(reused.post.sections().metadata().len() <= limit);
-    /// assert_eq!(space.paged_sections().unwrap().metadata(), [durable]);
+    /// assert!(reused.post.sections()?.metadata().len() <= limit);
+    /// assert_eq!(space.paged_sections()?.unwrap().metadata(), [durable]);
     ///
     /// let appended = space.plan_paged_tail(
     ///     RelativeAddress::new(12_288), &freed, &old_blocks, ByteLength::new(256), true,
@@ -1005,16 +1100,16 @@ impl SessionSpace {
     ///     Extent::new(RelativeAddress::new(12_288), ByteLength::new(256)).unwrap(),
     /// );
     /// assert_eq!(appended.final_eoa, RelativeAddress::new(16_384));
-    /// assert_eq!(appended.post.sections().metadata().last(),
+    /// assert_eq!(appended.post.sections()?.metadata().last(),
     ///     Some(&Extent::new(RelativeAddress::new(12_544), ByteLength::new(3_840)).unwrap()));
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::Internal`] if the strategy is not PAGE, or
+    /// Returns [`FormatError::Internal`] if the strategy is not PAGE,
     /// [`FormatError::OffsetOverflow`] if the allocation, page boundary, or trailing reserve
-    /// exceeds [`u64::MAX`].
+    /// exceeds [`u64::MAX`], or [`FormatError::AllocationFailed`] if heap allocation fails.
     pub fn plan_paged_tail(
         &self,
         eoa: RelativeAddress,
@@ -1060,9 +1155,9 @@ impl SessionSpace {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::Internal`] if the strategy is not PAGE, or
+    /// Returns [`FormatError::Internal`] if the strategy is not PAGE,
     /// [`FormatError::OffsetOverflow`] if address, page-boundary, or trailing-reserve calculations
-    /// overflow.
+    /// overflow, or [`FormatError::AllocationFailed`] if heap allocation fails.
     pub fn plan_paged_block_tail(
         &self,
         eoa: RelativeAddress,
@@ -1093,7 +1188,8 @@ impl SessionSpace {
     /// # Errors
     ///
     /// Returns [`FormatError::Internal`] if the strategy is not PAGE, or
-    /// [`FormatError::OffsetOverflow`] if the next page boundary exceeds [`u64::MAX`].
+    /// [`FormatError::OffsetOverflow`] if the next page boundary exceeds [`u64::MAX`], or
+    /// [`FormatError::AllocationFailed`] if heap allocation fails.
     pub fn plan_paged_append(
         &self,
         eoa: RelativeAddress,
@@ -1146,10 +1242,19 @@ impl SessionSpace {
     }
 
     /// Records a PAGE transition after its padding has been written.
-    pub fn record_transition(&mut self, ty: PageType, transition: PageTransition) {
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
+    pub fn record_transition(
+        &mut self,
+        ty: PageType,
+        transition: PageTransition,
+    ) -> Result<(), FormatError> {
         if let Self::Paged(space) = self {
-            space.paged.record_transition(ty, transition);
+            space.paged.record_transition(ty, transition)?;
         }
+        Ok(())
     }
 
     /// Returns PAGE-boundary padding, or `None` for an unpaged or aligned file.
@@ -1168,10 +1273,15 @@ impl SessionSpace {
     }
 
     /// Records PAGE-boundary padding after it has been written.
-    pub fn record_page_padding(&mut self, transition: PageTransition) {
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
+    pub fn record_page_padding(&mut self, transition: PageTransition) -> Result<(), FormatError> {
         if let Self::Paged(space) = self {
-            space.paged.record_page_padding(transition);
+            space.paged.record_page_padding(transition)?;
         }
+        Ok(())
     }
 
     /// Plans an end-of-file allocation from `cursor` under the session's PAGE and sector rules.
@@ -1188,44 +1298,60 @@ impl SessionSpace {
     }
 
     /// Records the PAGE transition and alignment gap from an end-of-file placement.
-    pub fn record_eof_placement(&mut self, placement: EofPlacement) {
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
+    pub fn record_eof_placement(&mut self, placement: EofPlacement) -> Result<(), FormatError> {
         let page_type = placement.request().page_type();
-        if let Some(transition) = placement.transition() {
-            self.record_transition(page_type, transition);
-        }
-        if let Some(gap) = placement.alignment_gap() {
-            self.record_eof_alignment_gap(placement.extent().end(), gap, page_type);
+        match self {
+            Self::Disabled => Ok(()),
+            Self::Flat(_) => {
+                if let Some(gap) = placement.alignment_gap() {
+                    self.record_eof_alignment_gap(placement.extent().end(), gap, page_type)?;
+                }
+                Ok(())
+            }
+            Self::Paged(space) => space.paged.record_eof_placement(
+                page_type,
+                placement.transition(),
+                placement.alignment_gap(),
+            ),
         }
     }
 
     /// Records an alignment gap skipped before an end-of-file allocation.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
     pub fn record_eof_alignment_gap(
         &mut self,
         eoa: RelativeAddress,
         gap: Extent,
         page_type: PageType,
-    ) {
+    ) -> Result<(), FormatError> {
         match self {
-            Self::Disabled => {}
-            Self::Flat(_) => {
-                self.record_freed(eoa, gap, FreeClass::Dead);
-            }
-            Self::Paged(_) => {
-                self.record_page_padding(PageTransition::Pad {
-                    extent: gap,
-                    track_as: Some(page_type),
-                });
-            }
+            Self::Disabled => Ok(()),
+            Self::Flat(_) => self.record_freed(eoa, gap, FreeClass::Dead),
+            Self::Paged(_) => self.record_page_padding(PageTransition::Pad {
+                extent: gap,
+                track_as: Some(page_type),
+            }),
         }
     }
 
     /// Snapshots the allocation state that rollback may restore safely.
-    pub fn allocation_snapshot(&self) -> SessionSpaceSnapshot {
-        match self {
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
+    pub fn allocation_snapshot(&self) -> Result<SessionSpaceSnapshot, FormatError> {
+        Ok(match self {
             Self::Disabled => SessionSpaceSnapshot::Disabled,
-            Self::Flat(space) => SessionSpaceSnapshot::Flat(space.free.clone()),
-            Self::Paged(space) => SessionSpaceSnapshot::Paged(space.paged.allocation_snapshot()),
-        }
+            Self::Flat(space) => SessionSpaceSnapshot::Flat(space.free.try_clone()?),
+            Self::Paged(space) => SessionSpaceSnapshot::Paged(space.paged.allocation_snapshot()?),
+        })
     }
 
     /// Restores a prior allocation snapshot without rewinding PAGE tail/padding state.
@@ -1245,12 +1371,16 @@ impl SessionSpace {
     /// For PAGE, includes the tail page type and pending padding. The caller restores this state
     /// through [`Self::restore_append`] after discarding unpublished writes and truncating any
     /// appended bytes.
-    pub fn append_snapshot(&self) -> SessionAppendSnapshot {
-        match self {
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
+    pub fn append_snapshot(&self) -> Result<SessionAppendSnapshot, FormatError> {
+        Ok(match self {
             Self::Disabled => SessionAppendSnapshot::Disabled,
-            Self::Flat(space) => SessionAppendSnapshot::Flat(space.free.clone()),
-            Self::Paged(space) => SessionAppendSnapshot::Paged(space.paged.append_snapshot()),
-        }
+            Self::Flat(space) => SessionAppendSnapshot::Flat(space.free.try_clone()?),
+            Self::Paged(space) => SessionAppendSnapshot::Paged(space.paged.append_snapshot()?),
+        })
     }
 
     /// Restores reusable-space state after truncating an unpublished append.
@@ -1273,15 +1403,15 @@ impl SessionSpace {
     /// );
     /// let free = Extent::new(RelativeAddress::new(4_112), ByteLength::new(100)).unwrap();
     /// space.seed_persisted(Some(ManagerKind::PagedSmallRaw), free);
-    /// space.record_transition(PageType::Raw, PageTransition::Unchanged);
-    /// let snapshot = space.append_snapshot();
+    /// space.record_transition(PageType::Raw, PageTransition::Unchanged)?;
+    /// let snapshot = space.append_snapshot()?;
     /// assert_eq!(
     ///     space.allocate(ByteLength::new(50), AllocationClass::Raw),
     ///     Extent::new(RelativeAddress::new(4_112), ByteLength::new(50)),
     /// );
     /// let padding = space.page_padding(RelativeAddress::new(8_208))?.unwrap();
-    /// space.record_page_padding(padding);
-    /// space.record_transition(PageType::Meta, PageTransition::Unchanged);
+    /// space.record_page_padding(padding)?;
+    /// space.record_transition(PageType::Meta, PageTransition::Unchanged)?;
     /// space.restore_append(snapshot);
     /// assert_eq!(space.reusable_sections().collect::<Vec<_>>(), [free]);
     /// assert_eq!(space.paged_tail_type(), Some(Some(PageType::Raw)));
@@ -1322,10 +1452,14 @@ impl SessionSpace {
     }
 
     /// Returns PAGE section state when this session is paged.
-    pub fn paged_sections(&self) -> Option<PagedSections> {
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
+    pub fn paged_sections(&self) -> Result<Option<PagedSections>, FormatError> {
         match self {
-            Self::Paged(space) => Some(space.paged.sections()),
-            Self::Disabled | Self::Flat(_) => None,
+            Self::Paged(space) => space.paged.sections().map(Some),
+            Self::Disabled | Self::Flat(_) => Ok(None),
         }
     }
 
@@ -1429,8 +1563,10 @@ mod tests {
         );
         let original = Extent::new(RelativeAddress::new(4_112), ByteLength::new(100)).unwrap();
         space.seed_persisted(Some(ManagerKind::PagedSmallRaw), original);
-        space.record_transition(PageType::Raw, PageTransition::Unchanged);
-        let snapshot = space.append_snapshot();
+        space
+            .record_transition(PageType::Raw, PageTransition::Unchanged)
+            .unwrap();
+        let snapshot = space.append_snapshot().unwrap();
         let prior = space.reusable_sections().collect::<Vec<_>>();
         let tail = space.paged_tail_type();
         let allocated = space.allocate(ByteLength::new(50), AllocationClass::Raw);
@@ -1443,9 +1579,11 @@ mod tests {
             }
         );
         if let Some(transition) = space.page_padding(RelativeAddress::new(8_208)).unwrap() {
-            space.record_page_padding(transition);
+            space.record_page_padding(transition).unwrap();
         }
-        space.record_transition(PageType::Meta, PageTransition::Unchanged);
+        space
+            .record_transition(PageType::Meta, PageTransition::Unchanged)
+            .unwrap();
         space.restore_append(snapshot);
         assert_eq!(space.reusable_sections().collect::<Vec<_>>(), prior);
         assert_eq!(space.paged_tail_type(), tail);
@@ -1490,15 +1628,19 @@ mod tests {
         );
         let free = Extent::new(RelativeAddress::new(4_112), ByteLength::new(100)).unwrap();
         space.seed_persisted(Some(ManagerKind::PagedSmallRaw), free);
-        space.record_transition(PageType::Raw, PageTransition::Unchanged);
+        space
+            .record_transition(PageType::Raw, PageTransition::Unchanged)
+            .unwrap();
 
         let snapshot = space.paged_padding_snapshot().unwrap();
         let transition = space
             .page_padding(RelativeAddress::new(8_208))
             .unwrap()
             .unwrap();
-        space.record_page_padding(transition);
-        space.record_transition(PageType::Meta, PageTransition::Unchanged);
+        space.record_page_padding(transition).unwrap();
+        space
+            .record_transition(PageType::Meta, PageTransition::Unchanged)
+            .unwrap();
         space.restore_paged_padding(snapshot);
 
         assert_eq!(space.reusable_sections().collect::<Vec<_>>(), [free]);
@@ -1529,7 +1671,7 @@ mod tests {
             Extent::new(RelativeAddress::new(300), ByteLength::new(60)).unwrap(),
         );
         assert_eq!(total(&space), ByteLength::new(160));
-        let snapshot = space.allocation_snapshot();
+        let snapshot = space.allocation_snapshot().unwrap();
         let allocation = space
             .allocate(ByteLength::new(40), AllocationClass::Raw)
             .unwrap();
@@ -1548,6 +1690,7 @@ mod tests {
                     Extent::new(RelativeAddress::new(550), ByteLength::new(100)).unwrap(),
                 ],
             )
+            .unwrap()
             .unwrap();
         assert_eq!(eoa, RelativeAddress::new(1_000));
         assert_eq!(post.total_bytes(), ByteLength::new(260));
@@ -1563,11 +1706,13 @@ mod tests {
                 Extent::new(RelativeAddress::new(300), ByteLength::new(60)).unwrap()
             ]
         );
-        space.record_non_persistent_freed(
-            RelativeAddress::new(1_000),
-            None,
-            [Extent::new(RelativeAddress::new(900), ByteLength::new(100)).unwrap()],
-        );
+        space
+            .record_non_persistent_freed(
+                RelativeAddress::new(1_000),
+                None,
+                [Extent::new(RelativeAddress::new(900), ByteLength::new(100)).unwrap()],
+            )
+            .unwrap();
         assert_eq!(total(&space), ByteLength::new(260));
         assert_eq!(
             space
@@ -1646,13 +1791,15 @@ mod tests {
                 Extent::new(RelativeAddress::new(start), ByteLength::new(16)).unwrap(),
             );
         }
-        space.finish_seed();
+        space.finish_seed().unwrap();
         let extent = Extent::new(
             RelativeAddress::new(start + if neighbor { 16 } else { 0 }),
             ByteLength::new(len),
         )
         .unwrap();
-        space.record_freed(extent.end(), extent, FreeClass::Page(PageType::Raw));
+        space
+            .record_freed(extent.end(), extent, FreeClass::Page(PageType::Raw))
+            .unwrap();
         let expected = if space.is_enabled() { expected } else { 0 };
         assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(expected));
         if space.is_paged() {
@@ -1687,7 +1834,7 @@ mod tests {
             Some(ManagerKind::PagedSmallMetadata),
             Extent::new(RelativeAddress::new(4_112), ByteLength::new(128)).unwrap(),
         );
-        space.finish_seed();
+        space.finish_seed().unwrap();
         let before = space.reusable_sections().collect::<Vec<_>>();
         assert_eq!(
             space.allocate_flat_below(ByteLength::new(64), RelativeAddress::new(4_176)),
@@ -1760,7 +1907,7 @@ mod tests {
             Some(ManagerKind::PagedSmallRaw),
             Extent::new(RelativeAddress::new(8_208), ByteLength::new(256)).unwrap(),
         );
-        space.finish_seed();
+        space.finish_seed().unwrap();
         let expected = Extent::new(RelativeAddress::new(address), ByteLength::new(64)).unwrap();
         assert_eq!(space.allocate(ByteLength::new(64), class), Some(expected));
         space.return_allocation(expected, class);
@@ -1790,8 +1937,8 @@ mod tests {
             Some(ManagerKind::PagedSmallRaw),
             Extent::new(RelativeAddress::new(8_208), ByteLength::new(256)).unwrap(),
         );
-        space.finish_seed();
-        let snapshot = space.allocation_snapshot();
+        space.finish_seed().unwrap();
+        let snapshot = space.allocation_snapshot().unwrap();
         let index = space
             .allocate_with_page_type(
                 ByteLength::new(64),
@@ -1898,7 +2045,8 @@ mod tests {
         flat.record_freed_batch(
             second.end(),
             [(first, FreeClass::Dead), (second, FreeClass::Dead)],
-        );
+        )
+        .unwrap();
         assert_eq!(flat.reused_allocations(), 0);
 
         assert_eq!(
@@ -1940,7 +2088,7 @@ mod tests {
             Some(ManagerKind::PagedSmallMetadata),
             Extent::new(RelativeAddress::new(page), ByteLength::new(256)).unwrap(),
         );
-        paged.finish_seed();
+        paged.finish_seed().unwrap();
         assert_eq!(paged.reused_allocations(), 0);
         assert!(
             paged
@@ -1966,7 +2114,8 @@ mod tests {
         flat.record_freed_batch(
             second.end(),
             [(first, FreeClass::Dead), (second, FreeClass::Dead)],
-        );
+        )
+        .unwrap();
         assert_eq!(
             flat.reusable_sections().collect::<Vec<_>>(),
             [Extent::new(first.start(), ByteLength::new(96)).unwrap()]
@@ -1983,15 +2132,17 @@ mod tests {
             Extent::new(RelativeAddress::new(page), ByteLength::new(page / 2)).unwrap();
         let trailing_second = Extent::new(trailing_first.end(), ByteLength::new(page / 2)).unwrap();
         let eoa = trailing_second.end();
-        paged.record_freed_batch(
-            eoa,
-            [
-                (trailing_first, FreeClass::Page(PageType::Meta)),
-                (trailing_second, FreeClass::Page(PageType::Raw)),
-            ],
-        );
+        paged
+            .record_freed_batch(
+                eoa,
+                [
+                    (trailing_first, FreeClass::Page(PageType::Meta)),
+                    (trailing_second, FreeClass::Page(PageType::Raw)),
+                ],
+            )
+            .unwrap();
         assert_eq!(
-            paged.paged_sections().unwrap().raw(),
+            paged.paged_sections().unwrap().unwrap().raw(),
             [Extent::new(RelativeAddress::new(page), ByteLength::new(page)).unwrap()]
         );
         assert_eq!(paged.trailing_run_start(eoa), RelativeAddress::new(page));
@@ -2030,23 +2181,33 @@ mod tests {
         )
         .unwrap();
 
-        single.record_freed(eoa, trailing_tail, FreeClass::Page(PageType::Raw));
-        batch.record_freed_batch(eoa, [(trailing_tail, FreeClass::Page(PageType::Raw))]);
+        single
+            .record_freed(eoa, trailing_tail, FreeClass::Page(PageType::Raw))
+            .unwrap();
+        batch
+            .record_freed_batch(eoa, [(trailing_tail, FreeClass::Page(PageType::Raw))])
+            .unwrap();
 
         assert_eq!(
             single.reusable_bytes().unwrap(),
             ByteLength::new(512 + page)
         );
         assert_eq!(single.reusable_bytes(), batch.reusable_bytes());
-        assert_eq!(single.paged_sections().unwrap().metadata(), [durable_meta]);
-        assert_eq!(single.paged_sections().unwrap().raw(), [trailing_page]);
         assert_eq!(
-            single.paged_sections().unwrap().metadata(),
-            batch.paged_sections().unwrap().metadata()
+            single.paged_sections().unwrap().unwrap().metadata(),
+            [durable_meta]
         );
         assert_eq!(
-            single.paged_sections().unwrap().raw(),
-            batch.paged_sections().unwrap().raw()
+            single.paged_sections().unwrap().unwrap().raw(),
+            [trailing_page]
+        );
+        assert_eq!(
+            single.paged_sections().unwrap().unwrap().metadata(),
+            batch.paged_sections().unwrap().unwrap().metadata()
+        );
+        assert_eq!(
+            single.paged_sections().unwrap().unwrap().raw(),
+            batch.paged_sections().unwrap().unwrap().raw()
         );
         assert_eq!(
             single.trailing_run_start(eoa),
@@ -2094,18 +2255,18 @@ mod tests {
             .unwrap();
         assert_eq!(single_tail.final_eoa, RelativeAddress::new(2 * page));
         assert_eq!(single_tail.final_eoa, batch_tail.final_eoa);
-        assert_eq!(single_tail.post.sections().raw(), []);
+        assert_eq!(single_tail.post.sections().unwrap().raw(), []);
         assert_eq!(
-            single_tail.post.sections().metadata(),
+            single_tail.post.sections().unwrap().metadata(),
             [Extent::new(RelativeAddress::new(page + 256), ByteLength::new(256)).unwrap()]
         );
         assert_eq!(
-            single_tail.post.sections().raw(),
-            batch_tail.post.sections().raw()
+            single_tail.post.sections().unwrap().raw(),
+            batch_tail.post.sections().unwrap().raw()
         );
         assert_eq!(
-            single_tail.post.sections().metadata(),
-            batch_tail.post.sections().metadata()
+            single_tail.post.sections().unwrap().metadata(),
+            batch_tail.post.sections().unwrap().metadata()
         );
     }
 
@@ -2218,7 +2379,9 @@ mod tests {
         let lower_sub = Extent::new(RelativeAddress::new(10_000), ByteLength::new(2_000)).unwrap();
         let interior_drop = Extent::new(RelativeAddress::new(1_000), ByteLength::new(500)).unwrap();
 
-        space.record_non_persistent_freed(eoa, Some(&aggregates), [upper_sub]);
+        space
+            .record_non_persistent_freed(eoa, Some(&aggregates), [upper_sub])
+            .unwrap();
         assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
         assert_eq!(
             space.reclaimable_tail_start(eoa, Some(&aggregates)),
@@ -2232,7 +2395,9 @@ mod tests {
             Some(upper_sub)
         );
 
-        space.record_non_persistent_freed(eoa, Some(&aggregates), [lower_sub, interior_drop]);
+        space
+            .record_non_persistent_freed(eoa, Some(&aggregates), [lower_sub, interior_drop])
+            .unwrap();
         assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
         assert_eq!(
             space.reclaimable_tail_start(eoa, Some(&aggregates)),
@@ -2275,8 +2440,12 @@ mod tests {
         let sub_mid = Extent::new(RelativeAddress::new(2_148), ByteLength::new(1_000)).unwrap();
         let tracked_top = Extent::new(RelativeAddress::new(3_148), ByteLength::new(6_852)).unwrap();
 
-        space.record_non_persistent_freed(eoa, Some(&aggregates), [tracked_top]);
-        space.record_non_persistent_freed(eoa, Some(&aggregates), [sub_mid]);
+        space
+            .record_non_persistent_freed(eoa, Some(&aggregates), [tracked_top])
+            .unwrap();
+        space
+            .record_non_persistent_freed(eoa, Some(&aggregates), [sub_mid])
+            .unwrap();
         assert_eq!(
             space.reclaimable_tail_start(eoa, Some(&aggregates)),
             RelativeAddress::new(248)
@@ -2329,6 +2498,45 @@ mod tests {
         );
     }
 
+    #[test]
+    fn truncate_non_persistent_tail_merges_sub_threshold_interior_aggregate_spare() {
+        let mut aggregates = ClassicAggregators::new();
+        let meta = aggregates
+            .allocate(
+                RelativeAddress::new(1_000),
+                NonZeroByteLength::new(64).unwrap(),
+                AllocationClass::Metadata,
+            )
+            .unwrap();
+        let interior_meta = aggregates.unused(AllocationClass::Metadata).unwrap();
+        let threshold = ByteLength::new(interior_meta.len().get() + 64);
+        let adjoining = Extent::new(meta.end_of_allocation(), threshold).unwrap();
+        let raw = aggregates
+            .allocate(
+                adjoining.end(),
+                NonZeroByteLength::new(64).unwrap(),
+                AllocationClass::Raw,
+            )
+            .unwrap();
+        let eoa = raw.end_of_allocation();
+
+        let mut space = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::FsmAggr),
+            threshold,
+            FileSpacePageSize::DEFAULT,
+        );
+        space.record_freed(eoa, adjoining, FreeClass::Dead).unwrap();
+        let cut = space
+            .truncate_non_persistent_tail(eoa, Some(&mut aggregates))
+            .unwrap();
+        assert_eq!(cut, RelativeAddress::new(adjoining.end().get() + 64));
+        assert_eq!(aggregates, ClassicAggregators::new());
+        assert_eq!(
+            space.reusable_sections().collect::<Vec<_>>(),
+            [interior_meta.enclosing(adjoining)]
+        );
+    }
+
     #[rstest]
     #[case::disabled_no_aggr(FileSpaceStrategy::None, false, 10_000)]
     #[case::aggr_tail_release(FileSpaceStrategy::Aggr, true, 8_064)]
@@ -2358,7 +2566,9 @@ mod tests {
         );
         let freed = Extent::new(RelativeAddress::new(7_000), ByteLength::new(1_000)).unwrap();
         let aggr_ref = with_aggr.then_some(&aggregates);
-        space.record_non_persistent_freed(eoa, aggr_ref, [freed]);
+        space
+            .record_non_persistent_freed(eoa, aggr_ref, [freed])
+            .unwrap();
         assert_eq!(
             space.reclaimable_tail_start(eoa, aggr_ref),
             RelativeAddress::new(expected_cut)
@@ -2382,7 +2592,9 @@ mod tests {
             Extent::new(RelativeAddress::new(12_288), ByteLength::new(4_096)).unwrap();
         let interior_sub = Extent::new(RelativeAddress::new(1_000), ByteLength::new(500)).unwrap();
 
-        space.record_non_persistent_freed(eoa, None, [above_threshold, interior_sub]);
+        space
+            .record_non_persistent_freed(eoa, None, [above_threshold, interior_sub])
+            .unwrap();
         let reusable_only = space.reclaimable_tail(eoa, None);
         assert_eq!(reusable_only.start(), RelativeAddress::new(12_288));
         assert!(!reusable_only.has_tail_drops());
@@ -2399,7 +2611,9 @@ mod tests {
         let sub_below_aggr =
             Extent::new(RelativeAddress::new(10_240), ByteLength::new(1_000)).unwrap();
 
-        space.record_non_persistent_freed(eoa, Some(&aggregates), [sub_below_aggr]);
+        space
+            .record_non_persistent_freed(eoa, Some(&aggregates), [sub_below_aggr])
+            .unwrap();
         let with_drop = space.reclaimable_tail(eoa, Some(&aggregates));
         assert_eq!(with_drop.start(), RelativeAddress::new(10_240));
         assert!(with_drop.has_tail_drops());
@@ -2440,7 +2654,9 @@ mod tests {
             FileSpacePageSize::DEFAULT,
         );
         let sub = Extent::new(RelativeAddress::new(7_000), ByteLength::new(1_000)).unwrap();
-        space.record_non_persistent_freed(eoa, Some(&aggregates), [sub]);
+        space
+            .record_non_persistent_freed(eoa, Some(&aggregates), [sub])
+            .unwrap();
         let tail = space.reclaimable_tail(eoa, Some(&aggregates));
         assert!(!tail.has_tail_drops());
     }
@@ -2465,7 +2681,9 @@ mod tests {
             ByteLength::new(4_096),
             FileSpacePageSize::DEFAULT,
         );
-        space.record_non_persistent_freed(grown_eoa, Some(&aggregates), [second_sub]);
+        space
+            .record_non_persistent_freed(grown_eoa, Some(&aggregates), [second_sub])
+            .unwrap();
 
         let cut = space
             .truncate_non_persistent_tail_retaining_aggregates(grown_eoa, Some(&mut aggregates))
@@ -2477,7 +2695,9 @@ mod tests {
         );
         assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
 
-        space.record_non_persistent_freed(cut, Some(&aggregates), [live_raw]);
+        space
+            .record_non_persistent_freed(cut, Some(&aggregates), [live_raw])
+            .unwrap();
         let final_cut = space
             .truncate_non_persistent_tail_retaining_aggregates(cut, Some(&mut aggregates))
             .unwrap();
@@ -2501,7 +2721,7 @@ mod tests {
         );
         assert_eq!(space.is_enabled(), expected_enabled);
         assert_eq!(space.is_paged(), expected_paged);
-        let snapshot = space.allocation_snapshot();
+        let snapshot = space.allocation_snapshot().unwrap();
         space.restore_allocation(snapshot);
         assert_eq!(space.is_paged(), expected_paged);
     }
@@ -2514,7 +2734,9 @@ mod tests {
             FileSpacePageSize::DEFAULT,
         );
         let tail_drop = Extent::new(RelativeAddress::new(9_000), ByteLength::new(1_000)).unwrap();
-        space.record_non_persistent_freed(RelativeAddress::new(10_000), None, [tail_drop]);
+        space
+            .record_non_persistent_freed(RelativeAddress::new(10_000), None, [tail_drop])
+            .unwrap();
         assert_eq!(space.overlapping_tracked(tail_drop), Some(tail_drop));
         assert!(
             space
@@ -2523,7 +2745,9 @@ mod tests {
         );
 
         let eligible = Extent::new(RelativeAddress::new(1_000), ByteLength::new(4_096)).unwrap();
-        space.record_non_persistent_freed(RelativeAddress::new(20_000), None, [eligible]);
+        space
+            .record_non_persistent_freed(RelativeAddress::new(20_000), None, [eligible])
+            .unwrap();
         assert_eq!(space.overlapping_tracked(tail_drop), None);
         let tail = space.reclaimable_tail(RelativeAddress::new(10_000), None);
         assert_eq!(tail.start(), RelativeAddress::new(10_000));
@@ -2674,21 +2898,21 @@ mod tests {
             .page_padding(RelativeAddress::new(40_976))
             .unwrap()
             .unwrap();
-        space.record_transition(PageType::Raw, pad);
+        space.record_transition(PageType::Raw, pad).unwrap();
         let appended_tail =
             Extent::new(RelativeAddress::new(45_056), ByteLength::new(256)).unwrap();
         space.adopt_paged_post_free(planned.post, true, Some(appended_tail));
         assert_eq!(space.paged_tail_type(), Some(Some(PageType::Meta)));
         assert_eq!(space.pending_padding(PageType::Raw), Some([].as_slice()));
         assert_eq!(
-            space.paged_sections().unwrap().metadata(),
+            space.paged_sections().unwrap().unwrap().metadata(),
             [
                 straddling,
                 Extent::new(RelativeAddress::new(8_342), ByteLength::new(106)).unwrap(),
                 appended_tail,
             ]
         );
-        assert_eq!(space.paged_sections().unwrap().raw(), [freed_raw]);
+        assert_eq!(space.paged_sections().unwrap().unwrap().raw(), [freed_raw]);
     }
 
     #[rstest]

@@ -3,7 +3,9 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::FormatError;
 
 use super::extent::Extent;
 use super::list::FreeListError;
@@ -64,8 +66,9 @@ impl ReturnedExtents {
     ///
     /// # Errors
     ///
-    /// Returns [`FreeListError::Overlap`] if `extent` overlaps an existing allocation, leaving
-    /// the batch unchanged.
+    /// Returns [`FreeListError::Overlap`] if `extent` overlaps an existing allocation, or
+    /// [`FreeListError::Allocation`] if reserving buffer capacity fails, leaving the batch
+    /// unchanged.
     pub fn insert(&mut self, extent: Extent, class: FreeClass) -> Result<(), FreeListError> {
         let index = self
             .entries
@@ -88,6 +91,7 @@ impl ReturnedExtents {
                 next,
             });
         }
+        core_private::reserve_vec(&mut self.entries, 1).map_err(FreeListError::Allocation)?;
         self.entries.insert(index, (extent, class));
         Ok(())
     }
@@ -130,16 +134,26 @@ pub trait TrackedSpace {
     /// space, and returns the extents it drops.
     ///
     /// A shorter extent may merge into one this call tracked, whatever the order of `extents`.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
     fn release_each(
         &mut self,
         threshold: ByteLength,
         extents: impl IntoIterator<Item = (Extent, Self::Class)>,
-    ) -> Vec<(Extent, Self::Class)> {
+    ) -> Result<Vec<(Extent, Self::Class)>, FormatError> {
         // The extents of at least the threshold are tracked first, and the smaller ones are offered
         // again until none merges.
-        let (mut pending, eligible): (Vec<_>, Vec<_>) = extents
-            .into_iter()
-            .partition(|&(extent, _)| extent.len() < threshold);
+        let mut pending = Vec::new();
+        let mut eligible = Vec::new();
+        for (extent, class) in extents {
+            if extent.len() < threshold {
+                core_private::push_vec(&mut pending, (extent, class))?;
+            } else {
+                core_private::push_vec(&mut eligible, (extent, class))?;
+            }
+        }
         for (extent, class) in eligible {
             self.track(extent, class);
         }
@@ -151,7 +165,7 @@ pub trait TrackedSpace {
                 break;
             }
         }
-        pending
+        Ok(pending)
     }
 
     /// Tracks `extent` if it is at least `threshold` bytes long or merges into tracked space, and
@@ -416,36 +430,39 @@ mod tests {
     #[test]
     fn default_release_each_admits_threshold_and_chained_merges_and_drops_isolated_small_extents() {
         let mut space = DefaultReleaseEachSpace::default();
-        let dropped = space.release_each(
-            ByteLength::new(THRESHOLD),
-            [
-                (
-                    Extent::new(RelativeAddress::new(100), ByteLength::new(20)).unwrap(),
-                    (),
-                ),
-                (
-                    Extent::new(RelativeAddress::new(120), ByteLength::new(30)).unwrap(),
-                    (),
-                ),
-                (
-                    Extent::new(RelativeAddress::new(150), ByteLength::new(THRESHOLD)).unwrap(),
-                    (),
-                ),
-                (
-                    Extent::new(RelativeAddress::new(500), ByteLength::new(THRESHOLD - 1)).unwrap(),
-                    (),
-                ),
-                (
-                    Extent::new(RelativeAddress::new(700), ByteLength::new(THRESHOLD + 10))
-                        .unwrap(),
-                    (),
-                ),
-                (
-                    Extent::new(RelativeAddress::new(900), ByteLength::new(16)).unwrap(),
-                    (),
-                ),
-            ],
-        );
+        let dropped = space
+            .release_each(
+                ByteLength::new(THRESHOLD),
+                [
+                    (
+                        Extent::new(RelativeAddress::new(100), ByteLength::new(20)).unwrap(),
+                        (),
+                    ),
+                    (
+                        Extent::new(RelativeAddress::new(120), ByteLength::new(30)).unwrap(),
+                        (),
+                    ),
+                    (
+                        Extent::new(RelativeAddress::new(150), ByteLength::new(THRESHOLD)).unwrap(),
+                        (),
+                    ),
+                    (
+                        Extent::new(RelativeAddress::new(500), ByteLength::new(THRESHOLD - 1))
+                            .unwrap(),
+                        (),
+                    ),
+                    (
+                        Extent::new(RelativeAddress::new(700), ByteLength::new(THRESHOLD + 10))
+                            .unwrap(),
+                        (),
+                    ),
+                    (
+                        Extent::new(RelativeAddress::new(900), ByteLength::new(16)).unwrap(),
+                        (),
+                    ),
+                ],
+            )
+            .unwrap();
         assert_eq!(
             dropped,
             vec![

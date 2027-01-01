@@ -1085,7 +1085,7 @@ fn persistent_page_oversized_chunk_zero_shrink_keeps_partial_tail_edges_out_of_s
     assert!(interior_start < interior_end);
     assert!(interior_end < tail_end);
 
-    let sections = engine.space.paged_sections().unwrap();
+    let sections = engine.space.paged_sections().unwrap().unwrap();
     for extent in sections.metadata() {
         assert!(
             extent.end().get() <= tail_start || extent.start().get() >= tail_end,
@@ -1128,7 +1128,7 @@ fn persistent_page_oversized_chunk_zero_shrink_keeps_partial_tail_edges_out_of_s
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
-    let persisted_sections = reopened_engine.space.paged_sections().unwrap();
+    let persisted_sections = reopened_engine.space.paged_sections().unwrap().unwrap();
     for extent in persisted_sections.metadata() {
         assert!(
             extent.end().get() <= tail_start || extent.start().get() >= interior_start,

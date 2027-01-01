@@ -167,7 +167,7 @@ pub(crate) trait Store: ReadAt<PhysicalAddress> {
     /// The editor applies strategy admission, threshold, and page-class rules. For
     /// persistent sessions, the editor persists changed ownership during the next manager
     /// publication.
-    fn retire(&mut self, retirement: RetiredChunk);
+    fn retire(&mut self, retirement: RetiredChunk) -> Result<(), Error>;
 
     /// Returns the editing session's allocation publication state.
     fn allocation_publication(&self) -> &AllocationPublication;
@@ -2727,8 +2727,7 @@ impl<F: Store> UncertainChunkReference<'_, F> {
         self.file.sync()?;
         self.file.retire(RetiredChunk {
             allocation: self.allocation,
-        });
-        Ok(())
+        })
     }
 }
 
@@ -4494,8 +4493,9 @@ mod tests {
             }
             Ok(())
         }
-        fn retire(&mut self, retirement: RetiredChunk) {
+        fn retire(&mut self, retirement: RetiredChunk) -> Result<(), Error> {
             self.retired.push(retirement.range());
+            Ok(())
         }
         fn allocation_publication(&self) -> &AllocationPublication {
             &self.publication

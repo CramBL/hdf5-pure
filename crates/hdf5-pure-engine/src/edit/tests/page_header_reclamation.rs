@@ -142,6 +142,7 @@ fn deleting_a_small_header_preserves_metadata_reuse(#[values(512, 4_096, 8_192)]
         .space
         .paged_sections()
         .unwrap()
+        .unwrap()
         .metadata()
         .iter()
         .map(|extent| {
@@ -178,7 +179,7 @@ fn assert_large_header_tail(engine: &WriteEngine) {
         450
     );
 
-    let sections = engine.space.paged_sections().unwrap();
+    let sections = engine.space.paged_sections().unwrap().unwrap();
     assert!(
         sections
             .unclassified()

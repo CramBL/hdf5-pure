@@ -145,7 +145,7 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
     disk_log::start();
     engine
         .execute_fixed_header_commit(|phase1| {
-            let eng = phase1.engine_mut();
+            let eng = phase1.engine_mut()?;
             let payload = vec![0x77u8; 4_096];
             let allocated_at = eng.alloc_or_append_typed(&payload, AllocationClass::Metadata)?;
             phase1_range = Some(FileRange::new(
@@ -315,7 +315,7 @@ fn phase_two_updates_v0_and_v1_eof_without_touching_root_scratch_pad(
     disk_log::start();
     engine
         .execute_fixed_header_commit(|phase1| {
-            let eng = phase1.engine_mut();
+            let eng = phase1.engine_mut()?;
             let bytes = [0x99u8; 64];
             let at = eng.append(&bytes)?;
             appended_range = Some(FileRange::new(
@@ -533,18 +533,21 @@ fn non_persistent_free_space_reuse_without_eof_growth_barriers_phase_one_before_
         .address_map()
         .to_stored(freed_region.start())
         .unwrap();
-    engine.space.record_freed(
-        eoa,
-        Extent::new(freed_stored, ByteLength::new(128)).unwrap(),
-        FreeClass::Dead,
-    );
+    engine
+        .space
+        .record_freed(
+            eoa,
+            Extent::new(freed_stored, ByteLength::new(128)).unwrap(),
+            FreeClass::Dead,
+        )
+        .unwrap();
     let len_before = engine.image.len();
 
     let mut phase1_range = None;
     disk_log::start();
     engine
         .execute_fixed_header_commit(|phase1| {
-            let eng = phase1.engine_mut();
+            let eng = phase1.engine_mut()?;
             let payload = vec![0x66u8; 64];
             let at = eng.alloc_or_append_typed(&payload, AllocationClass::Metadata)?;
             phase1_range = Some(FileRange::new(
@@ -595,11 +598,14 @@ fn persistent_free_space_reuse_without_eof_growth_runs_phase_two_excluding_own_f
         .address_map()
         .to_stored(reusable_region.start())
         .unwrap();
-    engine.space.record_freed(
-        eoa,
-        Extent::new(reusable_stored, ByteLength::new(256)).unwrap(),
-        FreeClass::Dead,
-    );
+    engine
+        .space
+        .record_freed(
+            eoa,
+            Extent::new(reusable_stored, ByteLength::new(256)).unwrap(),
+            FreeClass::Dead,
+        )
+        .unwrap();
     engine.fsm_dirty = true;
     engine.finalize_persist().unwrap();
 
@@ -619,7 +625,7 @@ fn persistent_free_space_reuse_without_eof_growth_runs_phase_two_excluding_own_f
     disk_log::start();
     engine
         .execute_fixed_header_commit(|phase1| {
-            let eng = phase1.engine_mut();
+            let eng = phase1.engine_mut()?;
             let payload = vec![0x55u8; 64];
             let at = eng.alloc_or_append_typed(&payload, AllocationClass::Metadata)?;
             phase1_range = Some(FileRange::new(
@@ -701,7 +707,7 @@ fn reused_free_extent_plus_equal_alignment_gap_still_runs_phase_two() {
         }
         engine
             .execute_fixed_header_commit(|phase1| {
-                let eng = phase1.engine_mut();
+                let eng = phase1.engine_mut()?;
                 let _ = eng.alloc_or_append_typed(&[0x33u8; 512], AllocationClass::Metadata)?;
                 Ok(FixedHeaderSwitches {
                     object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0x34; 16])?],
@@ -721,7 +727,7 @@ fn reused_free_extent_plus_equal_alignment_gap_still_runs_phase_two() {
 
     engine
         .execute_fixed_header_commit(|phase1| {
-            let eng = phase1.engine_mut();
+            let eng = phase1.engine_mut()?;
             let agg_cursor = eng.aggregation.unwrap().unused().next().unwrap().start();
             let sector_offset = agg_cursor.get() % 512;
             let mut pad_to_gap = (512 + (512 - seed_len) - sector_offset) % 512;
@@ -765,7 +771,7 @@ fn reused_free_extent_plus_equal_alignment_gap_still_runs_phase_two() {
     disk_log::start();
     engine
         .execute_fixed_header_commit(|phase1| {
-            let eng = phase1.engine_mut();
+            let eng = phase1.engine_mut()?;
             let reused = eng
                 .space
                 .allocate(ByteLength::new(seed_len), AllocationClass::Metadata)
@@ -914,7 +920,7 @@ fn allocating_non_persistent_page_commit_pads_to_page_in_phase_two_and_retains_f
     disk_log::start();
     engine
         .execute_fixed_header_commit(|phase1| {
-            let eng = phase1.engine_mut();
+            let eng = phase1.engine_mut()?;
             let payload = [0x7Au8; 128];
             let at = eng.alloc_or_append_typed(&payload, AllocationClass::Metadata)?;
             phase1_end = at + payload.len() as u64;
@@ -981,11 +987,14 @@ fn lazy_allocation_snapshot_skips_cloning_on_zero_allocation_commit_and_restores
     let synthetic_eoa = RelativeAddress::new(base_eoa.get() + 256 * 128);
     for index in 0..256u64 {
         let start = RelativeAddress::new(base_eoa.get() + index * 128);
-        engine.space.record_freed(
-            synthetic_eoa,
-            Extent::new(start, ByteLength::new(64)).unwrap(),
-            FreeClass::Dead,
-        );
+        engine
+            .space
+            .record_freed(
+                synthetic_eoa,
+                Extent::new(start, ByteLength::new(64)).unwrap(),
+                FreeClass::Dead,
+            )
+            .unwrap();
     }
     for index in 0..32u64 {
         engine.vl_overwrite_heaps.insert(
@@ -1036,7 +1045,7 @@ fn lazy_allocation_snapshot_skips_cloning_on_zero_allocation_commit_and_restores
         let (res, control_measured) =
             allocation::measure("fixed_header_lazy_snapshot_control", || {
                 engine.execute_fixed_header_commit(|phase1| {
-                    let _ = phase1.engine_mut();
+                    let _ = phase1.engine_mut()?;
                     Ok(switches_control)
                 })
             });
@@ -1076,7 +1085,7 @@ fn lazy_allocation_snapshot_skips_cloning_on_zero_allocation_commit_and_restores
             .unwrap();
         engine
             .execute_fixed_header_commit(|phase1| {
-                let _ = phase1.engine_mut();
+                let _ = phase1.engine_mut()?;
                 Ok(switches_control)
             })
             .unwrap();
@@ -1084,7 +1093,7 @@ fn lazy_allocation_snapshot_skips_cloning_on_zero_allocation_commit_and_restores
 
     let err = engine
         .execute_fixed_header_commit(|phase1| {
-            let eng = phase1.engine_mut();
+            let eng = phase1.engine_mut()?;
             let _ = eng
                 .space
                 .allocate(ByteLength::new(64), AllocationClass::Metadata);
@@ -1492,7 +1501,7 @@ fn sub_threshold_tail_extents_separated_by_interior_aggregate_window_truncate_on
     let mut upper_range = None;
     engine
         .execute_fixed_header_commit(|phase1| {
-            let eng = phase1.engine_mut();
+            let eng = phase1.engine_mut()?;
             let raw_at = eng.alloc_or_append_typed(&[0xAAu8; 2_000], AllocationClass::Raw)?;
             let meta_at = eng.alloc_or_append_typed(&[0xBBu8; 3_000], AllocationClass::Metadata)?;
             lower_range = Some(FileRange::new(PhysicalAddress::new(raw_at), 2_000)?);

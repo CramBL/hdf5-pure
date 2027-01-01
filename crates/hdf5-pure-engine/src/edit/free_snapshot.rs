@@ -67,6 +67,19 @@ impl<'a> FreeSpaceSnapshot<'a> {
         let aggregate_only = engine.aggregation.filter(|_| !admitted.is_enabled());
         let managers_only = engine.aggregation.is_none();
         let combined = aggregate_only.is_none() && !managers_only;
+        let (combined_iter, combined_error) = if combined {
+            match admitted.reusable_sections_with_raw(
+                engine
+                    .aggregation
+                    .into_iter()
+                    .flat_map(AggregateSpace::unused),
+            ) {
+                Ok(iter) => (Some(iter), None),
+                Err(error) => (None, Some(error)),
+            }
+        } else {
+            (None, None)
+        };
         aggregate_only
             .into_iter()
             .flat_map(AggregateSpace::unused)
@@ -76,25 +89,14 @@ impl<'a> FreeSpaceSnapshot<'a> {
                     .into_iter()
                     .flatten(),
             )
-            .chain(
-                combined
-                    .then(|| {
-                        admitted.reusable_sections_with_raw(
-                            engine
-                                .aggregation
-                                .into_iter()
-                                .flat_map(AggregateSpace::unused),
-                        )
-                    })
-                    .into_iter()
-                    .flatten(),
-            )
-            .map(|extent| {
+            .chain(combined_iter.into_iter().flatten())
+            .map(move |extent| {
                 FileRange::new(
                     engine.context.address_map().to_physical(extent.start())?,
                     extent.len().get(),
                 )
             })
+            .chain(combined_error.into_iter().map(Err))
     }
 }
 

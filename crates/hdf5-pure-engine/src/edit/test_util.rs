@@ -550,6 +550,7 @@ pub(in crate::edit) fn assert_generic_large_sections(
     let unclassified = s
         .space
         .paged_sections()
+        .unwrap()
         .expect("a paged file installs paged state")
         .unclassified()
         .to_vec();

@@ -108,7 +108,7 @@ fn batch_subtraction_matches_individual_removals(
     let mut bulk = FreeList::from_sorted(extents(initial)).unwrap();
     let mut incremental = bulk.clone();
     let removed = FreeList::from_sorted(extents(removed)).unwrap();
-    bulk.take_ranges(&removed);
+    bulk.take_ranges(&removed).unwrap();
     for &extent in removed.extents() {
         incremental.take_range(extent);
     }
@@ -134,9 +134,12 @@ fn canonical_intersection_preserves_exact_coverage(
 ) {
     let left = FreeList::from_sorted(extents(left)).unwrap();
     let right = FreeList::from_sorted(extents(right)).unwrap();
-    let intersection = left.intersection(&right);
+    let intersection = left.intersection(&right).unwrap();
     assert_list(&intersection, expected, total);
-    assert_eq!(intersection.extents(), right.intersection(&left).extents());
+    assert_eq!(
+        intersection.extents(),
+        right.intersection(&left).unwrap().extents()
+    );
     assert_eq!(
         intersection.total_bytes(),
         ByteLength::new(
@@ -148,7 +151,7 @@ fn canonical_intersection_preserves_exact_coverage(
         )
     );
     let mut difference = left.clone();
-    difference.take_ranges(&right);
+    difference.take_ranges(&right).unwrap();
     assert_eq!(
         difference.total_bytes().checked_add(ByteLength::new(total)),
         Some(left.total_bytes())

@@ -220,7 +220,7 @@ fn strict_persisted_page_roles_preserve_admission(
     fixture.manager(ManagerSlot::LocalHeap, &[]);
     let bytes = fixture.write(&path);
     let engine = strict_engine(&path);
-    let pages = engine.space.paged_sections().unwrap();
+    let pages = engine.space.paged_sections().unwrap().unwrap();
     let extent = [Extent::new(RelativeAddress::new(address), ByteLength::new(length)).unwrap()];
     assert_eq!(
         pages.metadata(),
@@ -300,7 +300,7 @@ fn tolerant_persisted_filtering_preserves_global_conflict_order(
             128
         })
     );
-    if let Some(pages) = engine.space.paged_sections() {
+    if let Some(pages) = engine.space.paged_sections().unwrap() {
         assert_eq!(
             pages.metadata(),
             [extent(SECTION + 64, 32), extent(SECTION + 192, 32)]
@@ -334,7 +334,7 @@ fn tolerant_manager_read_failure_excludes_every_manager_from_reuse(
     let engine = tolerant_engine(&path);
     assert_eq!(engine.space.reusable_sections().collect::<Vec<_>>(), []);
     assert_eq!(engine.space.reusable_bytes().unwrap(), ByteLength::new(0));
-    if let Some(pages) = engine.space.paged_sections() {
+    if let Some(pages) = engine.space.paged_sections().unwrap() {
         assert_eq!(pages.metadata(), []);
         assert_eq!(pages.raw(), []);
         assert_eq!(pages.unclassified(), []);

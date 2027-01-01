@@ -144,7 +144,8 @@ fn engine(strategy: FileSpaceStrategy, base: u64) -> (tempfile::TempDir, WriteEn
         );
         engine
             .space
-            .record_transition(PageType::Meta, PageTransition::Unchanged);
+            .record_transition(PageType::Meta, PageTransition::Unchanged)
+            .unwrap();
     }
     (directory, engine)
 }

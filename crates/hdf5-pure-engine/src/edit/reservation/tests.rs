@@ -232,7 +232,8 @@ fn page_gaps_become_pending_only_after_ordered_emission() {
     let (_directory, mut engine) = engine(FileSpaceStrategy::Page, 4096);
     engine
         .space
-        .record_transition(PageType::Raw, PageTransition::Unchanged);
+        .record_transition(PageType::Raw, PageTransition::Unchanged)
+        .unwrap();
     engine.append(&[19]).unwrap();
     let start = engine.image.len();
     let requests = [
@@ -1089,7 +1090,8 @@ fn single_block_plans_preserve_complete_geometry_and_ordered_gaps(
     }
     engine
         .space
-        .record_transition(PageType::Meta, PageTransition::Unchanged);
+        .record_transition(PageType::Meta, PageTransition::Unchanged)
+        .unwrap();
     let requests = [
         BlockRequest::new(
             request(capacity, PageType::Meta).for_block(),

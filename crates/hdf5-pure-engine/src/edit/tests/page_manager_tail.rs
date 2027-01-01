@@ -197,6 +197,7 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
         .space
         .paged_sections()
         .unwrap()
+        .unwrap()
         .metadata()
         .iter()
         .copied()
@@ -245,9 +246,10 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
 
 fn typed_sections(engine: &WriteEngine) -> Vec<(ManagerKind, Vec<Extent>)> {
     ManagerSections::paged(
-        &engine.space.paged_sections().unwrap(),
+        &engine.space.paged_sections().unwrap().unwrap(),
         engine.space.page_size().unwrap(),
     )
+    .unwrap()
     .into_iter()
     .map(|manager| (manager.kind(), manager.sections().to_vec()))
     .collect()

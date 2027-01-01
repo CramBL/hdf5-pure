@@ -14,6 +14,7 @@ use hdf5_pure_space::__private::AggregationError;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ClassicAggregators;
 use hdf5_pure_space::__private::Extent;
+use hdf5_pure_space::__private::FreeListError;
 use hdf5_pure_space::__private::ReservationRequest;
 use hdf5_pure_space::__private::ReturnedExtents;
 
@@ -95,7 +96,7 @@ impl AggregateSpace {
         offsets: OffsetWidth,
         addresses: AddressMap,
         request: ReservationRequest,
-        mut release: impl FnMut(RelativeAddress, Extent) -> bool,
+        mut release: impl FnMut(RelativeAddress, Extent) -> Result<bool, FormatError>,
     ) -> Result<Placement, Error> {
         let len = request.size().get();
         let mut next = *self;
@@ -126,7 +127,7 @@ impl AggregateSpace {
         // H5MF__aggr_alloc in H5MFaggr.c, HDF5 2.2.0, returns abandoned spare through
         // H5MF_xfree, whose threshold applies to newly tracked free sections.
         for released in allocation.released_extents() {
-            if release(next.eoa, released) {
+            if release(next.eoa, released)? {
                 next.manager_dirty = true;
             }
         }
@@ -246,9 +247,9 @@ impl WriteEngine {
             return Ok(());
         };
         let eoa = self.end_of_allocation()?;
-        let (mut post, eoa) = self.flat_post_free(eoa, to_free, &persist.old_blocks);
+        let (mut post, eoa) = self.flat_post_free(eoa, to_free, &persist.old_blocks)?;
         let retained_start = free_space::trailing_run_start([&post], eoa);
-        let released_eoa = post.release_all(persist.threshold, eoa, spare.iter().copied());
+        let released_eoa = post.release_all(persist.threshold, eoa, spare.iter().copied())?;
         let released_start = free_space::trailing_run_start([&post], released_eoa);
         let spare_len = ByteLength::new(spare.iter().map(|extent| extent.len().get()).sum::<u64>());
         if ByteLength::new(
@@ -267,7 +268,12 @@ impl WriteEngine {
         for extent in spare {
             to_free
                 .insert(extent, FreeClass::Dead)
-                .map_err(|error| FormatError::Internal(error.to_string()))?;
+                .map_err(|error| match error {
+                    FreeListError::Allocation(error) => error,
+                    error @ (FreeListError::Overlap { .. } | FreeListError::Unsorted { .. }) => {
+                        FormatError::Internal(error.to_string())
+                    }
+                })?;
         }
         Ok(())
     }
@@ -310,7 +316,7 @@ impl WriteEngine {
                 .collect(),
         )
         .map_err(|error| FormatError::Internal(error.to_string()))?;
-        let snapshot = self.snapshot_persist();
+        let snapshot = self.snapshot_persist()?;
         self.aggregation = Some(AggregateSpace::new(aggregation.eoa));
         self.publication = PublicationState::Ready;
         let result = self.commit_persisting_releasing_reserve(root, returned);
@@ -391,19 +397,19 @@ impl WriteEngine {
         let cut = match interior_aggregates {
             InteriorAggregates::Release => self
                 .space
-                .truncate_non_persistent_tail(eoa, policy.as_mut()),
+                .truncate_non_persistent_tail(eoa, policy.as_mut())?,
             InteriorAggregates::Retain => self
                 .space
-                .truncate_non_persistent_tail_retaining_aggregates(eoa, policy.as_mut()),
-        }
-        .map_err(|error| match error {
-            AggregationError::OffsetOverflow { offset, length } => {
-                FormatError::OffsetOverflow { offset, length }
-            }
-            AggregationError::EndOfAllocationTooSmall { .. } => {
-                FormatError::Internal("aggregate reservation exceeds the editor EOA".into())
-            }
-        })?;
+                .truncate_non_persistent_tail_retaining_aggregates(eoa, policy.as_mut())
+                .map_err(|error| match error {
+                    AggregationError::OffsetOverflow { offset, length } => {
+                        FormatError::OffsetOverflow { offset, length }
+                    }
+                    AggregationError::EndOfAllocationTooSmall { .. } => {
+                        FormatError::Internal("aggregate reservation exceeds the editor EOA".into())
+                    }
+                })?,
+        };
         if let (Some(aggregation), Some(policy)) = (&mut self.aggregation, policy) {
             aggregation.policy = policy;
             aggregation.eoa = cut;

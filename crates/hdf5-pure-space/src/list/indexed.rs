@@ -9,7 +9,7 @@ use core::mem;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
-use hdf5_pure_core::{FileSpacePageSize, RelativeAddress};
+use hdf5_pure_core::{FileSpacePageSize, FormatError, RelativeAddress};
 
 use super::FreeList;
 use crate::admission::{Release, TrackedSpace};
@@ -54,13 +54,19 @@ impl IndexedFlatSpace {
     }
 
     /// Admits freed extents through the threshold policy and returns a shorter end of allocation when trailing space reaches `eof`.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
     pub fn release_freed(
         &mut self,
         eof: RelativeAddress,
         extents: impl IntoIterator<Item = Extent>,
-    ) -> Option<RelativeAddress> {
+    ) -> Result<Option<RelativeAddress>, FormatError> {
         let mut iter = extents.into_iter();
-        let first = iter.next()?;
+        let Some(first) = iter.next() else {
+            return Ok(None);
+        };
         let mut eoa = if let Some(second) = iter.next() {
             let mut dropped = self.indexed.release_each(
                 self.threshold,
@@ -68,7 +74,7 @@ impl IndexedFlatSpace {
                     .into_iter()
                     .chain(iter)
                     .map(|extent| (extent, ())),
-            );
+            )?;
             dropped.sort_unstable_by_key(|&(extent, ())| Reverse(extent.start()));
             dropped.into_iter().fold(eof, |eoa, (extent, ())| {
                 if extent.end() == eoa {
@@ -87,7 +93,7 @@ impl IndexedFlatSpace {
         if let Some(trailing) = self.indexed.take_trailing(eoa) {
             eoa = trailing;
         }
-        (eoa < eof).then_some(eoa)
+        Ok((eoa < eof).then_some(eoa))
     }
 
     /// Iterates over tracked reusable extents in ascending start-address order.
@@ -668,16 +674,20 @@ mod tests {
     fn indexed_flat_space_applies_threshold_merges_and_shrinks_trailing_eoa() {
         let mut space = IndexedFlatSpace::new(ByteLength::new(32));
         assert_eq!(
-            space.release_freed(RelativeAddress::new(1_000), [extent(200, 16)]),
+            space
+                .release_freed(RelativeAddress::new(1_000), [extent(200, 16)])
+                .unwrap(),
             None
         );
         assert_eq!(space.reusable_sections().count(), 0);
 
         assert_eq!(
-            space.release_freed(
-                RelativeAddress::new(1_000),
-                [extent(300, 40), extent(340, 16), extent(980, 20)],
-            ),
+            space
+                .release_freed(
+                    RelativeAddress::new(1_000),
+                    [extent(300, 40), extent(340, 16), extent(980, 20)],
+                )
+                .unwrap(),
             Some(RelativeAddress::new(980))
         );
         assert_eq!(
@@ -686,7 +696,9 @@ mod tests {
         );
 
         assert_eq!(
-            space.release_freed(RelativeAddress::new(980), [extent(920, 60)]),
+            space
+                .release_freed(RelativeAddress::new(980), [extent(920, 60)])
+                .unwrap(),
             Some(RelativeAddress::new(920))
         );
         assert_eq!(
@@ -708,10 +720,12 @@ mod tests {
         assert!(space.indexed.sector_blocks.is_none());
 
         assert_eq!(
-            space.release_freed(
-                RelativeAddress::new(4_096),
-                [extent(480, 64), extent(1_000, 80), extent(2_000, 200)],
-            ),
+            space
+                .release_freed(
+                    RelativeAddress::new(4_096),
+                    [extent(480, 64), extent(1_000, 80), extent(2_000, 200)],
+                )
+                .unwrap(),
             None
         );
         let req = ReservationRequest::new(

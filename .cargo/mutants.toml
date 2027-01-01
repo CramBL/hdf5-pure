@@ -103,9 +103,19 @@ exclude_re = [
     # Spare counts in `clone_for_post_free` are `Vec` capacity pre-allocation hints.
     '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace (?:\+= with \*=|!= with ==|\+ with \*) in PagedEdit::clone_for_post_free$',
 
+    # Inverting the fixpoint break condition loops forever once no pending extent merges.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace == with != in PagedEdit::record_small_freed_batch_in_place$',
+
     # Early page-completion and candidate-filtering guards are equivalent optimizations.
     '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace (?:&& with \|\||> with >=|< with <=) in PagedPostFree::release_all_with_candidates$',
     '^crates/hdf5-pure-space/src/paged/mod\.rs:1498:\d+: replace == with != in PagedPostFree::release_all_with_candidates$',
+
+    # Small-delta and bulk page-release paths produce identical free lists, and inverting the
+    # fixpoint break condition loops forever once no dropped page merges.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace (?:<= with >|== with !=) in PagedPostFree::release_pages$',
+
+    # Exact-capacity pre-allocation for dropped pages is a `Vec` capacity hint.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace < with (?:==|>|<=) in PagedPostFree::release_pages$',
 
     # Switching between binary search, `BTreeSet`, and linear scan returns the same lookup result.
     '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace (?:< with (?:==|>|<=)|> with (?:==|<|>=)) in PagedPostFree::pages_completed_by_merges$',
@@ -141,6 +151,9 @@ exclude_re = [
 
     # Inverting the fixpoint check loops forever once `cursor` stops moving.
     '^crates/hdf5-pure-space/src/session\.rs:1391:\d+: replace == with != in reclaimable_tail$',
+
+    # Deleting `!` on the fixpoint break condition loops forever once no pending extent merges.
+    '^crates/hdf5-pure-space/src/session\.rs:\d+:\d+: delete ! in SessionSpace::truncate_non_persistent_tail$',
 
     # `hdf5-pure-engine` verified equivalent mutants.
     # Empty `write_at` and `append` calls return early as no-ops in `WriteBuffer::write_at`.

@@ -1,11 +1,13 @@
+use alloc::format;
 use alloc::vec::Vec;
 use core::cmp::Reverse;
 use core::fmt;
 
+use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
-use hdf5_pure_core::{FileSpacePageSize, RelativeAddress};
+use hdf5_pure_core::{FileSpacePageSize, FormatError, RelativeAddress};
 
 use super::admission::TrackedSpace;
 use super::extent::Extent;
@@ -53,7 +55,8 @@ impl FreeList {
     /// # Errors
     ///
     /// Returns [`FreeListError::Unsorted`] if an extent starts before the preceding input extent,
-    /// or [`FreeListError::Overlap`] if their starts are ordered but their ranges overlap.
+    /// [`FreeListError::Overlap`] if their starts are ordered but their ranges overlap, or
+    /// [`FreeListError::Allocation`] if reserving buffer capacity fails.
     ///
     /// # Examples
     ///
@@ -88,7 +91,8 @@ impl FreeList {
             }
             match list.regions.last_mut() {
                 Some(last) if last.end() == extent.start() => *last = last.enclosing(extent),
-                _ => list.regions.push(extent),
+                _ => core_private::push_vec(&mut list.regions, extent)
+                    .map_err(FreeListError::Allocation)?,
             }
             list.add_bytes(extent.len());
             previous = Some(extent);
@@ -102,7 +106,8 @@ impl FreeList {
     ///
     /// # Errors
     ///
-    /// Returns [`FreeListError::Overlap`] if extents from different lists overlap.
+    /// Returns [`FreeListError::Overlap`] if extents from different lists overlap, or
+    /// [`FreeListError::Allocation`] if reserving buffer capacity fails.
     pub(crate) fn from_lists<const N: usize>(lists: [&Self; N]) -> Result<Self, FreeListError> {
         let mut regions = lists.map(|list| list.regions.iter());
         Self::from_sorted(core::iter::from_fn(|| {
@@ -158,6 +163,58 @@ impl FreeList {
         self.add_bytes(merged.len());
     }
 
+    pub(crate) fn try_free(&mut self, extent: Extent) -> Result<(), FormatError> {
+        let lo = self
+            .regions
+            .partition_point(|region| region.end() < extent.start());
+        if lo == self.regions.len() || self.regions[lo].start() > extent.end() {
+            core_private::reserve_vec(&mut self.regions, 1)?;
+        }
+        self.free(extent);
+        Ok(())
+    }
+
+    pub(crate) fn reserve_for_frees(&mut self, additional: usize) -> Result<(), FormatError> {
+        core_private::reserve_vec(&mut self.regions, additional)
+    }
+
+    pub(crate) fn take_ranges_growth(&self, ranges: &[Extent]) -> usize {
+        ranges
+            .iter()
+            .filter(|&&range| {
+                let lo = self
+                    .regions
+                    .partition_point(|region| region.end() <= range.start());
+                self.regions.get(lo).is_some_and(|region| {
+                    region.start() < range.start() && range.end() < region.end()
+                })
+            })
+            .count()
+    }
+
+    pub(crate) fn reserve_for_take_ranges(&mut self, ranges: &[Extent]) -> Result<(), FormatError> {
+        let growth = self.take_ranges_growth(ranges);
+        core_private::reserve_vec(&mut self.regions, growth)
+    }
+
+    pub(crate) fn from_canonical(regions: Vec<Extent>, total_bytes: ByteLength) -> Self {
+        debug_assert!(
+            regions
+                .windows(2)
+                .all(|pair| pair[0].end() < pair[1].start()),
+            "canonical free regions must be sorted, disjoint, and non-adjacent"
+        );
+        debug_assert_eq!(
+            regions.iter().map(|extent| extent.len().get()).sum::<u64>(),
+            total_bytes.get(),
+            "canonical free total must match region lengths"
+        );
+        Self {
+            regions,
+            total_bytes,
+        }
+    }
+
     /// Records each of `extents` that is at least `threshold` bytes long or adjoins a recorded
     /// region, and returns `eoa` less the dropped extents that end it.
     ///
@@ -168,26 +225,30 @@ impl FreeList {
     /// A dropped extent that ends at `eoa` lowers the end of allocation to its start, and so does
     /// each further dropped extent that then ends it. A recorded region that ends at `eoa` stays
     /// in the list.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
     pub fn release_all(
         &mut self,
         threshold: ByteLength,
         eoa: RelativeAddress,
         extents: impl IntoIterator<Item = Extent>,
-    ) -> RelativeAddress {
+    ) -> Result<RelativeAddress, FormatError> {
         let mut dropped =
-            self.release_each(threshold, extents.into_iter().map(|extent| (extent, ())));
+            self.release_each(threshold, extents.into_iter().map(|extent| (extent, ())))?;
         // A dropped extent that ends the allocation shrinks it, as libhdf5 shrinks the file by a
         // freed block that ends it (`H5MF_try_shrink` in `H5MF.c` and
         // `H5MF__sect_simple_can_shrink` in `H5MFsection.c`, HDF5 1.14.6). libhdf5 shrinks it by a
         // tracked section that ends it as well, which this leaves to the caller.
         dropped.sort_unstable_by_key(|&(extent, ())| Reverse(extent.start()));
-        dropped.into_iter().fold(eoa, |eoa, (extent, ())| {
+        Ok(dropped.into_iter().fold(eoa, |eoa, (extent, ())| {
             if extent.end() == eoa {
                 extent.start()
             } else {
                 eoa
             }
-        })
+        }))
     }
 
     /// Reserves `len` bytes from a free region, returning the extent handed out, or `None` if no
@@ -531,24 +592,40 @@ impl FreeList {
     /// };
     /// let mut free = FreeList::from_sorted([extent(100, 100)]).unwrap();
     /// let removed = FreeList::from_sorted([extent(120, 10), extent(150, 20)]).unwrap();
-    /// free.take_ranges(&removed);
+    /// free.take_ranges(&removed).unwrap();
     /// assert_eq!(free.extents(), [extent(100, 20), extent(130, 20), extent(170, 30)]);
     /// assert_eq!(free.total_bytes(), ByteLength::new(70));
     /// ```
-    pub fn take_ranges(&mut self, ranges: &Self) {
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
+    pub fn take_ranges(&mut self, ranges: &Self) -> Result<(), FormatError> {
         if self.is_empty() || ranges.is_empty() {
-            return;
+            return Ok(());
         }
         if ranges.regions.len() <= SMALL_TAKE_RANGES_LIMIT {
+            self.reserve_for_take_ranges(&ranges.regions)?;
             for &range in &ranges.regions {
                 self.take_range(range);
             }
-            return;
+            return Ok(());
+        }
+        *self = self.without_ranges(ranges)?;
+        Ok(())
+    }
+
+    pub(crate) fn without_ranges(&self, ranges: &Self) -> Result<Self, FormatError> {
+        if self.is_empty() {
+            return Ok(Self::new());
+        }
+        if ranges.is_empty() {
+            return self.try_clone();
         }
         let mut removed = ranges.regions.iter().peekable();
-        let mut out = Vec::with_capacity(self.regions.len());
+        let mut out = core_private::vec_with_exact_capacity(self.regions.len())?;
         let mut removed_bytes = 0;
-        for region in self.regions.drain(..) {
+        for &region in &self.regions {
             let mut start = region.start();
             while removed.peek().is_some_and(|range| range.end() <= start) {
                 removed.next();
@@ -558,7 +635,7 @@ impl FreeList {
                     break;
                 }
                 if let Some(head) = Extent::between(start, range.start()) {
-                    out.push(head);
+                    core_private::push_vec(&mut out, head)?;
                 }
                 let end = range.end().min(region.end());
                 removed_bytes += end.get() - start.max(range.start()).get();
@@ -569,11 +646,15 @@ impl FreeList {
                 removed.next();
             }
             if let Some(tail) = Extent::between(start, region.end()) {
-                out.push(tail);
+                core_private::push_vec(&mut out, tail)?;
             }
         }
-        self.regions = out;
-        self.subtract_bytes(ByteLength::new(removed_bytes));
+        let mut next = Self {
+            regions: out,
+            total_bytes: self.total_bytes,
+        };
+        next.subtract_bytes(ByteLength::new(removed_bytes));
+        Ok(next)
     }
 
     /// Returns the free bytes common to both lists, sorted by address and coalesced.
@@ -592,17 +673,15 @@ impl FreeList {
     /// };
     /// let left = FreeList::from_sorted([extent(100, 30), extent(150, 20)]).unwrap();
     /// let right = FreeList::from_sorted([extent(120, 40)]).unwrap();
-    /// let common = left.intersection(&right);
+    /// let common = left.intersection(&right).unwrap();
     /// assert_eq!(common.extents(), [extent(120, 10), extent(150, 10)]);
     /// assert_eq!(common.total_bytes(), ByteLength::new(20));
     /// ```
-    #[must_use]
     #[expect(
-        clippy::expect_used,
-        clippy::missing_panics_doc,
-        reason = "intersections of canonical lists are sorted and disjoint"
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
     )]
-    pub fn intersection(&self, other: &Self) -> Self {
+    pub fn intersection(&self, other: &Self) -> Result<Self, FormatError> {
         let mut right = other.regions.iter().peekable();
         let mut intersections = Vec::new();
         for &left in &self.regions {
@@ -617,7 +696,7 @@ impl FreeList {
                     break;
                 }
                 if let Some(overlap) = left.intersection(range) {
-                    intersections.push(overlap);
+                    core_private::push_vec(&mut intersections, overlap)?;
                 }
                 if range.end() >= left.end() {
                     break;
@@ -626,7 +705,9 @@ impl FreeList {
             }
         }
         // Intersections of two canonical lists are nonempty, sorted and disjoint.
-        Self::from_sorted(intersections).expect("canonical intersections are sorted and disjoint")
+        Self::from_sorted(intersections).map_err(|error| {
+            error.into_format_error("canonical intersections are sorted and disjoint")
+        })
     }
 
     /// Returns the free extents, sorted ascending by address and fully coalesced.
@@ -825,16 +906,21 @@ impl FreeList {
                 .is_ok_and(|index| self.regions[index].len() >= unit))
     }
 
-    pub(crate) fn clone_with_spare(&self, spare: usize) -> Self {
+    pub(crate) fn try_clone(&self) -> Result<Self, FormatError> {
+        self.clone_with_spare(0)
+    }
+
+    pub(crate) fn clone_with_spare(&self, spare: usize) -> Result<Self, FormatError> {
         if self.regions.is_empty() {
-            return Self::new();
+            return Ok(Self::new());
         }
-        let mut regions = Vec::with_capacity(self.regions.len().saturating_add(spare));
+        let mut regions =
+            core_private::vec_with_exact_capacity(self.regions.len().saturating_add(spare))?;
         regions.extend_from_slice(&self.regions);
-        Self {
+        Ok(Self {
             regions,
             total_bytes: self.total_bytes,
-        }
+        })
     }
 
     #[expect(
@@ -867,10 +953,10 @@ impl Default for FreeList {
 }
 
 /// An error constructing a [`FreeList`] from sorted extents.
-///
-/// Each variant identifies the consecutive input extents that failed construction.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FreeListError {
+    /// Heap allocation failed.
+    Allocation(FormatError),
     /// The starts are ordered, but the extents overlap.
     Overlap {
         /// The preceding input extent.
@@ -887,11 +973,30 @@ pub enum FreeListError {
     },
 }
 
-impl core::error::Error for FreeListError {}
+impl FreeListError {
+    pub(crate) fn into_format_error(self, context: &str) -> FormatError {
+        match self {
+            Self::Allocation(error) => error,
+            Self::Overlap { .. } | Self::Unsorted { .. } => {
+                FormatError::Internal(format!("{context}: {self}"))
+            }
+        }
+    }
+}
+
+impl core::error::Error for FreeListError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Allocation(error) => Some(error),
+            Self::Overlap { .. } | Self::Unsorted { .. } => None,
+        }
+    }
+}
 
 impl fmt::Display for FreeListError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (kind, previous, next) = match self {
+            Self::Allocation(error) => return fmt::Display::fmt(error, f),
             Self::Overlap { previous, next } => ("overlapping", previous, next),
             Self::Unsorted { previous, next } => ("out-of-order", previous, next),
         };
@@ -921,7 +1026,7 @@ impl TrackedSpace for FreeList {
         &mut self,
         threshold: ByteLength,
         extents: impl IntoIterator<Item = (Extent, ())>,
-    ) -> Vec<(Extent, ())> {
+    ) -> Result<Vec<(Extent, ())>, FormatError> {
         self.release_batch(threshold, extents)
     }
 }
@@ -1315,7 +1420,8 @@ mod tests {
                     ByteLength::new(len)
                 )
                 .unwrap()),
-            ),
+            )
+            .unwrap(),
             RelativeAddress::new(expected_eoa)
         );
         assert_eq!(regions(&fl), expected_regions);
@@ -1566,7 +1672,7 @@ mod tests {
         .unwrap();
         let mut bulk = initial.clone();
         let mut incremental = initial;
-        bulk.take_ranges(&removed);
+        bulk.take_ranges(&removed).unwrap();
         for &range in removed.extents() {
             incremental.take_range(range);
         }
@@ -1637,16 +1743,175 @@ mod tests {
 
     #[test]
     fn clone_with_spare_reserves_capacity_only_for_nonempty_lists() {
-        let empty = FreeList::new().clone_with_spare(8);
+        let empty = FreeList::new().clone_with_spare(8).unwrap();
         assert!(empty.is_empty());
         assert_eq!(empty.regions.capacity(), 0);
 
         let extent = Extent::new(RelativeAddress::new(100), ByteLength::new(64)).unwrap();
         let populated = FreeList::from_sorted([extent]).unwrap();
-        let cloned = populated.clone_with_spare(4);
+        let cloned = populated.clone_with_spare(4).unwrap();
         assert_eq!(cloned.extents(), [extent]);
         assert_eq!(cloned.total_bytes(), ByteLength::new(64));
         assert!(cloned.regions.capacity() >= 5);
+    }
+
+    #[test]
+    fn free_list_error_source_exposes_only_allocation_errors() {
+        use core::error::Error as _;
+
+        let first = Extent::new(RelativeAddress::new(100), ByteLength::new(64)).unwrap();
+        let second = Extent::new(RelativeAddress::new(120), ByteLength::new(64)).unwrap();
+        assert!(
+            FreeListError::Overlap {
+                previous: first,
+                next: second,
+            }
+            .source()
+            .is_none()
+        );
+        assert!(
+            FreeListError::Unsorted {
+                previous: second,
+                next: first,
+            }
+            .source()
+            .is_none()
+        );
+        let alloc_err = core_private::vec_with_exact_capacity::<u8>(usize::MAX).unwrap_err();
+        let wrapped = FreeListError::Allocation(alloc_err.clone());
+        assert_eq!(
+            wrapped.source().map(|source| format!("{source}")),
+            Some(format!("{alloc_err}"))
+        );
+    }
+
+    #[test]
+    fn take_ranges_growth_counts_only_strictly_interior_splits() {
+        let list = FreeList::from_sorted([
+            Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap(),
+            Extent::new(RelativeAddress::new(300), ByteLength::new(100)).unwrap(),
+        ])
+        .unwrap();
+
+        assert_eq!(list.take_ranges_growth(&[]), 0);
+        assert_eq!(
+            list.take_ranges_growth(&[
+                Extent::new(RelativeAddress::new(0), ByteLength::new(50)).unwrap()
+            ]),
+            0
+        );
+        assert_eq!(
+            list.take_ranges_growth(&[
+                Extent::new(RelativeAddress::new(100), ByteLength::new(50)).unwrap()
+            ]),
+            0
+        );
+        assert_eq!(
+            list.take_ranges_growth(&[
+                Extent::new(RelativeAddress::new(150), ByteLength::new(50)).unwrap()
+            ]),
+            0
+        );
+        assert_eq!(
+            list.take_ranges_growth(&[Extent::new(
+                RelativeAddress::new(100),
+                ByteLength::new(100)
+            )
+            .unwrap()]),
+            0
+        );
+        assert_eq!(
+            list.take_ranges_growth(&[
+                Extent::new(RelativeAddress::new(200), ByteLength::new(50)).unwrap()
+            ]),
+            0
+        );
+        assert_eq!(
+            list.take_ranges_growth(&[
+                Extent::new(RelativeAddress::new(120), ByteLength::new(40)).unwrap()
+            ]),
+            1
+        );
+        assert_eq!(
+            list.take_ranges_growth(&[
+                Extent::new(RelativeAddress::new(120), ByteLength::new(40)).unwrap(),
+                Extent::new(RelativeAddress::new(320), ByteLength::new(40)).unwrap(),
+            ]),
+            2
+        );
+    }
+
+    #[test]
+    fn pre_reservation_helpers_avoid_unnecessary_reallocation_and_reserve_when_needed() {
+        let mut adjoining_right = FreeList::from_sorted([
+            Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap(),
+            Extent::new(RelativeAddress::new(300), ByteLength::new(100)).unwrap(),
+        ])
+        .unwrap();
+        adjoining_right.regions.shrink_to_fit();
+        let cap = adjoining_right.regions.capacity();
+        adjoining_right
+            .try_free(Extent::new(RelativeAddress::new(200), ByteLength::new(50)).unwrap())
+            .unwrap();
+        assert_eq!(adjoining_right.regions.capacity(), cap);
+        assert_eq!(
+            adjoining_right.extents(),
+            [
+                Extent::new(RelativeAddress::new(100), ByteLength::new(150)).unwrap(),
+                Extent::new(RelativeAddress::new(300), ByteLength::new(100)).unwrap(),
+            ]
+        );
+
+        let mut adjoining_left = FreeList::from_sorted([
+            Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap(),
+            Extent::new(RelativeAddress::new(300), ByteLength::new(100)).unwrap(),
+        ])
+        .unwrap();
+        adjoining_left.regions.shrink_to_fit();
+        let cap = adjoining_left.regions.capacity();
+        adjoining_left
+            .try_free(Extent::new(RelativeAddress::new(250), ByteLength::new(50)).unwrap())
+            .unwrap();
+        assert_eq!(adjoining_left.regions.capacity(), cap);
+        assert_eq!(
+            adjoining_left.extents(),
+            [
+                Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap(),
+                Extent::new(RelativeAddress::new(250), ByteLength::new(150)).unwrap(),
+            ]
+        );
+
+        let mut isolated = FreeList::from_sorted([
+            Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap(),
+            Extent::new(RelativeAddress::new(400), ByteLength::new(100)).unwrap(),
+        ])
+        .unwrap();
+        isolated.regions.shrink_to_fit();
+        let cap = isolated.regions.capacity();
+        isolated.reserve_for_frees(0).unwrap();
+        assert_eq!(isolated.regions.capacity(), cap);
+        isolated.reserve_for_frees(2).unwrap();
+        assert!(isolated.regions.capacity() >= 4);
+
+        let mut split = FreeList::from_sorted([
+            Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap(),
+            Extent::new(RelativeAddress::new(400), ByteLength::new(100)).unwrap(),
+        ])
+        .unwrap();
+        split.regions.shrink_to_fit();
+        let cap = split.regions.capacity();
+        split
+            .reserve_for_take_ranges(&[
+                Extent::new(RelativeAddress::new(100), ByteLength::new(50)).unwrap()
+            ])
+            .unwrap();
+        assert_eq!(split.regions.capacity(), cap);
+        split
+            .reserve_for_take_ranges(&[
+                Extent::new(RelativeAddress::new(120), ByteLength::new(40)).unwrap()
+            ])
+            .unwrap();
+        assert!(split.regions.capacity() >= 3);
     }
 
     const THRESHOLD: u64 = 64;

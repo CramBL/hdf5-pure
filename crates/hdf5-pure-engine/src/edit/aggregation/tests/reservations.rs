@@ -85,7 +85,7 @@ fn narrow_aggregate_capacity_failure_preserves_state_and_free_space(
             ),
             |eoa, extent| {
                 released.push((eoa, extent));
-                true
+                Ok(true)
             },
         )
         .unwrap();
@@ -113,7 +113,7 @@ fn narrow_aggregate_capacity_failure_preserves_state_and_free_space(
             ),
             |_, _| {
                 releases += 1;
-                true
+                Ok(true)
             },
         )
         .unwrap_err();

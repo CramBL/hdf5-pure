@@ -33,7 +33,9 @@ fn batch_admission_preserves_seeded_runs_and_original_dropped_allocations(
     #[case] dropped: &[(u64, u64)],
 ) {
     let mut free = free_list(existing);
-    let actual = free.release_each(ByteLength::new(16), returns(returned));
+    let actual = free
+        .release_each(ByteLength::new(16), returns(returned))
+        .unwrap();
     assert_eq!(free.sections(), admitted);
     assert_eq!(
         free.total_bytes(),
@@ -54,7 +56,9 @@ fn batch_admission_preserves_seeded_runs_and_original_dropped_allocations(
 #[case::exact(8)]
 fn eligible_original_lengths_seed_all_runs(#[case] threshold: u64) {
     let mut free = FreeList::new();
-    let dropped = free.release_each(ByteLength::new(threshold), returns(&[(0, 8), (16, 8)]));
+    let dropped = free
+        .release_each(ByteLength::new(threshold), returns(&[(0, 8), (16, 8)]))
+        .unwrap();
     assert!(dropped.is_empty());
     assert_eq!(free.sections(), [(0, 8), (16, 8)]);
     assert_eq!(free.total_bytes(), ByteLength::new(16));
@@ -71,7 +75,9 @@ fn empty_and_scalar_batches_preserve_canonical_sections(
     #[case] dropped: &[(u64, u64)],
 ) {
     let mut free = free_list(&[(100, 8)]);
-    let actual = free.release_each(ByteLength::new(16), returns(returned));
+    let actual = free
+        .release_each(ByteLength::new(16), returns(returned))
+        .unwrap();
     assert_eq!(free.sections(), expected);
     assert_eq!(
         free.total_bytes(),
@@ -104,6 +110,7 @@ fn high_end_seed_admission_preserves_unrelated_extents(
     let mut free = free_list(&existing);
     assert!(
         free.release_each(ByteLength::new(16), returned.clone())
+            .unwrap()
             .is_empty()
     );
     let mut expected = vec![(0, seed + 8)];
@@ -135,10 +142,10 @@ fn flat_runs_buffer_original_returns_only_until_seeded(
     #[case] seed_returned: bool,
     #[case] preceding_dropped: bool,
 ) {
-    let mut admission = FlatAdmission::default();
+    let mut admission = FlatAdmission::new();
     let prefix = if preceding_dropped {
-        admission.push(extent(0, 8), false, true);
-        admission.finish_run();
+        admission.push(extent(0, 8), false, true).unwrap();
+        admission.finish_run().unwrap();
         vec![(extent(0, 8), ())]
     } else {
         Vec::new()
@@ -156,7 +163,7 @@ fn flat_runs_buffer_original_returns_only_until_seeded(
         let returned = !seed || seed_returned;
         let original = extent(start, len);
         let previous_capacity = admission.dropped.capacity();
-        admission.push(original, seed, returned);
+        admission.push(original, seed, returned).unwrap();
         if seed {
             assert_eq!(admission.dropped.capacity(), previous_capacity);
         }
@@ -174,7 +181,7 @@ fn flat_runs_buffer_original_returns_only_until_seeded(
             assert!(admission.dropped.capacity() >= expected_dropped.len());
         }
     }
-    admission.finish_run();
+    admission.finish_run().unwrap();
     if seed_index.is_some() {
         assert_eq!(admission.admitted, [extent(32, start - 32)]);
         assert_eq!(admission.dropped, prefix);
@@ -204,7 +211,8 @@ fn complete_flat_release_shrinks_only_dropped_tails(
             ByteLength::new(16),
             RelativeAddress::new(eoa),
             returns(returned).into_iter().map(|(extent, ())| extent)
-        ),
+        )
+        .unwrap(),
         RelativeAddress::new(expected_eoa)
     );
     assert_eq!(free.sections(), expected_free);
@@ -246,7 +254,9 @@ proptest! {
         }
         let original = FreeList::from_sorted(existing).unwrap();
         let mut actual = original.clone();
-        let mut actual_dropped = actual.release_each(ByteLength::new(16), returned.clone());
+        let mut actual_dropped = actual
+            .release_each(ByteLength::new(16), returned.clone())
+            .unwrap();
         let (reference, mut reference_dropped) = reference_admission(original, 16, returned);
         actual_dropped.sort_unstable_by_key(|&(extent, ())| extent.start());
         reference_dropped.sort_unstable_by_key(|&(extent, ())| extent.start());

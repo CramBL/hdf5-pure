@@ -39,8 +39,20 @@ impl<C> OrderedReturns<C> {
         Ok(Self { entries })
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "callers return disjoint allocations once with their original lengths"
+    )]
+    pub(crate) fn from_disjoint(entries: Vec<(Extent, C)>, message: &str) -> Self {
+        Self::new(entries).expect(message)
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
+    }
+
+    pub(crate) fn as_slice(&self) -> &[(Extent, C)] {
+        &self.entries
     }
 }
 

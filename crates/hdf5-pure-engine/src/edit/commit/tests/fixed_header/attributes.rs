@@ -186,11 +186,14 @@ fn option_a_compact_attribute_commit_skips_allocation_snapshot_with_populated_fr
         let synthetic_eoa = RelativeAddress::new(base_eoa.get() + free_count * 128);
         for index in 0..free_count {
             let start = RelativeAddress::new(base_eoa.get() + index * 128);
-            engine.space.record_freed(
-                synthetic_eoa,
-                Extent::new(start, ByteLength::new(64)).unwrap(),
-                FreeClass::Dead,
-            );
+            engine
+                .space
+                .record_freed(
+                    synthetic_eoa,
+                    Extent::new(start, ByteLength::new(64)).unwrap(),
+                    FreeClass::Dead,
+                )
+                .unwrap();
         }
         for index in 0..heap_count {
             engine.vl_overwrite_heaps.insert(
@@ -244,7 +247,7 @@ fn option_a_compact_attribute_commit_skips_allocation_snapshot_with_populated_fr
         let (snapshot_guard, snapshot_control) =
             allocation::measure("option_a_compact_attr_snapshot_control", || {
                 (
-                    large.space.append_snapshot(),
+                    large.space.append_snapshot().unwrap(),
                     large.vl_overwrite_heaps.clone(),
                 )
             });

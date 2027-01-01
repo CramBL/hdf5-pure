@@ -459,7 +459,9 @@ fn recycled_tail_layout_enforces_target_capacity_and_eoa_shortening() {
     let ext_len = 128_u64;
     let empty_returned = ReturnedExtents::default();
     let base_eoa = engine.end_of_allocation().unwrap();
-    let (probe_post, _) = engine.flat_post_free(base_eoa, &empty_returned, &[]);
+    let (probe_post, _) = engine
+        .flat_post_free(base_eoa, &empty_returned, &[])
+        .unwrap();
     let projection = FlatProjection::new(probe_post, engine.context.widths()).unwrap();
     let needed = ext_len + projection.managers().encoded_len();
     assert!(projection.managers().encoded_len() > 0);
@@ -470,12 +472,14 @@ fn recycled_tail_layout_enforces_target_capacity_and_eoa_shortening() {
     assert!(
         engine
             .recycled_tail_layout(undersized.end(), &empty_returned, &[], ext_len, undersized)
+            .unwrap()
             .is_none()
     );
 
     let exact = FreeExtent::new(start, ByteLength::new(needed)).unwrap();
     let (_, _, placed_at, length, eoa) = engine
         .recycled_tail_layout(exact.end(), &empty_returned, &[], ext_len, exact)
+        .unwrap()
         .unwrap()
         .into_parts();
     assert_eq!(placed_at, Some(exact.start()));
@@ -485,6 +489,7 @@ fn recycled_tail_layout_enforces_target_capacity_and_eoa_shortening() {
     let oversized = FreeExtent::new(start, ByteLength::new(needed + 64)).unwrap();
     let (_, _, placed_at, length, eoa) = engine
         .recycled_tail_layout(oversized.end(), &empty_returned, &[], ext_len, oversized)
+        .unwrap()
         .unwrap()
         .into_parts();
     assert_eq!(placed_at, Some(oversized.start()));
@@ -520,6 +525,7 @@ fn recycled_tail_layout_enforces_target_capacity_and_eoa_shortening() {
             empty_target,
         )
         .unwrap()
+        .unwrap()
         .into_parts();
     assert_eq!(placed_at, Some(empty_target.start()));
     assert_eq!(length, ext_len);
@@ -528,6 +534,7 @@ fn recycled_tail_layout_enforces_target_capacity_and_eoa_shortening() {
     let beyond = empty_target.end().checked_add(128).unwrap();
     let (_, _, placed_at, length, eoa) = empty_engine
         .recycled_tail_layout(beyond, &empty_returned, &[], ext_len, empty_target)
+        .unwrap()
         .unwrap()
         .into_parts();
     assert_eq!(placed_at, Some(empty_target.start()));

@@ -193,7 +193,8 @@ fn engine(page: u64, tail: PageType) -> (tempfile::TempDir, WriteEngine) {
         SessionSpace::from_strategy(Some(FileSpaceStrategy::Page), ByteLength::new(1), size);
     engine
         .space
-        .record_transition(tail, PageTransition::Unchanged);
+        .record_transition(tail, PageTransition::Unchanged)
+        .unwrap();
     engine
         .append(&vec![17; usize::try_from(page - 80).unwrap()])
         .unwrap();

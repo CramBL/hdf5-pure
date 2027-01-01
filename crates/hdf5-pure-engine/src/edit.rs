@@ -325,6 +325,7 @@ use hdf5_pure_space::__private as free_space;
 use hdf5_pure_space::__private::AllocationClass;
 #[cfg(doc)]
 use hdf5_pure_space::__private::FreeList;
+use hdf5_pure_space::__private::FreeListError;
 use hdf5_pure_space::__private::ReservationRequest;
 use hdf5_pure_space::__private::{
     Extent as FreeExtent, FreeClass, ManagerKind, PageTransition, PageType, SessionSpace,
@@ -1829,11 +1830,14 @@ impl WriteEngine {
         sections: impl IntoIterator<Item = (Option<ManagerKind>, FreeExtent)>,
     ) -> Result<SessionSpace, Error> {
         SessionSpace::from_persisted(Some(strategy), threshold, page_size, sections).map_err(
-            |error| {
-                FormatError::Internal(format!(
-                    "admitted free sections cannot form a free list: {error}"
-                ))
-                .into()
+            |error| match error {
+                FreeListError::Allocation(error) => error.into(),
+                error @ (FreeListError::Overlap { .. } | FreeListError::Unsorted { .. }) => {
+                    FormatError::Internal(format!(
+                        "admitted free sections cannot form a free list: {error}"
+                    ))
+                    .into()
+                }
             },
         )
     }
@@ -2419,7 +2423,7 @@ impl WriteEngine {
             self.space.page_padding(eoa)?
         {
             self.pad_page_extent(extent)?;
-            self.space.record_page_padding(transition);
+            self.space.record_page_padding(transition)?;
         }
         Ok(())
     }
@@ -2576,7 +2580,7 @@ impl WriteEngine {
         if let PageTransition::Pad { extent, .. } = transition {
             self.pad_page_extent(extent)?;
         }
-        self.space.record_transition(ty, transition);
+        self.space.record_transition(ty, transition)?;
         Ok(())
     }
 

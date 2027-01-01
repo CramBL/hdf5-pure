@@ -347,7 +347,7 @@ impl SingleIndex {
         self.record = Some(record);
         self.bytes = bytes;
         if let Some(allocation) = predecessor {
-            file.retire(RetiredChunk { allocation });
+            file.retire(RetiredChunk { allocation })?;
         }
         Ok(())
     }
