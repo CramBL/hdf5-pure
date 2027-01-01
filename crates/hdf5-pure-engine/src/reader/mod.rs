@@ -18,6 +18,7 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
+use hdf5_pure_core::ExternalLink;
 #[cfg(test)]
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
@@ -39,6 +40,7 @@ use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
+use hdf5_pure_core::SoftLink;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_core::VariableLengthType;
@@ -112,6 +114,7 @@ use crate::edit::PersistedFreeSpacePolicy;
 use crate::edit::StagedChild;
 use crate::edit::StagedKind;
 use crate::edit::StagedMeta;
+use crate::edit::StagedTarget;
 use crate::edit::SyncPolicy;
 use crate::edit::WriteEngine;
 use crate::element::H5Element;
@@ -1755,6 +1758,7 @@ impl FileInner {
                     creation,
                 ))))
             }
+            FoundObject::StagedSymbolicLink { path } => Err(Error::NotCommitted(path.to_string())),
             FoundObject::Stored { at, header } => {
                 Self::open_stored_object(file, section, at, header, path.cloned(), || {
                     Error::UnknownObjectKind(reported())
@@ -2341,12 +2345,14 @@ impl File {
         })
     }
 
-    /// Report whether this file has structural edits staged but not yet applied
-    /// by [`commit`](Self::commit) — [`Dataset::write`]/`set_attr`/`remove_attr`,
-    /// [`Dataset::append_staged`], [`Group::create_group`]/`create_dataset`/
-    /// `delete`/`set_attr`/`remove_attr`, and [`copy`](Self::copy)/
-    /// [`copy_from`](Self::copy_from). Immediate [`Dataset::append`]s are never
-    /// staged and do not count. Always `false` for a read-only file.
+    /// Returns whether this file has structural edits staged for [`commit`](Self::commit).
+    ///
+    /// Staged edits include [`Dataset::write`], [`Dataset::set_attr`], [`Dataset::remove_attr`],
+    /// [`Dataset::append_staged`], [`Group::create_group`], [`Group::create_group_with`],
+    /// [`Group::create_dataset`], [`Group::create_soft_link`], [`Group::create_external_link`],
+    /// [`Group::delete`], [`Group::set_attr`], [`Group::remove_attr`], [`copy`](Self::copy), and
+    /// [`copy_from`](Self::copy_from). Immediate [`Dataset::append`] calls are never staged and
+    /// do not count. Always returns `false` for a read-only file.
     ///
     /// A `commit` that returns an error clears the staged edits, so this returns `false`
     /// afterwards, as it does after [`discard_staged_edits`](Self::discard_staged_edits).
@@ -2595,7 +2601,9 @@ impl File {
     ///
     /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution would follow more than 64 soft
-    /// links, and [`FormatError::ExternalLinkUnsupported`] for an external target.
+    /// links, [`FormatError::ExternalLinkUnsupported`] for an external target, and
+    /// [`Error::NotCommitted`] if `path` identifies or traverses a staged symbolic link before
+    /// [`File::commit`].
     pub fn dataset(&self, path: &str) -> Result<Dataset, Error> {
         self.dataset_with_options(path, DatasetAccessProperties::new())
     }
@@ -2632,6 +2640,7 @@ impl File {
                 path,
                 creation,
             )),
+            FoundObject::StagedSymbolicLink { path } => Err(Error::NotCommitted(path.to_string())),
             FoundObject::Stored { at, header } if header.has_message(MessageType::DATA_LAYOUT) => {
                 Ok(Dataset::new(
                     self.inner.clone(),
@@ -2666,7 +2675,9 @@ impl File {
     ///
     /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution would follow more than 64 soft
-    /// links, and [`FormatError::ExternalLinkUnsupported`] for an external target.
+    /// links, [`FormatError::ExternalLinkUnsupported`] for an external target, and
+    /// [`Error::NotCommitted`] if `path` identifies or traverses a staged symbolic link before
+    /// [`File::commit`].
     pub fn group(&self, path: &str) -> Result<Group, Error> {
         let path = ObjectPathBuf::parse(path)?;
         let found = self.inner.try_with_read_section(|section| {
@@ -2678,6 +2689,7 @@ impl File {
                 creation,
                 path,
             } => Ok(Group::pending(self.inner.clone(), path, creation)),
+            FoundObject::StagedSymbolicLink { path } => Err(Error::NotCommitted(path.to_string())),
             FoundObject::Stored { at, header } if header.is_group() => {
                 Ok(Group::new(self.inner.clone(), at, Some(path)))
             }
@@ -2712,7 +2724,8 @@ impl File {
     ///
     /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution follows more than 64 soft links,
-    /// and [`FormatError::ExternalLinkUnsupported`] for an external target. Returns
+    /// [`FormatError::ExternalLinkUnsupported`] for an external target, and [`Error::NotCommitted`]
+    /// if `path` identifies or traverses a staged symbolic link before [`File::commit`]. Returns
     /// [`Error::FileClosed`] if the file was closed with [`File::close`], and propagates
     /// [`Error::Format`] from reading or parsing object headers and messages.
     ///
@@ -3696,9 +3709,9 @@ impl fmt::Debug for Attribute {
 // Group handle
 // ---------------------------------------------------------------------------
 
-/// A group that exists only as a staged edit, handed to
-/// [`Group::create_group_with`]'s closure so a whole subtree — attributes,
-/// nested groups, datasets — can be described in one call.
+/// A group that exists only as a staged edit, passed to
+/// [`Group::create_group_with`]'s closure so a caller can stage attributes,
+/// nested groups, datasets, and symbolic links in one call.
 ///
 /// It is a convenience, not the only way in: [`Group::create_group`] and
 /// [`Group::create_group_with`] both return a live [`Group`] handle onto the
@@ -3800,6 +3813,97 @@ impl StagedGroup<'_> {
         self
     }
 
+    /// Stages a soft link to `target` in this group at `path`.
+    ///
+    /// The editor stores `target` without resolving it, so dangling soft links are permitted.
+    /// `path` follows the rules of [`create_group`](Self::create_group). If `path` has no link
+    /// name, contains a NUL byte, or collides with an existing link or staged creation, the
+    /// enclosing [`Group::create_group_with`] call returns [`Error::EditUnsupported`] or
+    /// [`FormatError::InvalidLinkName`] and rolls back everything staged in the closure.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_core::SoftLink;
+    /// # use hdf5_pure_engine::{File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("staged-soft-link.h5");
+    /// # let mut builder = FileBuilder::new();
+    /// # builder.create_dataset("values").with_data(&[1_i32, 2, 3]);
+    /// # builder.write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// let target = SoftLink::new("/values")?;
+    /// file.root().create_group_with("links", |group| {
+    ///     group.create_soft_link("alias", target);
+    /// })?;
+    /// file.commit()?;
+    /// file.close()?;
+    ///
+    /// let reopened = File::open(&path)?;
+    /// assert_eq!(reopened.dataset("links/alias")?.read::<i32>()?, [1, 2, 3]);
+    /// reopened.close()?;
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn create_soft_link(&mut self, path: &str, target: SoftLink) -> &mut Self {
+        let child = match self.child_path(path) {
+            Ok(child) => child,
+            Err(error) => {
+                self.ops.push(StagedOp::InvalidPath(error));
+                return self;
+            }
+        };
+        self.ops.push(StagedOp::CreateSoftLink {
+            path: child,
+            target,
+        });
+        self
+    }
+
+    /// Stages an external link to `target` in this group at `path`.
+    ///
+    /// The editor stores `target` without opening the external file. `path` follows the rules of
+    /// [`create_group`](Self::create_group). If `path` has no link name, contains a NUL byte, or
+    /// collides with an existing link or staged creation, the enclosing
+    /// [`Group::create_group_with`] call returns [`Error::EditUnsupported`] or
+    /// [`FormatError::InvalidLinkName`] and rolls back everything staged in the closure.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_core::{ExternalLink, LinkTarget};
+    /// # use hdf5_pure_engine::{File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("staged-external-link.h5");
+    /// # FileBuilder::new().write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// let target = ExternalLink::new("other.h5", "/values")?;
+    /// file.root().create_group_with("links", |group| {
+    ///     group.create_external_link("external", target.clone());
+    /// })?;
+    /// file.commit()?;
+    /// file.close()?;
+    ///
+    /// let reopened = File::open(&path)?;
+    /// let link = reopened.group("links")?.link("external")?.expect("link exists");
+    /// assert_eq!(link.target(), &LinkTarget::External(target));
+    /// reopened.close()?;
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn create_external_link(&mut self, path: &str, target: ExternalLink) -> &mut Self {
+        let child = match self.child_path(path) {
+            Ok(child) => child,
+            Err(error) => {
+                self.ops.push(StagedOp::InvalidPath(error));
+                return self;
+            }
+        };
+        self.ops.push(StagedOp::CreateExternalLink {
+            path: child,
+            target,
+        });
+        self
+    }
+
     fn child_path(&self, path: &str) -> Result<ObjectPathBuf, Error> {
         let relative = ObjectPath::parse(path)?;
         if relative.components().is_empty() {
@@ -3830,7 +3934,15 @@ enum StagedOp {
         /// closure staging many groups would otherwise pay its size per entry.
         builder: Box<DatasetBuilder>,
     },
+    CreateExternalLink {
+        path: ObjectPathBuf,
+        target: ExternalLink,
+    },
     CreateGroup(ObjectPathBuf),
+    CreateSoftLink {
+        path: ObjectPathBuf,
+        target: SoftLink,
+    },
     InvalidPath(Error),
     SetGroupAttr {
         path: ObjectPathBuf,
@@ -3849,10 +3961,14 @@ impl StagedOp {
                 session.stage_created_dataset(&path, *builder)?;
                 Ok(())
             }
+            Self::CreateExternalLink { path, target } => {
+                session.create_external_link(&path, target)
+            }
             Self::CreateGroup(path) => {
                 session.create_group(&path)?;
                 Ok(())
             }
+            Self::CreateSoftLink { path, target } => session.create_soft_link(&path, target),
             Self::InvalidPath(error) => Err(error),
             Self::SetGroupAttr { path, name, value } => session.set_group_attr(&path, &name, value),
         }
@@ -4068,8 +4184,10 @@ impl Group {
     /// Accepts a single link-name component, without `'/'`, and inspects the group's link metadata
     /// without opening the target object. Soft, external, and user-defined links, as well as hard
     /// links whose target address cannot be opened, are returned as [`Link`] values. Staged
-    /// creations visible in the same editing session are returned as hard links when no stored
-    /// link exists or when the staged creation replaces a deleted link.
+    /// groups and datasets visible in the same editing session are returned as hard links, and
+    /// staged soft and external links with their staged
+    /// [`LinkTarget`](hdf5_pure_core::LinkTarget), when no stored link exists or when the staged
+    /// creation replaces a deleted link.
     ///
     /// # Errors
     ///
@@ -4122,31 +4240,32 @@ impl Group {
                             && let Some(child) = child_path_of(Some(parent), leaf)
                             && let Some(staged) = section.staged_object(&child)
                         {
-                            if stored_group.is_none() || staged.replaces_link {
-                                return Ok(Some(links::staged_hard_link(link_name.clone())));
-                            }
-                            if let Some((_, header)) = &stored_group
+                            if !staged.replaces_link
+                                && let Some((_, header)) = &stored_group
                                 && let Some(stored) =
                                     section.find_group_link(header, link_name.as_bytes())?
                             {
                                 return Ok(Some(stored));
                             }
-                            return Ok(Some(links::staged_hard_link(link_name.clone())));
+                            return Ok(Some(links::staged_link(
+                                link_name.clone(),
+                                staged.target.to_link_target(),
+                            )));
                         }
                     }
-                    (None, Some((address, _))) => {
+                    (None, Some((address, header))) => {
                         let staged = section.staged_children_at(*address);
                         if let Some(child) = staged.iter().find(|c| c.name == name) {
-                            if child.replaces_link {
-                                return Ok(Some(links::staged_hard_link(link_name.clone())));
-                            }
-                            if let Some((_, header)) = &stored_group
+                            if !child.replaces_link
                                 && let Some(stored) =
                                     section.find_group_link(header, link_name.as_bytes())?
                             {
                                 return Ok(Some(stored));
                             }
-                            return Ok(Some(links::staged_hard_link(link_name.clone())));
+                            return Ok(Some(links::staged_link(
+                                link_name.clone(),
+                                child.target.to_link_target(),
+                            )));
                         }
                     }
                     (None, None) => {}
@@ -4399,9 +4518,10 @@ impl Group {
     ///
     /// Returns [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte,
     /// [`FormatError::PathNotFound`] if a component of `path` is missing or identifies a
-    /// user-defined link, [`Error::NotAGroup`] if an object along the way is not a group, and
-    /// [`Error::NotANamedDatatype`] if `path` identifies a staged creation or an object of another
-    /// kind, as `H5Topen` rejects one.
+    /// user-defined link, [`Error::NotAGroup`] if an object along the way is not a group,
+    /// [`Error::NotCommitted`] if `path` identifies or traverses a staged symbolic link before
+    /// [`File::commit`], and [`Error::NotANamedDatatype`] if `path` identifies a staged group or
+    /// dataset or a stored object of another kind, as `H5Topen` rejects one.
     ///
     /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded, also for
     /// an absolute `path`.
@@ -4424,7 +4544,7 @@ impl Group {
     /// # Errors
     ///
     /// Returns [`FormatError::InvalidLinkName`], [`FormatError::PathNotFound`],
-    /// [`Error::NotAGroup`], [`Error::NotANamedDatatype`],
+    /// [`Error::NotAGroup`], [`Error::NotCommitted`], [`Error::NotANamedDatatype`],
     /// and [`Error::CreationDiscarded`] on the terms [`named_datatype`](Self::named_datatype) sets
     /// out, and [`FormatError::UnexpectedEof`] for an Object Reference Count message too short to
     /// hold its count.
@@ -4453,6 +4573,9 @@ impl Group {
             match section
                 .find_object(child.as_ref(), || self.resolve_path_in(section, &relative))?
             {
+                FoundObject::StagedSymbolicLink { path } => {
+                    Err(Error::NotCommitted(path.to_string()))
+                }
                 FoundObject::Stored { header, .. } if header.is_named_datatype() => {
                     read(section, &header)
                 }
@@ -4660,7 +4783,9 @@ impl Group {
     ///
     /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution would follow more than 64 soft
-    /// links, and [`FormatError::ExternalLinkUnsupported`] for an external target.
+    /// links, [`FormatError::ExternalLinkUnsupported`] for an external target, and
+    /// [`Error::NotCommitted`] if `path` identifies or traverses a staged symbolic link before
+    /// [`File::commit`].
     ///
     /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded, also for
     /// an absolute `path`.
@@ -4698,6 +4823,7 @@ impl Group {
                 path,
                 creation,
             )),
+            FoundObject::StagedSymbolicLink { path } => Err(Error::NotCommitted(path.to_string())),
             FoundObject::Stored { at, header } if header.has_message(MessageType::DATA_LAYOUT) => {
                 Ok(Dataset::new(
                     self.file.clone(),
@@ -4730,7 +4856,9 @@ impl Group {
     ///
     /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution would follow more than 64 soft
-    /// links, and [`FormatError::ExternalLinkUnsupported`] for an external target.
+    /// links, [`FormatError::ExternalLinkUnsupported`] for an external target, and
+    /// [`Error::NotCommitted`] if `path` identifies or traverses a staged symbolic link before
+    /// [`File::commit`].
     ///
     /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded, also for
     /// an absolute `path`.
@@ -4743,6 +4871,7 @@ impl Group {
                 creation,
                 path,
             } => Ok(Self::pending(self.file.clone(), path, creation)),
+            FoundObject::StagedSymbolicLink { path } => Err(Error::NotCommitted(path.to_string())),
             FoundObject::Stored { at, header } if header.is_group() => {
                 Ok(Self::new(self.file.clone(), at, child))
             }
@@ -4771,7 +4900,8 @@ impl Group {
     ///
     /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution follows more than 64 soft links,
-    /// and [`FormatError::ExternalLinkUnsupported`] for an external target.
+    /// [`FormatError::ExternalLinkUnsupported`] for an external target, and [`Error::NotCommitted`]
+    /// if `path` identifies or traverses a staged symbolic link before [`File::commit`].
     ///
     /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded, also
     /// for an absolute `path`. Returns [`Error::StaleHandle`] if this handle was reached by
@@ -4928,7 +5058,7 @@ impl Group {
     /// [`File::commit`], and returns a handle to it.
     ///
     /// The handle addresses the new group straight away: further groups,
-    /// datasets, deletions and attributes can be staged through it, and
+    /// datasets, symbolic links, deletions, and attributes can be staged through it, and
     /// [`group`](Self::group) finds it by name from the same session. `path` may have several
     /// components, and every group above the new one has to be in the file already or
     /// staged in this session: `create_group("a/b")` with no `a` anywhere stages it, and the
@@ -4959,11 +5089,11 @@ impl Group {
     /// [`Error::EditUnsupported`] unless this
     /// session also deletes it — a [replacement](Self::delete) — since there
     /// would otherwise be no new object for the handle to address. A name this
-    /// session already staged a *dataset* at is refused for the same reason —
-    /// one name cannot mean two objects, and the handle would answer for
-    /// whichever was staged first — while staging the same group twice is
-    /// allowed and hands back another handle onto that one group, which is how
-    /// attributes and children are added to a group already staged.
+    /// session already staged a dataset or symbolic link at is rejected for the same
+    /// reason, because one name cannot mean two objects, and the handle would refer to
+    /// whichever was staged first. Staging the same group twice is
+    /// allowed and returns another handle onto that one group, allowing
+    /// attributes and children to be added to a group already staged.
     /// [`delete`](Self::delete) discards a staged creation, which frees the
     /// name for another.
     ///
@@ -4985,13 +5115,13 @@ impl Group {
     /// Returns the errors of [`set_attr`](Self::set_attr), checked for `path`,
     /// [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte, and
     /// [`Error::EditUnsupported`] if `path` has no link name or its name is taken by an existing
-    /// link or a staged dataset.
+    /// link, a staged dataset, or a staged symbolic link.
     pub fn create_group(&self, path: &str) -> Result<Self, Error> {
         self.create_group_with(path, |_| {})
     }
 
     /// Creates a subgroup at `path` within this group, configuring it through
-    /// `build` (attributes, nested groups and datasets), staged until
+    /// `build` (attributes, nested groups, datasets, and symbolic links), staged until
     /// [`File::commit`], and returns a handle to it.
     ///
     /// The closure describes a whole subtree in one call, which is what makes it
@@ -5157,6 +5287,96 @@ impl Group {
             child,
             creation,
         ))
+    }
+
+    /// Stages a soft link to `target` at `path` within this group for the next [`File::commit`].
+    ///
+    /// The editor stores `target` without resolving it, so dangling soft links are permitted.
+    /// `path` may have several components or begin with `/`, which stages the link from the root
+    /// group, on the terms [`create_group`](Self::create_group) sets out. Deleting an existing
+    /// link in the same commit replaces it, and [`delete`](Self::delete) discards an uncommitted
+    /// link.
+    ///
+    /// Before [`File::commit`], [`link`](Self::link), [`links`](Self::links), and
+    /// [`links_in_order`](Self::links_in_order) return the staged link.
+    /// [`dataset`](Self::dataset), [`group`](Self::group), [`object`](Self::object), and
+    /// [`named_datatype`](Self::named_datatype) return [`Error::NotCommitted`] for paths that
+    /// identify or traverse it.
+    ///
+    /// Requires a read-write file (`File::open_rw`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ReadOnly`] if the file is read-only or the handle has no path,
+    /// [`Error::FileClosed`] if the file has been closed, [`Error::SwmrStagedUnsupported`] if the
+    /// file is a SWMR writer, or [`Error::CreationDiscarded`] if this handle's staged creation was
+    /// discarded.
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::InvalidLinkName`] if any component of `path`
+    /// contains a NUL byte, and [`Error::EditUnsupported`] if `path` has no link name, traverses a
+    /// staged symbolic link, identifies a path with staged children, collides with an existing link or
+    /// staged creation, or overlaps a live [`BufferedAppender`] or [`OwnedBufferedAppender`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_core::SoftLink;
+    /// # use hdf5_pure_engine::{File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("soft-link.h5");
+    /// # let mut builder = FileBuilder::new();
+    /// # builder.create_dataset("values").with_data(&[1_i32, 2, 3]);
+    /// # builder.write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// file.root().create_soft_link("alias", SoftLink::new("/values")?)?;
+    /// file.commit()?;
+    /// file.close()?;
+    ///
+    /// let reopened = File::open(&path)?;
+    /// assert_eq!(reopened.dataset("alias")?.read::<i32>()?, [1, 2, 3]);
+    /// reopened.close()?;
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn create_soft_link(&self, path: &str, target: SoftLink) -> Result<(), Error> {
+        self.with_child_session(path, |session, child| {
+            session.create_soft_link(child, target)
+        })
+    }
+
+    /// Stages an external link to `target` at `path` within this group for the next [`File::commit`].
+    ///
+    /// The editor stores `target` without opening the external file. See
+    /// [`create_soft_link`](Self::create_soft_link) for path rules, replacement, and visibility
+    /// before [`File::commit`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`create_soft_link`](Self::create_soft_link).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_core::{ExternalLink, LinkTarget};
+    /// # use hdf5_pure_engine::{File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("external-link.h5");
+    /// # FileBuilder::new().write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// let target = ExternalLink::new("other.h5", "/values")?;
+    /// file.root().create_external_link("external", target.clone())?;
+    /// file.commit()?;
+    /// file.close()?;
+    ///
+    /// let reopened = File::open(&path)?;
+    /// let link = reopened.root().link("external")?.expect("link exists");
+    /// assert_eq!(link.target(), &LinkTarget::External(target));
+    /// reopened.close()?;
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn create_external_link(&self, path: &str, target: ExternalLink) -> Result<(), Error> {
+        self.with_child_session(path, |session, child| {
+            session.create_external_link(child, target)
+        })
     }
 
     /// Deletes the object at `path` from this group, staged until
@@ -5405,8 +5625,9 @@ impl Group {
             staged_kind,
             |name, at, header| select(at, header).map(|member| (name, Member::Stored(member))),
             |child| {
+                let name = child.name;
                 (
-                    child.name,
+                    name,
                     Member::Staged(Box::new(StagedMember {
                         path: child.path,
                         creation: child.creation,
@@ -5420,7 +5641,7 @@ impl Group {
         &self,
         staged_kind: Option<StagedKind>,
         select_stored: impl FnMut(String, Resolution, ObjectHeader) -> Option<M>,
-        map_staged: impl FnMut(StagedChild) -> M,
+        map_staged: impl FnMut(StagedNamedMember) -> M,
     ) -> Result<Vec<M>, Error> {
         #[cfg(feature = "fs")]
         if self.file.backend_kind == BackendKind::Swmr {
@@ -5480,14 +5701,14 @@ struct Children {
     revisions: Revisions,
     addresses: AddressMap,
     entries: Vec<GroupEntry>,
-    staged: StagedChildren,
+    staged: Vec<StagedNamedMember>,
 }
 
 impl Children {
     fn into_members<M>(
         self,
         mut select_stored: impl FnMut(String, Resolution, ObjectHeader) -> Option<M>,
-        map_staged: impl FnMut(StagedChild) -> M,
+        map_staged: impl FnMut(StagedNamedMember) -> M,
         parse_header: impl Fn(u64) -> Result<ObjectHeader, Error>,
     ) -> Result<Vec<M>, Error> {
         let mut members = Vec::new();
@@ -5516,6 +5737,9 @@ enum FoundObject {
         creation: CreationId,
         path: ObjectPathBuf,
     },
+    StagedSymbolicLink {
+        path: ObjectPathBuf,
+    },
     Stored {
         at: Resolution,
         header: ObjectHeader,
@@ -5530,6 +5754,12 @@ enum Member<T> {
 
 /// The path and creation identity of a staged child in a group listing.
 struct StagedMember {
+    path: ObjectPathBuf,
+    creation: CreationId,
+}
+
+struct StagedNamedMember {
+    name: String,
     path: ObjectPathBuf,
     creation: CreationId,
 }
@@ -5552,12 +5782,25 @@ fn staged_members(
     staged: StagedChildren,
     kind: StagedKind,
     entries: &[GroupEntry],
-) -> StagedChildren {
+) -> Vec<StagedNamedMember> {
     staged
         .into_iter()
-        .filter(|c| c.kind == kind)
-        // Either the file has no link of this name, or the commit removes it.
-        .filter(|c| c.replaces_link || !entries.iter().any(|e| e.name == c.name))
+        .filter_map(|child| {
+            let StagedTarget::Creation {
+                kind: child_kind,
+                creation,
+            } = child.target
+            else {
+                return None;
+            };
+            (child_kind == kind
+                && (child.replaces_link || !entries.iter().any(|e| e.name == child.name)))
+            .then_some(StagedNamedMember {
+                name: child.name,
+                path: child.path,
+                creation,
+            })
+        })
         .collect()
 }
 

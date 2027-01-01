@@ -7,6 +7,7 @@ use core::fmt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::ExternalLink;
+use hdf5_pure_core::LinkTarget;
 use hdf5_pure_core::SoftLink;
 use hdf5_pure_data::__private as data;
 use hdf5_pure_format::__private::AttributeMessage;
@@ -186,7 +187,17 @@ pub(crate) struct StagedSymbolicLink {
     pub(crate) target: StagedSymbolicTarget,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum StagedSymbolicTarget {
     External(ExternalLink),
     Soft(SoftLink),
+}
+
+impl StagedSymbolicTarget {
+    pub(crate) fn to_link_target(&self) -> LinkTarget {
+        match self {
+            Self::External(link) => LinkTarget::External(link.clone()),
+            Self::Soft(link) => LinkTarget::Soft(link.clone()),
+        }
+    }
 }

@@ -75,7 +75,7 @@ use super::object_header;
 use super::reservation::ReservationChoice;
 use super::reservation::ReservationPlan;
 use super::retirement::ChunkAllocation;
-use super::staging::{CreationId, StagedKind, StagedOp};
+use super::staging::{CreationId, CreationKind, StagedOp};
 use super::{AppendBuilder, AppendOptions, LOSSY_TAIL_REFUSAL, OhRegion, UNDEF, WriteEngine};
 use crate::attribute_request::PreparedAttributes;
 use crate::chunked_read;
@@ -136,7 +136,7 @@ impl WriteEngine {
         let Some((parent, leaf)) = path.split_leaf() else {
             return Err(Error::EditUnsupported("dataset path has an empty name"));
         };
-        self.refuse_creation_collision(path, StagedKind::Dataset)?;
+        self.refuse_creation_collision(path, CreationKind::Dataset)?;
         let fd = flatten_dataset(self.context.widths(), builder, leaf)?;
         let creation = self.creations.issue();
         self.staged.push_dataset(parent, fd, creation);

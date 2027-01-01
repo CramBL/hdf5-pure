@@ -371,7 +371,7 @@ use crate::source::SourceReader;
 use crate::type_builders::ObjectRefTarget;
 
 pub(crate) use self::staging::{
-    CreationId, CreationState, StagedChild, StagedKind, StagedMeta, StagedObject,
+    CreationId, CreationState, StagedChild, StagedKind, StagedMeta, StagedObject, StagedTarget,
 };
 
 use self::block::{BlockRequest, EncodingDependency, PlannedBlock};

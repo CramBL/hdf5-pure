@@ -14,7 +14,7 @@ use crate::PersistedFreeSpacePolicy;
 use crate::chunked_write::{FilterKind, FilterSpec};
 use crate::edit::AppendBuilder;
 use crate::edit::WriteEngine;
-use crate::edit::staging::StagedKind;
+use crate::edit::staging::{StagedKind, StagedTarget};
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::error::ResolveError;
@@ -211,7 +211,13 @@ fn staged_deletion_preserves_committed_visibility_until_replacement() {
     let staged = e
         .staged_object(&ObjectPathBuf::parse("existing").unwrap())
         .unwrap();
-    assert_eq!(staged.kind, StagedKind::Dataset);
+    assert!(matches!(
+        staged.target,
+        StagedTarget::Creation {
+            kind: StagedKind::Dataset,
+            ..
+        }
+    ));
     assert!(staged.replaces_link, "the same commit removes the link");
     assert_eq!(
         e.staged_dataset_meta(&ObjectPathBuf::parse("existing").unwrap())
@@ -785,13 +791,19 @@ fn i32_dataset(data: &[i32]) -> DatasetBuilder {
 
 fn kind(e: &WriteEngine, path: &str) -> Option<StagedKind> {
     e.staged_object(&ObjectPathBuf::parse(path).unwrap())
-        .map(|o| o.kind)
+        .and_then(|o| match o.target {
+            StagedTarget::Creation { kind, .. } => Some(kind),
+            StagedTarget::SymbolicLink(_) => None,
+        })
 }
 
 fn child_names(e: &WriteEngine, parent: &str) -> Vec<(String, StagedKind)> {
     e.staged_children(&ObjectPathBuf::parse(parent).unwrap())
         .into_iter()
-        .map(|c| (c.name, c.kind))
+        .filter_map(|c| match c.target {
+            StagedTarget::Creation { kind, .. } => Some((c.name, kind)),
+            StagedTarget::SymbolicLink(_) => None,
+        })
         .collect()
 }
 

@@ -8,8 +8,17 @@ use core::mem;
 
 use hdf5_pure_core::__private::DataspaceExt as _;
 use hdf5_pure_core::Datatype;
+use hdf5_pure_core::ExternalLink;
+use hdf5_pure_core::LinkTarget;
 use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_core::SoftLink;
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::BorrowedBody;
+use hdf5_pure_format::__private::MessageFilter;
+use hdf5_pure_metadata::__private::group::v1 as group_v1;
+use hdf5_pure_metadata::__private::group::v2 as group_v2;
+use hdf5_pure_metadata::__private::object_header;
 
 pub(super) use self::identity::CreationRegistry;
 pub(crate) use self::identity::{CreationId, CreationState};
@@ -23,7 +32,8 @@ use crate::error::Error;
 use crate::layout_info::{ChunkIndex, ContiguousStorage, Layout};
 use crate::link_phase_change::LinkPhaseChange;
 use crate::object_path::{ObjectPathBuf, PathComponentBuf};
-use crate::source::OriginalSource as _;
+use crate::source::{OriginalSource as _, SourceReader};
+use crate::type_builders::StagedSymbolicTarget;
 
 mod identity;
 
@@ -65,7 +75,7 @@ impl WriteEngine {
             return Err(Error::EditUnsupported("cannot create the root group"));
         }
         self.refuse_if_claimed(path)?;
-        self.refuse_creation_collision(path, StagedKind::Group)?;
+        self.refuse_creation_collision(path, CreationKind::Group)?;
         let creation = match self.staged.creation_at(path) {
             Some((_, repeated)) => repeated,
             None => self.creations.issue(),
@@ -77,6 +87,42 @@ impl WriteEngine {
             link_creation_order: CreationOrder::Untracked,
         });
         Ok(creation)
+    }
+
+    pub(crate) fn create_soft_link(
+        &mut self,
+        path: &ObjectPathBuf,
+        target: SoftLink,
+    ) -> Result<(), Error> {
+        self.create_symbolic_link(path, StagedSymbolicTarget::Soft(target))
+    }
+
+    pub(crate) fn create_external_link(
+        &mut self,
+        path: &ObjectPathBuf,
+        target: ExternalLink,
+    ) -> Result<(), Error> {
+        self.create_symbolic_link(path, StagedSymbolicTarget::External(target))
+    }
+
+    fn create_symbolic_link(
+        &mut self,
+        path: &ObjectPathBuf,
+        target: StagedSymbolicTarget,
+    ) -> Result<(), Error> {
+        let Some((parent, name)) = path.split_leaf() else {
+            return Err(Error::EditUnsupported(
+                "cannot create a symbolic link at the root group",
+            ));
+        };
+        self.refuse_if_claimed(path)?;
+        self.refuse_creation_collision(path, CreationKind::SymbolicLink)?;
+        self.staged.push_symbolic_link(StagedSymbolicLink {
+            parent,
+            name,
+            target,
+        });
+        Ok(())
     }
 
     /// Stages link removal or discards an uncommitted creation at `path`.
@@ -98,12 +144,15 @@ impl WriteEngine {
             ));
         }
         self.refuse_if_claimed(path)?;
-        if self.staged.dataset_at(path).is_some() || self.staged.has_group_at(path) {
+        if self.staged.dataset_at(path).is_some()
+            || self.staged.has_group_at(path)
+            || self.staged.has_symbolic_link_at(path)
+        {
             self.refuse_mid_batch()?;
             self.creations.discard(self.staged.creations_under(path));
             self.staged.discard_creations_at(path);
             // An existing deletion remains pending after its replacement is discarded.
-            if self.staged.deletes_cover(path) || !self.path_in_file(path) {
+            if self.staged.deletes_cover(path) || !self.link_in_file(path) {
                 return Ok(());
             }
         }
@@ -157,15 +206,31 @@ impl WriteEngine {
         if path.is_empty() {
             return None;
         }
-        let (kind, creation) = self.staged.creation_at(path)?;
+        let target = self.staged.target_at(path)?;
         let replaces_link = self.staged.deletes_hand_over(path);
-        if !replaces_link && self.path_in_file(path) {
+        if !replaces_link && self.link_in_file(path) {
             return None;
         }
         Some(StagedObject {
-            kind,
+            target,
             replaces_link,
-            creation,
+        })
+    }
+
+    pub(crate) fn staged_symbolic_link_ancestor(
+        &self,
+        path: &ObjectPathBuf,
+    ) -> Option<ObjectPathBuf> {
+        if self.staged.symbolic_links.is_empty() {
+            return None;
+        }
+        (1..path.len()).find_map(|depth| {
+            let ancestor = path.prefix(depth);
+            matches!(
+                self.staged_object(&ancestor).map(|staged| staged.target),
+                Some(StagedTarget::SymbolicLink(_))
+            )
+            .then_some(ancestor)
         })
     }
 
@@ -225,7 +290,7 @@ impl WriteEngine {
         })
     }
 
-    /// Returns direct staged children in group order, followed by dataset order.
+    /// Returns direct staged children in group, dataset, and symbolic-link order.
     ///
     /// Each kind preserves staging order, with repeated child names included once. The caller
     /// merges these children with committed links using [`StagedChild::replaces_link`].
@@ -254,9 +319,11 @@ impl WriteEngine {
                     out.push(StagedChild {
                         name: name.to_owned(),
                         path: group.path.clone(),
-                        kind: StagedKind::Group,
+                        target: StagedTarget::Creation {
+                            kind: StagedKind::Group,
+                            creation: group.creation,
+                        },
                         replaces_link: base_deleted || deleted_here.contains(name),
-                        creation: group.creation,
                     });
                 }
             }
@@ -267,9 +334,22 @@ impl WriteEngine {
                 out.push(StagedChild {
                     name: name.to_owned(),
                     path: staged.parent.join(&staged.dataset.name),
-                    kind: StagedKind::Dataset,
+                    target: StagedTarget::Creation {
+                        kind: StagedKind::Dataset,
+                        creation: staged.creation,
+                    },
                     replaces_link: base_deleted || deleted_here.contains(name),
-                    creation: staged.creation,
+                });
+            }
+        }
+        for link in &self.staged.symbolic_links {
+            let name = link.name.as_str();
+            if link.parent == *parent && seen.insert(name) {
+                out.push(StagedChild {
+                    name: name.to_owned(),
+                    path: link.parent.join(&link.name),
+                    target: StagedTarget::SymbolicLink(link.target.clone()),
+                    replaces_link: base_deleted || deleted_here.contains(name),
                 });
             }
         }
@@ -306,9 +386,11 @@ impl WriteEngine {
                 out.push(StagedChild {
                     name: leaf.as_str().to_owned(),
                     path: group.path.clone(),
-                    kind: StagedKind::Group,
+                    target: StagedTarget::Creation {
+                        kind: StagedKind::Group,
+                        creation: group.creation,
+                    },
                     replaces_link: self.staged.deletes_hand_over(&group.path),
-                    creation: group.creation,
                 });
             }
         }
@@ -320,9 +402,24 @@ impl WriteEngine {
                 out.push(StagedChild {
                     name: name.to_owned(),
                     path,
-                    kind: StagedKind::Dataset,
+                    target: StagedTarget::Creation {
+                        kind: StagedKind::Dataset,
+                        creation: staged.creation,
+                    },
                     replaces_link,
-                    creation: staged.creation,
+                });
+            }
+        }
+        for link in &self.staged.symbolic_links {
+            let name = link.name.as_str();
+            if parent_matches(&link.parent) && seen.insert(name) {
+                let path = link.parent.join(&link.name);
+                let replaces_link = self.staged.deletes_hand_over(&path);
+                out.push(StagedChild {
+                    name: name.to_owned(),
+                    path,
+                    target: StagedTarget::SymbolicLink(link.target.clone()),
+                    replaces_link,
                 });
             }
         }
@@ -359,21 +456,32 @@ impl WriteEngine {
     pub(super) fn refuse_creation_collision(
         &self,
         path: &ObjectPathBuf,
-        kind: StagedKind,
+        kind: CreationKind,
     ) -> Result<(), Error> {
         if path.is_empty() {
             return Ok(());
         }
+        if self.staged.has_symbolic_link_ancestor(path) {
+            return Err(Error::EditUnsupported(
+                "cannot stage a child under a staged symbolic link",
+            ));
+        }
+        if kind == CreationKind::SymbolicLink && self.staged.has_creation_descendant(path) {
+            return Err(Error::EditUnsupported(
+                "cannot stage a symbolic link at a path that already has staged children",
+            ));
+        }
         // Check staged collisions even when a deletion permits replacing the committed link.
         if self.staged.dataset_at(path).is_some()
-            || (kind == StagedKind::Dataset && self.staged.has_group_at(path))
+            || self.staged.has_symbolic_link_at(path)
+            || (kind != CreationKind::Group && self.staged.has_group_at(path))
         {
             return Err(Error::EditUnsupported(
                 "this session already stages an object with this name in the target group\n\
                  HINT: delete it to discard that creation before staging another in its place",
             ));
         }
-        if self.staged.deletes_hand_over(path) || !self.path_in_file(path) {
+        if self.staged.deletes_hand_over(path) || !self.link_in_file(path) {
             return Ok(());
         }
         Err(Error::EditUnsupported(
@@ -381,35 +489,54 @@ impl WriteEngine {
         ))
     }
 
-    /// Returns whether `path` resolves in the committed file image.
-    ///
-    /// Resolution uses a borrowed slice when the backing provides one. Read or resolution
-    /// errors are reported as `false`.
-    fn path_in_file(&self, path: &ObjectPathBuf) -> bool {
+    fn link_in_file(&self, path: &ObjectPathBuf) -> bool {
+        let Some((parent, leaf)) = path.split_leaf() else {
+            return false;
+        };
         let source = self.opened_source();
         let physical = source.physical_view();
-        match physical.resident() {
-            Some(bytes) => hdf5_pure_metadata::__private::group::v2::resolve_path_any_from_bytes(
-                bytes,
-                AccessMode::ReadWrite,
-                self.context.superblock(),
-                self.context.widths(),
-                &path.as_path(),
+        let superblock = self.context.superblock();
+        let Ok(parent_addr) = group_v2::resolve_path_any(
+            physical,
+            AccessMode::ReadWrite,
+            superblock,
+            &parent.as_path(),
+        ) else {
+            return false;
+        };
+        let mut keep_link_messages = |msg_type: MessageType, _: BorrowedBody<'_>| {
+            matches!(
+                msg_type,
+                MessageType::SYMBOL_TABLE | MessageType::LINK_INFO | MessageType::LINK
             )
-            .is_ok(),
-            None => hdf5_pure_metadata::__private::group::v2::resolve_path_any(
+        };
+        let Ok(header) = object_header::parse_from_source_filtered(
+            &SourceReader::new(&source),
+            AccessMode::ReadWrite,
+            parent_addr,
+            self.context.widths(),
+            self.context.address_map().effective_base(),
+            MessageFilter::Only(&mut keep_link_messages),
+        ) else {
+            return false;
+        };
+        let k = group_v1::group_leaf_node_k(superblock);
+        matches!(
+            group_v2::find_group_link(
                 physical,
                 AccessMode::ReadWrite,
-                self.context.superblock(),
-                &path.as_path(),
-            )
-            .is_ok(),
-        }
+                &header,
+                k,
+                leaf.as_str().as_bytes(),
+            ),
+            Ok(Some(_))
+        )
     }
 
-    /// Returns whether a group or dataset creation is staged.
     pub(crate) fn has_staged_creations(&self) -> bool {
-        !self.staged.groups.is_empty() || !self.staged.datasets.is_empty()
+        !self.staged.groups.is_empty()
+            || !self.staged.datasets.is_empty()
+            || !self.staged.symbolic_links.is_empty()
     }
 }
 
@@ -440,6 +567,7 @@ pub(super) struct StagedEdits {
     /// Full dataset paths and elements to append after the committed values.
     appends: Vec<StagedEntry<AppendBuilder>>,
     groups: Vec<StagedGroupCreation>,
+    symbolic_links: Vec<StagedSymbolicLink>,
     group_attrs: Vec<(ObjectPathBuf, AttrOp)>,
     dataset_attrs: Vec<(ObjectPathBuf, AttrOp)>,
     deletes: Vec<ObjectPathBuf>,
@@ -447,10 +575,7 @@ pub(super) struct StagedEdits {
     copies: Vec<(ObjectPathBuf, ObjectPathBuf)>,
     /// Destination paths and subtrees read from another file at staging.
     cross_copies: Vec<(ObjectPathBuf, CopyTree)>,
-    /// Full dataset creation paths mapped to their first positions in [`Self::datasets`].
-    dataset_at: BTreeMap<ObjectPathBuf, usize>,
-    /// Full group creation paths mapped to their first positions in [`Self::groups`].
-    group_at: BTreeMap<ObjectPathBuf, usize>,
+    creation_at: BTreeMap<ObjectPathBuf, StagedIndex>,
 }
 
 impl StagedEdits {
@@ -517,6 +642,10 @@ impl StagedEdits {
         &self.groups
     }
 
+    pub(super) fn symbolic_links(&self) -> &[StagedSymbolicLink] {
+        &self.symbolic_links
+    }
+
     /// Returns group attribute operations with their target paths, in staging order.
     pub(super) fn group_attrs(&self) -> &[(ObjectPathBuf, AttrOp)] {
         &self.group_attrs
@@ -562,6 +691,10 @@ impl StagedEdits {
         self.push(StagedOp::CreateGroup(group));
     }
 
+    fn push_symbolic_link(&mut self, link: StagedSymbolicLink) {
+        self.push(StagedOp::CreateSymbolicLink(link));
+    }
+
     /// Records one typed operation and updates any creation index.
     pub(super) fn push(&mut self, operation: StagedOp) {
         match operation {
@@ -572,9 +705,9 @@ impl StagedEdits {
             StagedOp::CopyObject(src, dst) => self.copies.push((src, dst)),
             StagedOp::CopyObjectFrom(dst, tree) => self.cross_copies.push((dst, tree)),
             StagedOp::CreateDataset(parent, dataset, creation) => {
-                self.dataset_at
+                self.creation_at
                     .entry(parent.join(&dataset.name))
-                    .or_insert(self.datasets.len());
+                    .or_insert(StagedIndex::Dataset(self.datasets.len()));
                 self.datasets.push(StagedDataset {
                     parent,
                     dataset,
@@ -582,10 +715,16 @@ impl StagedEdits {
                 });
             }
             StagedOp::CreateGroup(group) => {
-                self.group_at
+                self.creation_at
                     .entry(group.path.clone())
-                    .or_insert(self.groups.len());
+                    .or_insert(StagedIndex::Group(self.groups.len()));
                 self.groups.push(group);
+            }
+            StagedOp::CreateSymbolicLink(link) => {
+                self.creation_at
+                    .entry(link.parent.join(&link.name))
+                    .or_insert(StagedIndex::SymbolicLink(self.symbolic_links.len()));
+                self.symbolic_links.push(link);
             }
             StagedOp::DeleteObject(path) => self.deletes.push(path),
             StagedOp::EditDatasetAttribute(path, operation) => {
@@ -613,14 +752,23 @@ impl StagedEdits {
                 staged.parent.join(&staged.dataset.name)
             };
             // Repeated creations keep the index of their first occurrence.
-            if self.dataset_at.get(&key) == Some(&i) {
-                self.dataset_at.remove(&key);
+            if self.creation_at.get(&key) == Some(&StagedIndex::Dataset(i)) {
+                self.creation_at.remove(&key);
             }
         }
         for i in mark.groups..self.groups.len() {
             let key = self.groups[i].path.clone();
-            if self.group_at.get(&key) == Some(&i) {
-                self.group_at.remove(&key);
+            if self.creation_at.get(&key) == Some(&StagedIndex::Group(i)) {
+                self.creation_at.remove(&key);
+            }
+        }
+        for i in mark.symbolic_links..self.symbolic_links.len() {
+            let key = {
+                let link = &self.symbolic_links[i];
+                link.parent.join(&link.name)
+            };
+            if self.creation_at.get(&key) == Some(&StagedIndex::SymbolicLink(i)) {
+                self.creation_at.remove(&key);
             }
         }
         let StagedMark {
@@ -628,6 +776,7 @@ impl StagedEdits {
             writes,
             appends,
             groups,
+            symbolic_links,
             group_attrs,
             dataset_attrs,
             deletes,
@@ -638,6 +787,7 @@ impl StagedEdits {
         self.writes.truncate(writes);
         self.appends.truncate(appends);
         self.groups.truncate(groups);
+        self.symbolic_links.truncate(symbolic_links);
         self.group_attrs.truncate(group_attrs);
         self.dataset_attrs.truncate(dataset_attrs);
         self.deletes.truncate(deletes);
@@ -653,40 +803,32 @@ impl StagedEdits {
 
     /// Removes creations and edits at or below `path`, preserving staged deletions.
     ///
-    /// Returns whether any dataset or group creation was removed. Indexes are rebuilt after
-    /// removing a creation because subsequent vector positions may have changed.
-    fn discard_creations_at(&mut self, path: &ObjectPathBuf) -> bool {
-        let before = {
-            let Self {
-                datasets,
-                writes,
-                appends,
-                groups,
-                group_attrs,
-                dataset_attrs,
-                deletes,
-                copies,
-                cross_copies,
-                dataset_at: _,
-                group_at: _,
-            } = self;
-            let before = datasets.len() + groups.len();
-            datasets.retain(|staged| !path.covers_child(&staged.parent, &staged.dataset.name));
-            writes.retain(|entry| !entry.path.starts_with(path));
-            appends.retain(|entry| !entry.path.starts_with(path));
-            groups.retain(|group| !group.path.starts_with(path));
-            group_attrs.retain(|(p, _)| !p.starts_with(path));
-            dataset_attrs.retain(|(p, _)| !p.starts_with(path));
-            copies.retain(|(_, dst)| !dst.starts_with(path));
-            cross_copies.retain(|(dst, _)| !dst.starts_with(path));
-            let _ = &deletes;
-            before
-        };
-        let discarded = self.datasets.len() + self.groups.len() < before;
-        if discarded {
-            self.reindex();
-        }
-        discarded
+    /// Rebuilds creation indexes because subsequent vector positions may have changed.
+    fn discard_creations_at(&mut self, path: &ObjectPathBuf) {
+        let Self {
+            datasets,
+            writes,
+            appends,
+            groups,
+            symbolic_links,
+            group_attrs,
+            dataset_attrs,
+            deletes,
+            copies,
+            cross_copies,
+            creation_at: _,
+        } = self;
+        datasets.retain(|staged| !path.covers_child(&staged.parent, &staged.dataset.name));
+        writes.retain(|entry| !entry.path.starts_with(path));
+        appends.retain(|entry| !entry.path.starts_with(path));
+        groups.retain(|group| !group.path.starts_with(path));
+        symbolic_links.retain(|link| !path.covers_child(&link.parent, &link.name));
+        group_attrs.retain(|(p, _)| !p.starts_with(path));
+        dataset_attrs.retain(|(p, _)| !p.starts_with(path));
+        copies.retain(|(_, dst)| !dst.starts_with(path));
+        cross_copies.retain(|(dst, _)| !dst.starts_with(path));
+        let _ = &deletes;
+        self.reindex();
     }
 
     /// Rebuilds creation indexes from the staged vectors, preserving each first occurrence.
@@ -696,23 +838,29 @@ impl StagedEdits {
             writes: _,
             appends: _,
             groups,
+            symbolic_links,
             group_attrs: _,
             dataset_attrs: _,
             deletes: _,
             copies: _,
             cross_copies: _,
-            dataset_at,
-            group_at,
+            creation_at,
         } = self;
-        dataset_at.clear();
-        group_at.clear();
+        creation_at.clear();
         for (i, staged) in datasets.iter().enumerate() {
-            dataset_at
+            creation_at
                 .entry(staged.parent.join(&staged.dataset.name))
-                .or_insert(i);
+                .or_insert(StagedIndex::Dataset(i));
         }
         for (i, group) in groups.iter().enumerate() {
-            group_at.entry(group.path.clone()).or_insert(i);
+            creation_at
+                .entry(group.path.clone())
+                .or_insert(StagedIndex::Group(i));
+        }
+        for (i, link) in symbolic_links.iter().enumerate() {
+            creation_at
+                .entry(link.parent.join(&link.name))
+                .or_insert(StagedIndex::SymbolicLink(i));
         }
     }
 
@@ -725,19 +873,20 @@ impl StagedEdits {
             writes,
             appends,
             groups,
+            symbolic_links,
             group_attrs,
             dataset_attrs,
             deletes,
             copies,
             cross_copies,
-            dataset_at: _,
-            group_at: _,
+            creation_at: _,
         } = self;
         StagedMark {
             datasets: datasets.len(),
             writes: writes.len(),
             appends: appends.len(),
             groups: groups.len(),
+            symbolic_links: symbolic_links.len(),
             group_attrs: group_attrs.len(),
             dataset_attrs: dataset_attrs.len(),
             deletes: deletes.len(),
@@ -769,31 +918,96 @@ impl StagedEdits {
 
     /// Returns the kind and identity of the creation staged at `path`.
     fn creation_at(&self, path: &ObjectPathBuf) -> Option<(StagedKind, CreationId)> {
-        if let Some(i) = self.dataset_position(path) {
-            return Some((StagedKind::Dataset, self.datasets.get(i)?.creation));
+        match *self.creation_at.get(path)? {
+            StagedIndex::Dataset(i) => {
+                let staged = self.datasets.get(i)?;
+                path.covers_child(&staged.parent, &staged.dataset.name)
+                    .then_some((StagedKind::Dataset, staged.creation))
+            }
+            StagedIndex::Group(i) => {
+                let group = self.groups.get(i)?;
+                (group.path == *path).then_some((StagedKind::Group, group.creation))
+            }
+            StagedIndex::SymbolicLink(_) => None,
         }
-        let group = self.groups.get(*self.group_at.get(path)?)?;
-        (group.path == *path).then_some((StagedKind::Group, group.creation))
+    }
+
+    fn target_at(&self, path: &ObjectPathBuf) -> Option<StagedTarget> {
+        match *self.creation_at.get(path)? {
+            StagedIndex::Dataset(i) => {
+                let staged = self.datasets.get(i)?;
+                path.covers_child(&staged.parent, &staged.dataset.name)
+                    .then_some(StagedTarget::Creation {
+                        kind: StagedKind::Dataset,
+                        creation: staged.creation,
+                    })
+            }
+            StagedIndex::Group(i) => {
+                let group = self.groups.get(i)?;
+                (group.path == *path).then_some(StagedTarget::Creation {
+                    kind: StagedKind::Group,
+                    creation: group.creation,
+                })
+            }
+            StagedIndex::SymbolicLink(i) => {
+                let link = self.symbolic_links.get(i)?;
+                path.covers_child(&link.parent, &link.name)
+                    .then(|| StagedTarget::SymbolicLink(link.target.clone()))
+            }
+        }
     }
 
     /// Returns whether a staged creation exists at `path` or any of its ancestors.
     fn has_creation_along(&self, path: &ObjectPathBuf) -> bool {
-        (1..=path.len()).any(|depth| self.creation_at(&path.prefix(depth)).is_some())
+        (1..=path.len()).any(|depth| self.creation_at.contains_key(&path.prefix(depth)))
+    }
+
+    fn has_symbolic_link_ancestor(&self, path: &ObjectPathBuf) -> bool {
+        !self.symbolic_links.is_empty()
+            && (1..path.len()).any(|depth| self.has_symbolic_link_at(&path.prefix(depth)))
+    }
+
+    fn has_creation_descendant(&self, path: &ObjectPathBuf) -> bool {
+        self.groups
+            .iter()
+            .any(|group| group.path.len() > path.len() && group.path.starts_with(path))
+            || self
+                .datasets
+                .iter()
+                .any(|staged| staged.parent.starts_with(path))
+            || self
+                .symbolic_links
+                .iter()
+                .any(|link| link.parent.starts_with(path))
     }
 
     /// Returns whether the indexed group position contains `path`.
     fn has_group_at(&self, path: &ObjectPathBuf) -> bool {
-        match self.group_at.get(path) {
-            Some(&i) => self.groups.get(i).is_some_and(|group| group.path == *path),
-            None => false,
-        }
+        matches!(
+            self.creation_at.get(path),
+            Some(&StagedIndex::Group(i))
+                if self.groups.get(i).is_some_and(|group| group.path == *path)
+        )
+    }
+
+    pub(super) fn has_symbolic_link_at(&self, path: &ObjectPathBuf) -> bool {
+        matches!(
+            self.creation_at.get(path),
+            Some(&StagedIndex::SymbolicLink(i))
+                if self
+                    .symbolic_links
+                    .get(i)
+                    .is_some_and(|link| path.covers_child(&link.parent, &link.name))
+        )
     }
 
     /// Returns a dataset's indexed position after checking its stored path.
     ///
     /// An out-of-range or mismatched index produces `None`.
     fn dataset_position(&self, path: &ObjectPathBuf) -> Option<usize> {
-        let i = *self.dataset_at.get(path)?;
+        let StagedIndex::Dataset(i) = *self.creation_at.get(path)? else {
+            return None;
+        };
         let staged = self.datasets.get(i)?;
         path.covers_child(&staged.parent, &staged.dataset.name)
             .then_some(i)
@@ -830,6 +1044,19 @@ pub(super) struct StagedGroupCreation {
     pub(super) link_creation_order: CreationOrder,
 }
 
+pub(super) struct StagedSymbolicLink {
+    pub(super) parent: ObjectPathBuf,
+    pub(super) name: PathComponentBuf,
+    pub(super) target: StagedSymbolicTarget,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum CreationKind {
+    Dataset,
+    Group,
+    SymbolicLink,
+}
+
 /// The object kind of a pending creation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum StagedKind {
@@ -839,14 +1066,30 @@ pub(crate) enum StagedKind {
     Group,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum StagedTarget {
+    Creation {
+        kind: StagedKind,
+        creation: CreationId,
+    },
+    SymbolicLink(StagedSymbolicTarget),
+}
+
+impl StagedTarget {
+    pub(crate) fn to_link_target(&self) -> LinkTarget {
+        match self {
+            Self::Creation { .. } => LinkTarget::Hard,
+            Self::SymbolicLink(target) => target.to_link_target(),
+        }
+    }
+}
+
 /// A pending creation visible at a path through [`WriteEngine::staged_object`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StagedObject {
-    /// The kind of the pending creation.
-    pub(crate) kind: StagedKind,
+    pub(crate) target: StagedTarget,
     /// Whether staged deletions permit replacement of a committed link at this path.
     pub(crate) replaces_link: bool,
-    pub(crate) creation: CreationId,
 }
 
 /// A direct child to merge into a group's committed listing.
@@ -855,11 +1098,9 @@ pub(crate) struct StagedChild {
     pub(crate) name: String,
     /// The root-relative path of the child.
     pub(crate) path: ObjectPathBuf,
-    /// The kind of the pending creation.
-    pub(crate) kind: StagedKind,
+    pub(crate) target: StagedTarget,
     /// Whether the caller must replace the committed child with this creation.
     pub(crate) replaces_link: bool,
-    pub(crate) creation: CreationId,
 }
 
 /// Metadata copied from a prepared dataset creation for pending-handle queries.
@@ -933,10 +1174,18 @@ pub(super) enum StagedOp {
     /// The parent group path and prepared dataset, whose name is its final path component.
     CreateDataset(ObjectPathBuf, FlatDataset, CreationId),
     CreateGroup(StagedGroupCreation),
+    CreateSymbolicLink(StagedSymbolicLink),
     DeleteObject(ObjectPathBuf),
     EditDatasetAttribute(ObjectPathBuf, AttrOp),
     EditGroupAttribute(ObjectPathBuf, AttrOp),
     WriteDataset(ObjectPathBuf, ValueOverwrite),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StagedIndex {
+    Dataset(usize),
+    Group(usize),
+    SymbolicLink(usize),
 }
 
 /// Operation counts recorded before an append-only staging batch.
@@ -946,6 +1195,7 @@ struct StagedMark {
     writes: usize,
     appends: usize,
     groups: usize,
+    symbolic_links: usize,
     group_attrs: usize,
     dataset_attrs: usize,
     deletes: usize,
