@@ -11,6 +11,9 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Breaking changes
 
+- `MetadataBytes::into_vec`, `AttrValue::to_i64s`, and the other allocating `AttrValue` numeric
+  accessors are now fallible and report allocation failures as errors
+  ([#1833](https://github.com/hdf5-pure/hdf5-pure/pull/1833)).
 - `FileBuilder::create_group` and related group, attribute, and committed-datatype builder methods
   no longer return a detached builder, `Result`, or `()`, and `FinishedGroup` and `add_group`
   are removed
