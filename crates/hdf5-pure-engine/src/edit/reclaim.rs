@@ -17,6 +17,7 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
+use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DataspaceFormatExt as _;
@@ -27,6 +28,7 @@ use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_metadata::__private::AddressMap;
 #[cfg(test)]
 use hdf5_pure_metadata::__private::ObjectId;
+use hdf5_pure_metadata::__private::attribute;
 use hdf5_pure_metadata::__private::chunk_index;
 use hdf5_pure_metadata::__private::fractal_heap_storage;
 use hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapAllocation;
@@ -38,6 +40,7 @@ use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageClassEvidence;
 use hdf5_pure_space::__private::PageType;
 
+use super::committed_datatypes::{self, RecordCommittedDatatypeRef};
 use super::group;
 use super::object_header::ObjectHeaderChunks;
 use super::{OhRegion, WriteEngine};
@@ -53,6 +56,7 @@ pub(super) mod test_util;
 pub(super) struct DyingObject {
     pub(super) spans: Vec<(FileRange, FreeClass)>,
     pub(super) child_hard_links: Vec<PhysicalAddress>,
+    pub(super) committed_datatype_refs: Vec<PhysicalAddress>,
 }
 
 struct ChunkedStorageParts {
@@ -127,7 +131,7 @@ impl WriteEngine {
 
         let opened = self.opened_source();
         let stored = opened.physical_view().stored();
-        let index = hdf5_pure_metadata::__private::attribute::collect_dense_attribute_index_storage_extents(
+        let index = attribute::collect_dense_attribute_index_storage_extents(
             &stored,
             &attr_info,
             self.widths(),
@@ -293,13 +297,47 @@ impl WriteEngine {
         let mut repeated_link_info = false;
         let mut link_info_range = None;
         let mut compact_children = Vec::new();
+        let mut committed_datatype_refs = Vec::new();
+        let mut attribute_info_range = None;
+        let mut repeated_attribute_info = false;
         let mut has_external_storage = false;
         let mut layout_msg = None;
         let mut dataspace_msg = None;
+        let mut non_shared_datatype_count = 0usize;
         let mut only_empty_group_messages = true;
+        let mut only_committed_datatype_messages = true;
         let mut pos = 0;
 
         while let Some(record) = region.next_record(pos)? {
+            match committed_datatypes::inspect_record_committed_datatype(
+                record.msg_type(),
+                record.flags(),
+                record.body(),
+                widths,
+            )? {
+                RecordCommittedDatatypeRef::None
+                | RecordCommittedDatatypeRef::SharedNonDatatypeObjectHeader => {}
+                RecordCommittedDatatypeRef::Referenced(address) => {
+                    committed_datatype_refs.push(base.to_physical(address)?);
+                }
+                RecordCommittedDatatypeRef::UndefinedTarget(address) => {
+                    return Err(FormatError::DefinedAddressIsUndefined {
+                        address: address.get(),
+                        offset_size: widths.offsets.get(),
+                    }
+                    .into());
+                }
+                RecordCommittedDatatypeRef::UninspectableShared => {
+                    return Err(Error::EditUnsupported(
+                        "a dying object has a shared header message whose committed-datatype \
+                         references cannot be verified",
+                    ));
+                }
+                RecordCommittedDatatypeRef::UnknownNonShared => {
+                    only_empty_group_messages = false;
+                    only_committed_datatype_messages = false;
+                }
+            }
             match record.msg_type() {
                 MessageType::SYMBOL_TABLE => {
                     if !record.flags().difference(MessageFlags::CONSTANT).is_empty() {
@@ -311,12 +349,14 @@ impl WriteEngine {
                     if symbol_table_range.replace(record.body_range()).is_some() {
                         repeated_symbol_table = true;
                     }
+                    only_committed_datatype_messages = false;
                 }
                 MessageType::LINK_INFO => {
                     has_modern_group = true;
                     if link_info_range.replace(record.body_range()).is_some() {
                         repeated_link_info = true;
                     }
+                    only_committed_datatype_messages = false;
                 }
                 MessageType::LINK => {
                     has_modern_group = true;
@@ -332,32 +372,66 @@ impl WriteEngine {
                         }
                         compact_children.push(base.to_physical(target)?);
                     }
+                    only_committed_datatype_messages = false;
                 }
-                MessageType::GROUP_INFO => has_modern_group = true,
+                MessageType::GROUP_INFO => {
+                    has_modern_group = true;
+                    only_committed_datatype_messages = false;
+                }
                 MessageType::EXTERNAL_DATA_FILES => {
                     has_external_storage = true;
                     only_empty_group_messages = false;
+                    only_committed_datatype_messages = false;
                 }
                 MessageType::DATA_LAYOUT => {
                     layout_msg = Some(record.body_range());
                     only_empty_group_messages = false;
+                    only_committed_datatype_messages = false;
                 }
                 MessageType::DATASPACE => {
                     if !record.flags().is_shared() {
                         dataspace_msg = Some(record.body_range());
                     }
                     only_empty_group_messages = false;
+                    only_committed_datatype_messages = false;
+                }
+                MessageType::DATATYPE => {
+                    only_empty_group_messages = false;
+                    if record.flags().is_shared() {
+                        only_committed_datatype_messages = false;
+                    } else {
+                        non_shared_datatype_count += 1;
+                    }
+                }
+                MessageType::ATTRIBUTE_INFO => {
+                    if record.flags().is_shared() {
+                        return Err(Error::EditUnsupported(
+                            "a dying object has a shared attribute-info message whose \
+                             committed-datatype references cannot be verified",
+                        ));
+                    }
+                    if attribute_info_range.replace(record.body_range()).is_some() {
+                        repeated_attribute_info = true;
+                    }
                 }
                 MessageType::NIL
-                | MessageType::FILTER_PIPELINE
                 | MessageType::ATTRIBUTE
                 | MessageType::OBJECT_HEADER_CONTINUATION
                 | MessageType::OBJECT_MODIFICATION_TIME
-                | MessageType::ATTRIBUTE_INFO
                 | MessageType::OBJECT_REFERENCE_COUNT => {}
-                _ => only_empty_group_messages = false,
+                _ => {
+                    only_empty_group_messages = false;
+                    only_committed_datatype_messages = false;
+                }
             }
             pos = record.range().end;
+        }
+
+        if !repeated_attribute_info && let Some(attr_info_range) = attribute_info_range {
+            self.collect_dense_committed_datatype_refs(
+                &region[attr_info_range],
+                &mut committed_datatype_refs,
+            )?;
         }
 
         let header_spans = chunks.spans();
@@ -413,6 +487,7 @@ impl WriteEngine {
             return Ok(DyingObject {
                 spans,
                 child_hard_links,
+                committed_datatype_refs,
             });
         }
 
@@ -474,6 +549,7 @@ impl WriteEngine {
             return Ok(DyingObject {
                 spans,
                 child_hard_links,
+                committed_datatype_refs,
             });
         }
 
@@ -481,11 +557,15 @@ impl WriteEngine {
             return Ok(DyingObject {
                 spans: Vec::new(),
                 child_hard_links: Vec::new(),
+                committed_datatype_refs,
             });
         }
 
         let Some(layout_range) = layout_msg else {
-            let spans = if !region.is_v1() && only_empty_group_messages {
+            let is_reclaimable_empty_v2_group = !region.is_v1() && only_empty_group_messages;
+            let is_reclaimable_committed_datatype =
+                non_shared_datatype_count == 1 && only_committed_datatype_messages;
+            let spans = if is_reclaimable_empty_v2_group || is_reclaimable_committed_datatype {
                 let mut spans = self.object_header_free_spans(&header_spans)?;
                 if let Some(attrs) = self.dense_attribute_storage_spans(region, &header_spans) {
                     spans.extend(attrs);
@@ -497,6 +577,7 @@ impl WriteEngine {
             return Ok(DyingObject {
                 spans,
                 child_hard_links: Vec::new(),
+                committed_datatype_refs,
             });
         };
         let attr_spans = self.dense_attribute_storage_spans(region, &header_spans);
@@ -505,6 +586,7 @@ impl WriteEngine {
             return Ok(DyingObject {
                 spans: Vec::new(),
                 child_hard_links: Vec::new(),
+                committed_datatype_refs,
             });
         };
         let spans = match parsed_layout.into_value().into_layout() {
@@ -537,6 +619,7 @@ impl WriteEngine {
                     return Ok(DyingObject {
                         spans: Vec::new(),
                         child_hard_links: Vec::new(),
+                        committed_datatype_refs,
                     });
                 };
                 let Ok(dataspace) =
@@ -545,6 +628,7 @@ impl WriteEngine {
                     return Ok(DyingObject {
                         spans: Vec::new(),
                         child_hard_links: Vec::new(),
+                        committed_datatype_refs,
                     });
                 };
                 let Some(storage) = self
@@ -558,6 +642,7 @@ impl WriteEngine {
                     return Ok(DyingObject {
                         spans: Vec::new(),
                         child_hard_links: Vec::new(),
+                        committed_datatype_refs,
                     });
                 };
                 let mut spans = self.object_header_free_spans(&header_spans)?;
@@ -572,7 +657,71 @@ impl WriteEngine {
         Ok(DyingObject {
             spans,
             child_hard_links: Vec::new(),
+            committed_datatype_refs,
         })
+    }
+
+    fn collect_dense_committed_datatype_refs(
+        &self,
+        info_bytes: &[u8],
+        committed_datatype_refs: &mut Vec<PhysicalAddress>,
+    ) -> Result<(), Error> {
+        let widths = self.context.widths();
+        let base = self.context.address_map();
+        let Ok(parsed_info) = AttributeInfoMessage::decode_prefix(info_bytes, widths.offsets)
+        else {
+            return Ok(());
+        };
+        let info = parsed_info.into_value();
+        let Some(heap_addr) = info.fractal_heap_address() else {
+            return Ok(());
+        };
+        let mut dense_refs = Vec::new();
+        let mut inspect_error = None;
+        let walk_result = attribute::visit_dense_attribute_messages_from_source(
+            &self.opened_source().physical_view().stored(),
+            AccessMode::ReadWrite,
+            &info,
+            heap_addr,
+            widths,
+            None,
+            |_| true,
+            |data, _creation_index| {
+                let result = (|| -> Result<(), FormatError> {
+                    if let Some(shared_ref) =
+                        AttributeMessage::shared_datatype_reference(data, widths)?
+                        && let Some(target) = shared_ref.object_header_address()
+                    {
+                        if target.is_undefined(widths.offsets) {
+                            return Err(FormatError::DefinedAddressIsUndefined {
+                                address: target.get(),
+                                offset_size: widths.offsets.get(),
+                            });
+                        }
+                        dense_refs.push(base.to_physical(target)?);
+                    }
+                    Ok(())
+                })();
+                if let Err(err) = result {
+                    inspect_error = Some(err);
+                    return Err(FormatError::Internal(
+                        "dense attribute inspection stopped on error".into(),
+                    ));
+                }
+                Ok(())
+            },
+        );
+        if let Some(err) = inspect_error {
+            return Err(err.into());
+        }
+        match walk_result {
+            Ok(()) => committed_datatype_refs.extend(dense_refs),
+            Err(err @ (FormatError::Source(_) | FormatError::UnsupportedSohmReference)) => {
+                return Err(err.into());
+            }
+            Err(_) => {}
+        }
+        Ok(())
     }
 
     /// Returns independently classified object-header chunks at their physical offsets.

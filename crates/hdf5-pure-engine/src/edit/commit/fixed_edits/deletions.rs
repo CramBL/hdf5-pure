@@ -77,10 +77,11 @@ pub(in crate::edit) fn plan_deleted_subtrees<'a>(
         let DyingObject {
             spans,
             child_hard_links,
+            committed_datatype_refs,
         } = engine.collect_dying_object_storage(&chunks, &region)?;
         dying_objects.insert(addr);
         dying_spans.extend(spans);
-        for child in child_hard_links {
+        for child in child_hard_links.into_iter().chain(committed_datatype_refs) {
             decrement_target(
                 engine,
                 child,

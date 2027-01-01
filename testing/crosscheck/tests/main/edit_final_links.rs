@@ -131,7 +131,7 @@ fn final_link_commits_reuse_the_original_contiguous_allocation_after_reopen(
 #[rstest]
 #[case::direct(false)]
 #[case::containing_group(true)]
-fn unused_named_datatype_unlinks_retain_storage_and_apply_other_count_updates(
+fn unused_named_datatype_unlinks_reclaim_storage_and_apply_other_count_updates(
     #[case] containing_group: bool,
 ) {
     let session = Session::Fsm;
@@ -187,15 +187,9 @@ fn unused_named_datatype_unlinks_retain_storage_and_apply_other_count_updates(
     assert!(!file.has_staged_edits());
     assert_eq!(file.root().named_datatype_references("used").unwrap(), 3);
     for extent in &extents {
-        assert_extent(&file, &(extent.start().get()..extent.end().get()), false);
+        assert_extent(&file, &(extent.start().get()..extent.end().get()), true);
     }
     file.close().unwrap();
-    let after = fs::read(&path).unwrap();
-    for extent in &extents {
-        let start = usize::try_from(extent.start().get()).unwrap();
-        let end = usize::try_from(extent.end().get()).unwrap();
-        assert_eq!(&after[start..end], &before[start..end]);
-    }
     let native = libhdf5::File::open(&path).unwrap();
     if containing_group {
         absence::assert_libhdf5_absent(&native.group("links").unwrap_err(), "links");
@@ -230,9 +224,15 @@ fn unused_named_datatype_unlinks_retain_storage_and_apply_other_count_updates(
         }
     );
     native.close().unwrap();
+    oracle::assert_persisted_sections(&path);
+    let reopened = fs::read(&path).unwrap();
     let file = session.open(&path);
     for extent in &extents {
-        assert_extent(&file, &(extent.start().get()..extent.end().get()), false);
+        assert_extent_free_or_persisted_metadata(
+            &file,
+            &reopened,
+            &(extent.start().get()..extent.end().get()),
+        );
     }
     assert_eq!(file.root().named_datatype_references("used").unwrap(), 3);
     assert_eq!(

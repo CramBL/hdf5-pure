@@ -5,15 +5,12 @@ use alloc::collections::btree_map::Entry;
 use core::marker::PhantomData;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::MessageType;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DatatypeLocation;
-use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::SharedMessageRef;
 
 use super::CopyTree;
+use crate::edit::committed_datatypes::{self, RecordCommittedDatatypeRef};
 use crate::edit::object_header;
 use crate::error::{Error, FormatError};
 
@@ -60,37 +57,20 @@ impl CopyTree {
                 .next_message(region, pos)
                 .map_err(object_header::record_error)?
             {
-                if !record.msg_type().is_known() {
-                    return Ok(None);
-                }
-                let reference = match record.msg_type() {
-                    MessageType::DATATYPE if record.flags().is_shared() => {
-                        Some(SharedMessageRef::decode_prefix(record.body(), widths)?.into_value())
+                match committed_datatypes::inspect_record_committed_datatype(
+                    record.msg_type(),
+                    record.flags(),
+                    record.body(),
+                    widths,
+                )? {
+                    RecordCommittedDatatypeRef::None => {}
+                    RecordCommittedDatatypeRef::Referenced(address) => {
+                        add_user(&mut users, address)?;
                     }
-                    MessageType::ATTRIBUTE if record.flags().is_shared() => return Ok(None),
-                    MessageType::ATTRIBUTE => {
-                        AttributeMessage::shared_datatype_reference(record.body(), widths)?
-                    }
-                    _ if record.flags().is_shared() => {
-                        if SharedMessageRef::decode_prefix(record.body(), widths)?
-                            .into_value()
-                            .object_header_address()
-                            .is_some()
-                        {
-                            return Ok(None);
-                        }
-                        None
-                    }
-                    _ => None,
-                };
-                if let Some(address) = reference
-                    .as_ref()
-                    .and_then(SharedMessageRef::object_header_address)
-                {
-                    if address.is_undefined(widths.offsets) {
-                        return Ok(None);
-                    }
-                    add_user(&mut users, address)?;
+                    RecordCommittedDatatypeRef::SharedNonDatatypeObjectHeader
+                    | RecordCommittedDatatypeRef::UndefinedTarget(_)
+                    | RecordCommittedDatatypeRef::UninspectableShared
+                    | RecordCommittedDatatypeRef::UnknownNonShared => return Ok(None),
                 }
                 pos = record.body_range().end;
             }

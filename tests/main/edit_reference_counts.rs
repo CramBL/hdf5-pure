@@ -389,7 +389,7 @@ enum CopyCountRoute {
 #[rstest]
 #[case::direct(false)]
 #[case::containing_group(true)]
-fn unlinking_retained_objects_preserves_their_allocations_and_heap_roots(
+fn unlinking_committed_datatypes_reclaims_headers_and_preserves_heap_roots(
     #[case] containing_group: bool,
     #[values(Some(1), None)] count: Option<u32>,
 ) {
@@ -438,25 +438,27 @@ fn unlinking_retained_objects_preserves_their_allocations_and_heap_roots(
     assert!(file.root().groups().unwrap().is_empty());
     assert!(file.root().named_datatypes().unwrap().is_empty());
     let sections = file.reusable_free_sections().unwrap();
-    for extent in [collection..heap_end, header..header_end] {
-        assert!(
-            sections.sections().iter().all(|section| {
-                section.end_address().get() <= extent.start || section.address().get() >= extent.end
-            }),
-            "{sections:?}"
-        );
-    }
+    assert!(
+        sections.sections().iter().all(|section| {
+            section.end_address().get() <= collection || section.address().get() >= heap_end
+        }),
+        "{sections:?}"
+    );
+    assert!(
+        sections.sections().iter().any(|section| {
+            section.address().get() <= header && section.end_address().get() >= header_end
+        }),
+        "expected reclaimed committed datatype header {header}..{header_end} in {sections:?}"
+    );
     assert_eq!(
         file.dataset("survivor").unwrap().read::<i32>().unwrap(),
         [11]
     );
     file.close().unwrap();
     let after = std::fs::read(&path).unwrap();
-    for extent in [collection..heap_end, header..header_end] {
-        let start = usize::try_from(extent.start).unwrap();
-        let end = usize::try_from(extent.end).unwrap();
-        assert_eq!(&after[start..end], &before[start..end]);
-    }
+    let start = usize::try_from(collection).unwrap();
+    let end = usize::try_from(heap_end).unwrap();
+    assert_eq!(&after[start..end], &before[start..end]);
     let file = File::open_rw(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), ["survivor"]);
     assert!(file.root().groups().unwrap().is_empty());
