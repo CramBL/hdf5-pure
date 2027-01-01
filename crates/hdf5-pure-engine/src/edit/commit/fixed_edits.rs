@@ -50,7 +50,7 @@ use crate::edit::object_header::fixed_v2_counts::{
 };
 use crate::edit::object_header::{self, ObjectHeaderChunks, OhRegion, TimestampUpdate};
 use crate::edit::reclaim;
-use crate::edit::staging::{StagedDataset, StagedEdits, StagedFixedPayloads};
+use crate::edit::staging::{StagedDataset, StagedEdits, StagedFixedPayloads, StagedGroupCreation};
 use crate::edit::{
     AppendBuilder, REFERENCE_INTO_RECLAIMED_SPACE, REFERENCE_TO_A_MOVED_OBJECT, UNDEF, WriteEngine,
 };
@@ -654,7 +654,7 @@ enum DryRunLayout<'a> {
 }
 
 struct GroupedStagedOps<'a> {
-    new_groups: BTreeSet<ObjectPathBuf>,
+    new_groups: BTreeMap<ObjectPathBuf, &'a StagedGroupCreation>,
     new_group_attrs: BTreeMap<ObjectPathBuf, Vec<&'a AttrOp>>,
     same_file_copies: Vec<CopyTree>,
     planned_copies: Vec<PlannedCopy>,
@@ -999,7 +999,7 @@ impl WriteEngine {
         let creations = PlannedCreations::plan(
             self,
             &CreationPlanInputs {
-                new_group_paths: &new_groups,
+                new_groups: &new_groups,
                 new_group_attrs: &new_group_attrs,
                 datasets: self.staged.datasets(),
                 copies: &planned_copies,
@@ -2593,8 +2593,8 @@ impl WriteEngine {
         &'a self,
         opened: &OpenedSource<'_>,
     ) -> Result<GroupedStagedOps<'a>, Error> {
-        for path in self.staged.groups() {
-            if path.is_empty() {
+        for group in self.staged.groups() {
+            if group.path.is_empty() {
                 return Err(Error::EditUnsupported("cannot create the root group"));
             }
         }
@@ -2642,12 +2642,12 @@ impl WriteEngine {
             }
         }
 
-        let mut new_groups: BTreeSet<ObjectPathBuf> = BTreeSet::new();
+        let mut new_groups: BTreeMap<ObjectPathBuf, &'a StagedGroupCreation> = BTreeMap::new();
         let mut copy_destinations: BTreeSet<ObjectPathBuf> = BTreeSet::new();
         let mut add_targets: Vec<ObjectPathBuf> = Vec::new();
-        for path in self.staged.groups() {
-            new_groups.insert(path.clone());
-            add_targets.push(path.clone());
+        for group in self.staged.groups() {
+            new_groups.entry(group.path.clone()).or_insert(group);
+            add_targets.push(group.path.clone());
         }
         for StagedDataset {
             parent,
@@ -2727,7 +2727,7 @@ impl WriteEngine {
                 leaf: leaf.clone(),
                 id,
             });
-            if !new_groups.contains(&parent) {
+            if !new_groups.contains_key(&parent) {
                 let parent_addr =
                     resolve_cached_path(&mut path_addresses, &parent, opened, superblock, widths)?;
                 let entry = existing_groups.entry(parent_addr).or_default();
@@ -2750,7 +2750,7 @@ impl WriteEngine {
                 leaf: leaf.clone(),
                 id: CopyId::CrossFile(index),
             });
-            if !new_groups.contains(&parent) {
+            if !new_groups.contains_key(&parent) {
                 let parent_addr =
                     resolve_cached_path(&mut path_addresses, &parent, opened, superblock, widths)?;
                 let entry = existing_groups.entry(parent_addr).or_default();
@@ -2759,11 +2759,11 @@ impl WriteEngine {
             }
         }
 
-        for path in &new_groups {
+        for path in new_groups.keys() {
             let Some((parent, leaf)) = path.split_leaf() else {
                 return Err(Error::EditUnsupported("cannot create the root group"));
             };
-            if new_groups.contains(&parent) {
+            if new_groups.contains_key(&parent) {
                 continue;
             }
             let addr =
@@ -2779,7 +2779,7 @@ impl WriteEngine {
             ..
         } in self.staged.datasets()
         {
-            if new_groups.contains(parent) {
+            if new_groups.contains_key(parent) {
                 continue;
             }
             let addr =
@@ -2801,7 +2801,7 @@ impl WriteEngine {
                 resolve_cached_path(&mut path_addresses, &parent, opened, superblock, widths)?;
             let entry = existing_groups.entry(addr).or_default();
             entry.paths.insert(parent);
-            if !new_groups.contains(deleted)
+            if !new_groups.contains_key(deleted)
                 && self.staged.dataset_at(deleted).is_none()
                 && !copy_destinations.contains(deleted)
             {
@@ -2811,7 +2811,7 @@ impl WriteEngine {
         }
 
         for (path, op) in self.staged.group_attrs() {
-            if new_groups.contains(path) {
+            if new_groups.contains_key(path) {
                 new_group_attrs.entry(path.clone()).or_default().push(op);
                 continue;
             }

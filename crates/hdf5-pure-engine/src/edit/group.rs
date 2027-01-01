@@ -413,6 +413,7 @@ pub(super) const GROUP_INFO_BODY: [u8; 2] = GroupInfoMessage::DEFAULT_BODY;
 /// # Errors
 ///
 /// Propagates errors from [`OhRegion::push_message`].
+#[cfg(test)]
 pub(super) fn fresh_group_region(widths: FormatWidths) -> Result<OhRegion, FormatError> {
     fresh_group_region_with_properties(widths, LinkPhaseChange::default(), CreationOrder::Untracked)
 }
