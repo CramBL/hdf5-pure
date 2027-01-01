@@ -58,6 +58,7 @@ mod edit_reference_counts;
 mod edit_second_layout;
 mod edit_space_accounting;
 mod edit_state_machine;
+mod edit_symbolic_links;
 mod edit_userblock;
 mod edit_userblock_chunked;
 mod edit_userblock_followups;
