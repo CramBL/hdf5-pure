@@ -56,8 +56,7 @@ use crate::edit::test_util as edit_test_util;
 use crate::edit::{AppendBuilder, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
-use crate::object_path::ObjectPathBuf;
-use crate::object_path::PathComponentBuf;
+use crate::object_path::{ObjectPathBuf, ObjectTarget, PathComponentBuf};
 use crate::source::BytesSource;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::MetadataCacheConfig;
@@ -686,4 +685,32 @@ fn preparation_error(widths: FormatWidths, builder: DatasetBuilder, overwrite: b
         panic!("the unrepresentable preparation must fail");
     };
     error
+}
+
+#[rstest]
+#[case::dataset(false)]
+#[case::attribute(true)]
+fn flatten_dataset_rejects_source_index_committed_datatype_target(#[case] attribute: bool) {
+    let mut builder = DatasetBuilder::new("values");
+    builder.with_data::<i32>(&[1]);
+    if attribute {
+        let message = type_builders::build_attr_message("a", &AttrValue::I32(1)).unwrap();
+        builder.set_attr_verbatim(message, Some(ObjectTarget::SourceIndex(0)));
+    } else {
+        builder.with_committed_datatype_target(ObjectTarget::SourceIndex(0));
+    }
+    let err = super::flatten_dataset(
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+        builder,
+        PathComponentBuf::new("values").unwrap(),
+    )
+    .err()
+    .expect("source-index target must be rejected");
+    let Error::Format(FormatError::Internal(reason)) = &err else {
+        panic!("expected FormatError::Internal, got {err:?}");
+    };
+    assert_eq!(reason, "a source object index reaches a path writer");
 }
