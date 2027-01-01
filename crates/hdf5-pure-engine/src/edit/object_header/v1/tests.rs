@@ -192,6 +192,7 @@ fn v1_attributes_stay_compact_beyond_eight_and_reject_oversized_or_attribute_inf
         .map(|index| AttrOp::Set {
             name: alloc::format!("attr_{index:02}"),
             value: AttrValue::U32(index),
+            committed_datatype: None,
         })
         .collect();
     let op_refs: Vec<&AttrOp> = ops.iter().collect();
@@ -219,6 +220,7 @@ fn v1_attributes_stay_compact_beyond_eight_and_reject_oversized_or_attribute_inf
     let oversized = AttrOp::Set {
         name: "huge".into(),
         value: AttrValue::U8Array(vec![0u8; OBJECT_HEADER_V1_MESSAGE_BODY_MAX]),
+        committed_datatype: None,
     };
     let err = attributes::plan_attr_ops_with_target(&opened, &region, &[&oversized], None)
         .err()
@@ -238,6 +240,7 @@ fn v1_attributes_stay_compact_beyond_eight_and_reject_oversized_or_attribute_inf
     let small = AttrOp::Set {
         name: "a".into(),
         value: AttrValue::U32(1),
+        committed_datatype: None,
     };
     let err = attributes::plan_attr_ops_with_target(&opened, &with_info, &[&small], None)
         .err()

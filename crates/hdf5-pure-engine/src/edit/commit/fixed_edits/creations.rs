@@ -4,17 +4,19 @@ use core::cmp::Reverse;
 
 use hdf5_pure_core::{PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 
 use super::InvalidatedAddresses;
 use crate::creation_order::CreationOrder;
-use crate::edit::attributes::{self, AttrOp, EditedAttrs};
+use crate::edit::attributes::EditedAttrs;
+use crate::edit::committed_datatypes::PlannedCommittedDatatype;
 use crate::edit::copy::CopyTree;
 use crate::edit::dataset::FlatDataset;
 use crate::edit::group::{self, LinkCreationOrder, PreparedLinkRecord};
 use crate::edit::object_header::{self, OhRegion, TimestampUpdate};
-use crate::edit::staging::{StagedDataset, StagedSymbolicLink};
+use crate::edit::staging::{StagedCommittedDatatype, StagedDataset, StagedSymbolicLink};
 use crate::edit::{UNDEF, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::link_phase_change::LinkPhaseChange;
@@ -115,6 +117,7 @@ pub(super) struct PlannedGroupSpec {
 }
 
 pub(super) struct PlannedCreations {
+    committed_datatypes: Vec<PlannedCommittedDatatype>,
     placement_order: Vec<ObjectPathBuf>,
     new_groups: BTreeMap<ObjectPathBuf, NewGroupPlan>,
     copies_by_parent: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, CopyId)>>,
@@ -174,9 +177,9 @@ impl ChildLink<'_> {
 #[derive(Clone, Copy)]
 pub(super) struct CreationPlanInputs<'a> {
     pub(super) new_groups: &'a BTreeMap<ObjectPathBuf, PlannedGroupSpec>,
-    pub(super) new_group_attrs: &'a BTreeMap<ObjectPathBuf, Vec<&'a AttrOp>>,
     pub(super) datasets: &'a [StagedDataset],
     pub(super) symbolic_links: &'a [StagedSymbolicLink],
+    pub(super) staged_committed_datatypes: &'a [StagedCommittedDatatype],
     pub(super) copies: &'a [PlannedCopy],
     pub(super) modified_existing_paths: &'a BTreeSet<ObjectPathBuf>,
     pub(super) relocating_existing_paths: &'a BTreeSet<ObjectPathBuf>,
@@ -188,18 +191,20 @@ pub(super) struct CreationPlanInputs<'a> {
 
 impl PlannedCreations {
     pub(super) fn is_empty(&self) -> bool {
-        self.placement_order.is_empty()
+        self.placement_order.is_empty() && self.committed_datatypes.is_empty()
     }
 
     pub(super) fn plan(
         engine: &WriteEngine,
         inputs: &CreationPlanInputs<'_>,
+        mut preplanned_new_group_attrs: BTreeMap<ObjectPathBuf, (OhRegion, EditedAttrs)>,
+        committed_datatypes: Vec<PlannedCommittedDatatype>,
     ) -> Result<Self, Error> {
         let CreationPlanInputs {
             new_groups: staged_groups,
-            new_group_attrs,
             datasets,
             symbolic_links,
+            staged_committed_datatypes,
             copies,
             modified_existing_paths,
             relocating_existing_paths,
@@ -313,23 +318,38 @@ impl PlannedCreations {
             }
         }
 
+        for StagedCommittedDatatype {
+            parent,
+            name,
+            order,
+            ..
+        } in staged_committed_datatypes
+        {
+            if staged_groups.contains_key(parent) {
+                new_children_by_parent
+                    .entry(parent.clone())
+                    .or_default()
+                    .push(StagedChildLink {
+                        order: *order,
+                        link: ChildLink::Hard {
+                            path: parent.join(name),
+                            leaf: name.clone(),
+                        },
+                    });
+            }
+        }
+
         for (path, staged_group) in staged_groups {
-            let mut region = group::fresh_group_region_with_properties(
-                widths,
-                staged_group.link_phase_change,
-                staged_group.link_creation_order,
-            )?;
-            let attrs = if let Some(ops) = new_group_attrs.get(path) {
-                let edits = attributes::plan_attr_ops_with_target(
-                    &opened,
-                    &region,
-                    ops,
-                    engine.libver_target,
-                )?;
-                region = edits.region;
-                Some(edits.attrs)
-            } else {
-                None
+            let (region, attrs) = match preplanned_new_group_attrs.remove(path) {
+                Some((region, attrs)) => (region, Some(attrs)),
+                None => (
+                    group::fresh_group_region_with_properties(
+                        widths,
+                        staged_group.link_phase_change,
+                        staged_group.link_creation_order,
+                    )?,
+                    None,
+                ),
             };
 
             let mut children = new_children_by_parent.remove(path).unwrap_or_default();
@@ -387,7 +407,10 @@ impl PlannedCreations {
         }
 
         let mut references: BTreeMap<ObjectPathBuf, Vec<PreparedReference>> = BTreeMap::new();
-        let mut prior_paths: BTreeSet<ObjectPathBuf> = BTreeSet::new();
+        let mut prior_paths: BTreeSet<ObjectPathBuf> = committed_datatypes
+            .iter()
+            .map(|entry| entry.path.clone())
+            .collect();
         let mut fixed_prior_groups: BTreeSet<ObjectPathBuf> = BTreeSet::new();
 
         for key in &placement_order {
@@ -435,6 +458,7 @@ impl PlannedCreations {
         }
 
         Ok(Self {
+            committed_datatypes,
             placement_order,
             new_groups,
             copies_by_parent,
@@ -451,14 +475,28 @@ impl PlannedCreations {
         timestamp_update: TimestampUpdate,
     ) -> Result<BTreeMap<ObjectPathBuf, ObjectId>, Error> {
         let Self {
+            committed_datatypes,
             placement_order,
             mut new_groups,
             mut copies_by_parent,
             mut datasets_by_parent,
             mut references,
         } = self;
+        let widths = engine.context.widths();
         let base = engine.context.address_map();
         let mut placed_paths: BTreeMap<ObjectPathBuf, ObjectId> = BTreeMap::new();
+
+        for PlannedCommittedDatatype {
+            path,
+            datatype,
+            references,
+        } in committed_datatypes
+        {
+            let encoded = write::Datatype::new(&datatype, widths.offsets)?;
+            let oh = crate::file_writer::build_committed_datatype_oh(widths, encoded, references)?;
+            let id = engine.place_sector_aligned_object_header(&oh)?;
+            placed_paths.insert(path, id);
+        }
 
         for key in placement_order {
             if let Some(copies) = copies_by_parent.remove(&key) {
@@ -538,7 +576,7 @@ impl PlannedCreations {
                 }
                 order.record(&mut region)?;
                 if let Some(attrs) = attrs {
-                    engine.place_edited_attrs(&mut region, attrs)?;
+                    engine.place_edited_attrs(&mut region, attrs, &placed_paths)?;
                 }
                 engine.place_group_links(&mut region, dense_links)?;
                 let oh = object_header::build_v2_object_header_continuation_capable(

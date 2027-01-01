@@ -76,11 +76,13 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
         let mut operations = vec![AttrOp::Set {
             name: "added".into(),
             value: AttrValue::VarLenStringArray(vec!["delta".into(), String::new(), "ζ".into()]),
+            committed_datatype: None,
         }];
         if dense {
             operations.extend((0..8).map(|index| AttrOp::Set {
                 name: format!("number_{index}"),
                 value: AttrValue::U32(index),
+                committed_datatype: None,
             }));
         }
         super::plan_attr_ops(&source, &region, &operations.iter().collect::<Vec<_>>()).unwrap()
@@ -88,27 +90,31 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
     match edited.attrs {
         EditedAttrs::RebuildCompact(mut compact) => {
             assert!(!dense);
-            for CompactAttrFixup { range, collections } in compact.fixups {
-                let addresses = append_collections(&mut bytes, widths, addresses, &collections);
-                type_builders::patch_vl_refs_with_width(
-                    offsets,
-                    &mut compact.records[range],
-                    &addresses,
-                )
-                .unwrap();
+            if let Some(fixups) = compact.fixups {
+                for CompactAttrFixup { range, collections } in fixups.vl {
+                    let addresses = append_collections(&mut bytes, widths, addresses, &collections);
+                    type_builders::patch_vl_refs_with_width(
+                        offsets,
+                        &mut compact.records[range],
+                        &addresses,
+                    )
+                    .unwrap();
+                }
             }
             edited.region.push_bytes(&compact.records);
         }
         EditedAttrs::Dense(mut prepared) => {
             assert!(dense);
-            for (index, collections) in prepared.vl {
-                let addresses = append_collections(&mut bytes, widths, addresses, &collections);
-                type_builders::patch_vl_refs_with_width(
-                    offsets,
-                    &mut prepared.set.attrs[index].raw_data,
-                    &addresses,
-                )
-                .unwrap();
+            if let Some(fixups) = prepared.fixups {
+                for (index, collections) in fixups.vl {
+                    let addresses = append_collections(&mut bytes, widths, addresses, &collections);
+                    type_builders::patch_vl_refs_with_width(
+                        offsets,
+                        &mut prepared.set.attrs[index].raw_data,
+                        &addresses,
+                    )
+                    .unwrap();
+                }
             }
             assert_eq!(prepared.set.prepared.as_ref().unwrap().widths(), widths);
             let plan = crate::file_writer::finalize_dense_attrs(

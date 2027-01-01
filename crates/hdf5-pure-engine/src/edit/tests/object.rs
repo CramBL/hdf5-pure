@@ -1134,6 +1134,7 @@ fn a_new_compact_attribute_takes_the_next_creation_index() {
         &[edit::attributes::AttrOp::Set {
             name: "gamma".into(),
             value: AttrValue::I64(5),
+            committed_datatype: None,
         }],
     )
     .unwrap();
@@ -1229,6 +1230,7 @@ fn an_attribute_info_rewrite_preserves_record_metadata_and_unrelated_bytes(
         &[edit::attributes::AttrOp::Set {
             name: "beta".into(),
             value: AttrValue::I64(2),
+            committed_datatype: None,
         }],
     )
     .unwrap();
@@ -1263,6 +1265,7 @@ fn an_overwritten_compact_attribute_keeps_its_creation_index() {
         &[edit::attributes::AttrOp::Set {
             name: "alpha".into(),
             value: AttrValue::I64(9),
+            committed_datatype: None,
         }],
     )
     .unwrap();
@@ -1305,6 +1308,7 @@ fn a_deletion_leaves_the_creation_index_counter_where_it_was() {
         &[edit::attributes::AttrOp::Set {
             name: "delta".into(),
             value: AttrValue::I64(1),
+            committed_datatype: None,
         }],
     )
     .unwrap();

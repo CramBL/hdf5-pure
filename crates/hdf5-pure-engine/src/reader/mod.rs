@@ -1758,6 +1758,9 @@ impl FileInner {
                     creation,
                 ))))
             }
+            FoundObject::StagedCommittedDatatype { datatype, .. } => {
+                Ok(Object::NamedDatatype(datatype))
+            }
             FoundObject::StagedSymbolicLink { path } => Err(Error::NotCommitted(path.to_string())),
             FoundObject::Stored { at, header } => {
                 Self::open_stored_object(file, section, at, header, path.cloned(), || {
@@ -2347,11 +2350,13 @@ impl File {
 
     /// Returns whether this file has structural edits staged for [`commit`](Self::commit).
     ///
-    /// Staged edits include [`Dataset::write`], [`Dataset::set_attr`], [`Dataset::remove_attr`],
-    /// [`Dataset::append_staged`], [`Group::create_group`], [`Group::create_group_with`],
-    /// [`Group::create_dataset`], [`Group::create_soft_link`], [`Group::create_external_link`],
-    /// [`Group::delete`], [`Group::set_attr`], [`Group::remove_attr`], [`copy`](Self::copy), and
-    /// [`copy_from`](Self::copy_from). Immediate [`Dataset::append`] calls are never staged and
+    /// Staged edits include [`Dataset::write`], [`Dataset::set_attr`],
+    /// [`Dataset::set_attr_committed`], [`Dataset::remove_attr`], [`Dataset::append_staged`],
+    /// [`Group::create_group`], [`Group::create_group_with`], [`Group::create_dataset`],
+    /// [`Group::commit_datatype`], [`Group::create_soft_link`], [`Group::create_external_link`],
+    /// [`Group::delete`], [`Group::set_attr`], [`Group::set_attr_committed`],
+    /// [`Group::remove_attr`], [`copy`](Self::copy), and [`copy_from`](Self::copy_from).
+    /// Immediate [`Dataset::append`] calls are never staged and
     /// do not count. Always returns `false` for a read-only file.
     ///
     /// A `commit` that returns an error clears the staged edits, so this returns `false`
@@ -2650,9 +2655,9 @@ impl File {
                     Some(path),
                 ))
             }
-            FoundObject::Staged { .. } | FoundObject::Stored { .. } => {
-                Err(Error::NotADataset(path.to_string()))
-            }
+            FoundObject::Staged { .. }
+            | FoundObject::StagedCommittedDatatype { .. }
+            | FoundObject::Stored { .. } => Err(Error::NotADataset(path.to_string())),
         }
     }
 
@@ -2696,9 +2701,9 @@ impl File {
             // Normalized, so that the same object refused here and refused by a
             // live handle below names itself the same way: a handle knows only
             // the normalized path it memoized.
-            FoundObject::Staged { .. } | FoundObject::Stored { .. } => {
-                Err(Error::NotAGroup(path.to_string()))
-            }
+            FoundObject::Staged { .. }
+            | FoundObject::StagedCommittedDatatype { .. }
+            | FoundObject::Stored { .. } => Err(Error::NotAGroup(path.to_string())),
         }
     }
 
@@ -3711,12 +3716,13 @@ impl fmt::Debug for Attribute {
 
 /// A group that exists only as a staged edit, passed to
 /// [`Group::create_group_with`]'s closure so a caller can configure group creation properties and
-/// stage attributes, nested groups, datasets, and symbolic links in one call.
+/// stage attributes, nested groups, datasets, committed datatypes, and symbolic links in one
+/// call.
 ///
 /// [`Group::create_group`] and [`Group::create_group_with`] both return a live [`Group`] handle
-/// onto the staged group that stages the same attributes, nested groups, datasets, and symbolic
-/// links, while a caller configures link policies only on [`StagedGroup`] through
-/// [`with_link_phase_change`](Self::with_link_phase_change) and
+/// onto the staged group that stages the same attributes, nested groups, datasets, committed
+/// datatypes, and symbolic links, while a caller configures link policies only on [`StagedGroup`]
+/// through [`with_link_phase_change`](Self::with_link_phase_change) and
 /// [`with_link_creation_order`](Self::with_link_creation_order). Use the closure when configuring
 /// link policies or when the subtree's structure is known at the call, and use the handle when
 /// code builds the group through a `&Group`.
@@ -3780,7 +3786,8 @@ impl StagedGroup<'_> {
     /// The default is [`CreationOrder::Untracked`]. When tracking is enabled, [`File::commit`]
     /// assigns zero-based creation-order values in the order links are staged on this group
     /// across [`Self::create_dataset`], [`Self::create_group`], [`Self::create_group_with`],
-    /// [`Self::create_soft_link`], [`Self::create_external_link`], and subsequent staged edits or
+    /// [`Self::commit_datatype`], [`Self::create_soft_link`], [`Self::create_external_link`], and
+    /// subsequent staged edits or
     /// copies into the group. A later call on the same uncommitted group replaces the previous
     /// creation-order policy. libhdf5 configures this property with `H5Pset_link_creation_order`.
     ///
@@ -3833,6 +3840,99 @@ impl StagedGroup<'_> {
             path: self.path.clone(),
             name: name.to_owned(),
             value,
+        });
+        self
+    }
+
+    /// Stages an attribute on this group using the committed datatype at `path`, applied with its
+    /// creation on [`File::commit`].
+    ///
+    /// `path` is resolved from the file root on [`File::commit`], with an optional leading `/`,
+    /// against committed datatypes already in the file or staged in the same commit. The datatype
+    /// implied by `value` must match the committed datatype at `path`.
+    ///
+    /// If any component of `path` contains a NUL byte, the enclosing
+    /// [`Group::create_group_with`] call returns [`FormatError::InvalidLinkName`] and rolls back
+    /// everything staged in the closure.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_core::{AttrValue, Datatype};
+    /// # use hdf5_pure_engine::{File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("staged-attr-committed.h5");
+    /// # FileBuilder::new().write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// file.root().create_group_with("records", |group| {
+    ///     group.commit_datatype("sample_t", Datatype::i32());
+    ///     group.set_attr_committed("version", AttrValue::I32(1), "records/sample_t");
+    /// })?;
+    /// file.commit()?;
+    /// file.close()?;
+    ///
+    /// let reopened = File::open(&path)?;
+    /// assert_eq!(reopened.group("records")?.attrs()?["version"], AttrValue::I32(1));
+    /// assert_eq!(reopened.root().named_datatype_references("records/sample_t")?, 2);
+    /// reopened.close()?;
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) -> &mut Self {
+        let target = match ObjectPathBuf::parse(path) {
+            Ok(target) => target,
+            Err(error) => {
+                self.ops.push(StagedOp::InvalidPath(error.into()));
+                return self;
+            }
+        };
+        self.ops.push(StagedOp::SetGroupAttrCommitted {
+            path: self.path.clone(),
+            name: name.to_owned(),
+            value,
+            target,
+        });
+        self
+    }
+
+    /// Stages a committed (`H5Tcommit`) datatype in this group at `path`.
+    ///
+    /// `path` follows the rules of [`create_group`](Self::create_group). If `path` has no link
+    /// name, contains a NUL byte, collides with an existing link or staged creation, or cannot
+    /// encode `datatype` or its link message, the enclosing [`Group::create_group_with`] call
+    /// returns [`Error::EditUnsupported`] or [`Error::Format`] and rolls back everything staged
+    /// in the closure.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_core::Datatype;
+    /// # use hdf5_pure_engine::{File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("staged-commit-datatype.h5");
+    /// # FileBuilder::new().write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// file.root().create_group_with("types", |group| {
+    ///     group.commit_datatype("sample_t", Datatype::i32());
+    /// })?;
+    /// file.commit()?;
+    /// file.close()?;
+    ///
+    /// let reopened = File::open(&path)?;
+    /// assert_eq!(reopened.root().named_datatype("types/sample_t")?, Datatype::i32());
+    /// reopened.close()?;
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn commit_datatype(&mut self, path: &str, datatype: Datatype) -> &mut Self {
+        let child = match self.child_path(path) {
+            Ok(child) => child,
+            Err(error) => {
+                self.ops.push(StagedOp::InvalidPath(error));
+                return self;
+            }
+        };
+        self.ops.push(StagedOp::CommitDatatype {
+            path: child,
+            datatype,
         });
         self
     }
@@ -4023,6 +4123,10 @@ impl fmt::Debug for StagedGroup<'_> {
 /// touches only this buffer, so calling back into the same [`File`] from inside
 /// it is at worst wrongly ordered rather than a deadlock (issue #200).
 enum StagedOp {
+    CommitDatatype {
+        path: ObjectPathBuf,
+        datatype: Datatype,
+    },
     CreateDataset {
         path: ObjectPathBuf,
         /// Boxed because a `DatasetBuilder` dwarfs the other variants, and a
@@ -4044,6 +4148,12 @@ enum StagedOp {
         name: String,
         value: AttrValue,
     },
+    SetGroupAttrCommitted {
+        path: ObjectPathBuf,
+        name: String,
+        value: AttrValue,
+        target: ObjectPathBuf,
+    },
     SetGroupLinkCreationOrder {
         path: ObjectPathBuf,
         order: CreationOrder,
@@ -4060,6 +4170,7 @@ impl StagedOp {
     /// children.
     fn apply(self, session: &mut WriteEngine) -> Result<(), Error> {
         match self {
+            Self::CommitDatatype { path, datatype } => session.commit_datatype(&path, datatype),
             Self::CreateDataset { path, builder } => {
                 session.stage_created_dataset(&path, *builder)?;
                 Ok(())
@@ -4074,6 +4185,12 @@ impl StagedOp {
             Self::CreateSoftLink { path, target } => session.create_soft_link(&path, target),
             Self::InvalidPath(error) => Err(error),
             Self::SetGroupAttr { path, name, value } => session.set_group_attr(&path, &name, value),
+            Self::SetGroupAttrCommitted {
+                path,
+                name,
+                value,
+                target,
+            } => session.set_group_attr_committed(&path, &name, value, target),
             Self::SetGroupLinkCreationOrder { path, order } => {
                 session.create_group_with_properties(&path, None, Some(order))?;
                 Ok(())
@@ -4295,8 +4412,8 @@ impl Group {
     /// Accepts a single link-name component, without `'/'`, and inspects the group's link metadata
     /// without opening the target object. Soft, external, and user-defined links, as well as hard
     /// links whose target address cannot be opened, are returned as [`Link`] values. Staged
-    /// groups and datasets visible in the same editing session are returned as hard links, and
-    /// staged soft and external links with their staged
+    /// groups, datasets, and committed datatypes visible in the same editing session are returned
+    /// as hard links, and staged soft and external links with their staged
     /// [`LinkTarget`](hdf5_pure_core::LinkTarget), when no stored link exists or when the staged
     /// creation replaces a deleted link.
     ///
@@ -4608,8 +4725,8 @@ impl Group {
     /// [`named_datatype`](Self::named_datatype).
     ///
     /// Lists hard-linked committed datatypes and skips soft, external, and user-defined links.
-    /// Returns an empty list for a staged group, and omits committed datatypes replaced by staged
-    /// edits.
+    /// Includes committed datatypes staged in this editing session, and omits stored committed
+    /// datatypes replaced by staged edits.
     ///
     /// # Errors
     ///
@@ -4617,13 +4734,29 @@ impl Group {
     /// [`Error::StaleHandle`] if this handle was reached by object reference and invalidated, or
     /// [`Error::Format`] if this group's links or a member's object header cannot be parsed.
     pub fn named_datatypes(&self) -> Result<Vec<String>, Error> {
-        self.member_names(None, ObjectHeader::is_named_datatype)
+        self.collect_members(
+            |staged, entries| {
+                staged
+                    .into_iter()
+                    .filter_map(|child| {
+                        (matches!(child.target, StagedTarget::CommittedDatatype(_))
+                            && (child.replaces_link
+                                || !entries.iter().any(|e| e.name == child.name)))
+                        .then_some(child.name)
+                    })
+                    .collect()
+            },
+            |name, _, header| header.is_named_datatype().then_some(name),
+            |name| name,
+        )
     }
 
     /// Returns the datatype the committed (`H5Tcommit`) object `path` names holds.
     ///
     /// `path` resolves as it does for [`dataset`](Self::dataset), and its last component is a name
-    /// [`named_datatypes`](Self::named_datatypes) reports for the group that holds it.
+    /// [`named_datatypes`](Self::named_datatypes) reports for the group that holds it. Returns the
+    /// staged [`Datatype`] directly for a committed datatype staged in this editing session before
+    /// [`File::commit`].
     ///
     /// # Errors
     ///
@@ -4637,9 +4770,11 @@ impl Group {
     /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded, also for
     /// an absolute `path`.
     pub fn named_datatype(&self, path: &str) -> Result<Datatype, Error> {
-        self.with_named_datatype(path, |section, header| {
-            Ok(section.messages(header).datatype()?.into_datatype())
-        })
+        self.with_named_datatype(
+            path,
+            |datatype, _| Ok(datatype),
+            |section, header| Ok(section.messages(header).datatype()?.into_datatype()),
+        )
     }
 
     /// Returns how many things reference the committed (`H5Tcommit`) datatype `path` names:
@@ -4654,15 +4789,18 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::InvalidLinkName`], [`FormatError::PathNotFound`],
-    /// [`Error::NotAGroup`], [`Error::NotCommitted`], [`Error::NotANamedDatatype`],
-    /// and [`Error::CreationDiscarded`] on the terms [`named_datatype`](Self::named_datatype) sets
-    /// out, and [`FormatError::UnexpectedEof`] for an Object Reference Count message too short to
-    /// hold its count.
+    /// Returns [`Error::NotCommitted`] if `path` identifies a staged committed datatype or
+    /// identifies or traverses a staged symbolic link before [`File::commit`]. Returns
+    /// [`FormatError::InvalidLinkName`], [`FormatError::PathNotFound`], [`Error::NotAGroup`],
+    /// [`Error::NotANamedDatatype`], and [`Error::CreationDiscarded`] on the terms
+    /// [`named_datatype`](Self::named_datatype) sets out, and [`FormatError::UnexpectedEof`] for
+    /// an Object Reference Count message too short to hold its count.
     pub fn named_datatype_references(&self, path: &str) -> Result<u32, Error> {
-        self.with_named_datatype(path, |section, header| {
-            section.messages(header).reference_count()
-        })
+        self.with_named_datatype(
+            path,
+            |_, staged_path| Err(Error::NotCommitted(staged_path.to_string())),
+            |section, header| section.messages(header).reference_count(),
+        )
     }
 
     /// Calls `read` with the object header of the committed datatype `path` identifies.
@@ -4675,6 +4813,7 @@ impl Group {
     fn with_named_datatype<R>(
         &self,
         path: &str,
+        mut on_staged: impl FnMut(Datatype, ObjectPathBuf) -> Result<R, Error>,
         mut read: impl FnMut(&ReadSection<'_>, &ObjectHeader) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let relative = ObjectPath::parse(path)?;
@@ -4684,6 +4823,9 @@ impl Group {
             match section
                 .find_object(child.as_ref(), || self.resolve_path_in(section, &relative))?
             {
+                FoundObject::StagedCommittedDatatype { datatype, path } => {
+                    on_staged(datatype, path)
+                }
                 FoundObject::StagedSymbolicLink { path } => {
                     Err(Error::NotCommitted(path.to_string()))
                 }
@@ -4944,9 +5086,9 @@ impl Group {
                     child,
                 ))
             }
-            FoundObject::Staged { .. } | FoundObject::Stored { .. } => {
-                Err(Error::NotADataset(self.root_relative(&relative)))
-            }
+            FoundObject::Staged { .. }
+            | FoundObject::StagedCommittedDatatype { .. }
+            | FoundObject::Stored { .. } => Err(Error::NotADataset(self.root_relative(&relative))),
         }
     }
 
@@ -4986,9 +5128,9 @@ impl Group {
             FoundObject::Stored { at, header } if header.is_group() => {
                 Ok(Self::new(self.file.clone(), at, child))
             }
-            FoundObject::Staged { .. } | FoundObject::Stored { .. } => {
-                Err(Error::NotAGroup(self.root_relative(&relative)))
-            }
+            FoundObject::Staged { .. }
+            | FoundObject::StagedCommittedDatatype { .. }
+            | FoundObject::Stored { .. } => Err(Error::NotAGroup(self.root_relative(&relative))),
         }
     }
 
@@ -5200,8 +5342,8 @@ impl Group {
     /// [`Error::EditUnsupported`] unless this
     /// session also deletes it — a [replacement](Self::delete) — since there
     /// would otherwise be no new object for the handle to address. A name this
-    /// session already staged a dataset or symbolic link at is rejected for the same
-    /// reason, because one name cannot mean two objects, and the handle would refer to
+    /// session already staged a dataset, committed datatype, or symbolic link at is rejected for
+    /// the same reason, because one name cannot mean two objects, and the handle would refer to
     /// whichever was staged first. Staging the same group twice is
     /// allowed and returns another handle onto that one group, allowing
     /// attributes and children to be added to a group already staged.
@@ -5226,14 +5368,14 @@ impl Group {
     /// Returns the errors of [`set_attr`](Self::set_attr), checked for `path`,
     /// [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte, and
     /// [`Error::EditUnsupported`] if `path` has no link name or its name is taken by an existing
-    /// link, a staged dataset, or a staged symbolic link.
+    /// link, a staged dataset, a staged committed datatype, or a staged symbolic link.
     pub fn create_group(&self, path: &str) -> Result<Self, Error> {
         self.create_group_with(path, |_| {})
     }
 
     /// Creates a subgroup at `path` within this group, configuring it through
-    /// `build` (group creation properties, attributes, nested groups, datasets, and symbolic
-    /// links), staged until [`File::commit`], and returns a handle to it.
+    /// `build` (group creation properties, attributes, nested groups, datasets, committed
+    /// datatypes, and symbolic links), staged until [`File::commit`], and returns a handle to it.
     ///
     /// The closure configures link policies through [`StagedGroup::with_link_phase_change`] and
     /// [`StagedGroup::with_link_creation_order`] and describes a whole subtree in one call. Both
@@ -5454,6 +5596,64 @@ impl Group {
         })
     }
 
+    /// Stages committing `datatype` at `path` within this group for the next [`File::commit`].
+    ///
+    /// `path` may have several components or begin with `/`, which stages the committed datatype
+    /// from the root group, on the terms [`create_group`](Self::create_group) sets out. Deleting
+    /// an existing link at `path` in the same commit replaces it, and [`delete`](Self::delete)
+    /// discards a staged datatype.
+    ///
+    /// Before [`File::commit`], [`named_datatypes`](Self::named_datatypes),
+    /// [`named_datatype`](Self::named_datatype), [`object`](Self::object), [`link`](Self::link),
+    /// [`links`](Self::links), and [`links_in_order`](Self::links_in_order) reflect the staged
+    /// datatype, while [`named_datatype_references`](Self::named_datatype_references) returns
+    /// [`Error::NotCommitted`].
+    ///
+    /// Requires a read-write file (`File::open_rw`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ReadOnly`] if the file is read-only or the handle has no path,
+    /// [`Error::FileClosed`] if the file has been closed, [`Error::SwmrStagedUnsupported`] if the
+    /// file is a SWMR writer, or [`Error::CreationDiscarded`] if this handle's staged creation was
+    /// discarded.
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::InvalidLinkName`] if any component of `path`
+    /// contains a NUL byte, [`FormatError::ReferenceWidthUnsupported`] if `datatype` contains an
+    /// object or dataset-region reference on a file whose offset width is not 8, or another
+    /// [`FormatError`] variant if `datatype` cannot be encoded or exceeds the object-header
+    /// message limit.
+    ///
+    /// Returns [`Error::EditUnsupported`] if `path` has no link name, traverses a staged symbolic
+    /// link or staged committed datatype, identifies a path with staged children, collides with an
+    /// existing link or staged creation, or overlaps a live [`BufferedAppender`] or
+    /// [`OwnedBufferedAppender`], or if the encoded link message exceeds the object-header message
+    /// limit.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_core::Datatype;
+    /// # use hdf5_pure_engine::{File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("commit-datatype.h5");
+    /// # FileBuilder::new().write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// file.root().commit_datatype("sample_type", Datatype::i32())?;
+    /// file.commit()?;
+    /// file.close()?;
+    ///
+    /// let reopened = File::open(&path)?;
+    /// assert_eq!(reopened.root().named_datatype("sample_type")?, Datatype::i32());
+    /// reopened.close()?;
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn commit_datatype(&self, path: &str, datatype: Datatype) -> Result<(), Error> {
+        self.with_child_session(path, |session, child| {
+            session.commit_datatype(child, datatype)
+        })
+    }
+
     /// Stages an external link to `target` at `path` within this group for the next [`File::commit`].
     ///
     /// The editor stores `target` without opening the external file. See
@@ -5566,6 +5766,67 @@ impl Group {
     /// group's path.
     pub fn set_attr(&self, name: &str, value: AttrValue) -> Result<(), Error> {
         self.with_own_session(|session, path| session.set_group_attr(path, name, value))
+    }
+
+    /// Stages adding or updating an attribute on this group using the committed datatype at
+    /// `path` for the next [`File::commit`].
+    ///
+    /// Works on both committed and staged groups, including [`File::root`], under the file-mode,
+    /// hard-link, header-relocation, and compact or dense storage rules of
+    /// [`set_attr`](Self::set_attr).
+    ///
+    /// `path` is resolved from the file root on [`File::commit`], with an optional leading `/`,
+    /// against committed datatypes already in the file or staged in the same commit. The datatype
+    /// implied by `value` must match the committed datatype at `path`. On [`File::commit`], the
+    /// editor returns [`FormatError::UnknownCommittedDatatype`] if `path` does not identify a
+    /// surviving committed datatype, and [`FormatError::CommittedDatatypeMismatch`] if `value`
+    /// disagrees with it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ReadOnly`] if the file is read-only or the handle has no path,
+    /// [`Error::FileClosed`] if the file has been closed, [`Error::SwmrStagedUnsupported`] if the
+    /// file is a SWMR writer, [`Error::CreationDiscarded`] if this handle's staged creation was
+    /// discarded, [`Error::Format`] with [`FormatError::InvalidLinkName`] if any component of
+    /// `path` contains a NUL byte, or [`Error::EditUnsupported`] if a live [`BufferedAppender`]
+    /// overlaps this group's path.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_core::{AttrValue, Datatype};
+    /// # use hdf5_pure_engine::{File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("group-attr-committed.h5");
+    /// # let mut builder = FileBuilder::new();
+    /// # builder.commit_datatype("sample_t", Datatype::i32());
+    /// # builder.write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// file.root().set_attr_committed("version", AttrValue::I32(2), "sample_t")?;
+    /// file.commit()?;
+    /// file.close()?;
+    ///
+    /// let reopened = File::open(&path)?;
+    /// assert_eq!(reopened.root().attrs()?["version"], AttrValue::I32(2));
+    /// assert_eq!(reopened.root().named_datatype_references("sample_t")?, 2);
+    /// reopened.close()?;
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn set_attr_committed(
+        &self,
+        name: &str,
+        value: AttrValue,
+        path: &str,
+    ) -> Result<(), Error> {
+        self.file.check_staged_writable()?;
+        self.refuse_if_discarded()?;
+        if self.path.is_none() {
+            return Err(Error::ReadOnly);
+        }
+        let target = ObjectPathBuf::parse(path)?;
+        self.with_own_session(|session, group_path| {
+            session.set_group_attr_committed(group_path, name, value, target)
+        })
     }
 
     /// Stages removing an attribute from this group for the next [`File::commit`].
@@ -5720,7 +5981,10 @@ impl Group {
         is_member: impl Fn(&ObjectHeader) -> bool,
     ) -> Result<Vec<String>, Error> {
         self.collect_members(
-            staged_kind,
+            |staged, entries| match staged_kind {
+                Some(kind) => staged_members(staged, kind, entries),
+                None => Vec::new(),
+            },
             |name, _, header| is_member(&header).then_some(name),
             |child| child.name,
         )
@@ -5733,7 +5997,10 @@ impl Group {
         mut select: impl FnMut(Resolution, ObjectHeader) -> Option<T>,
     ) -> Result<Vec<(String, Member<T>)>, Error> {
         self.collect_members(
-            staged_kind,
+            |staged, entries| match staged_kind {
+                Some(kind) => staged_members(staged, kind, entries),
+                None => Vec::new(),
+            },
             |name, at, header| select(at, header).map(|member| (name, Member::Stored(member))),
             |child| {
                 let name = child.name;
@@ -5748,24 +6015,24 @@ impl Group {
         )
     }
 
-    fn collect_members<M>(
+    fn collect_members<S, M>(
         &self,
-        staged_kind: Option<StagedKind>,
+        select_staged: impl Fn(StagedChildren, &[GroupEntry]) -> Vec<S>,
         select_stored: impl FnMut(String, Resolution, ObjectHeader) -> Option<M>,
-        map_staged: impl FnMut(StagedNamedMember) -> M,
+        map_staged: impl FnMut(S) -> M,
     ) -> Result<Vec<M>, Error> {
         #[cfg(feature = "fs")]
         if self.file.backend_kind == BackendKind::Swmr {
             // A SWMR writer runs unlocked beside its readers, so each child header is retried alone.
             return self
                 .file
-                .try_with_read_section(|section| self.children_in(section, staged_kind))?
+                .try_with_read_section(|section| self.children_in(section, &select_staged))?
                 .into_members(select_stored, map_staged, |address| {
                     self.file.parse_header(address)
                 });
         }
         self.file.with_read_section(|section| {
-            self.children_in(section, staged_kind)?.into_members(
+            self.children_in(section, &select_staged)?.into_members(
                 select_stored,
                 map_staged,
                 |address| Ok(section.parse_header(address)?),
@@ -5773,13 +6040,13 @@ impl Group {
         })
     }
 
-    /// Returns this group's links after dropping staged replacements, and its staged `staged_kind`
-    /// children.
-    fn children_in(
+    /// Returns this group's links after dropping staged replacements, and the staged children
+    /// `select_staged` keeps.
+    fn children_in<S>(
         &self,
         section: &ReadSection<'_>,
-        staged_kind: Option<StagedKind>,
-    ) -> Result<Children, Error> {
+        select_staged: impl FnOnce(StagedChildren, &[GroupEntry]) -> Vec<S>,
+    ) -> Result<Children<S>, Error> {
         let (group_address, mut entries) = match self.header_with_address_in(section) {
             Ok((address, header)) => (
                 Some(address),
@@ -5794,10 +6061,7 @@ impl Group {
             (None, None) => Vec::new(),
         };
         entries.retain(|entry| !superseded(&staged, &entry.name));
-        let staged = match staged_kind {
-            Some(kind) => staged_members(staged, kind, &entries),
-            None => Vec::new(),
-        };
+        let staged = select_staged(staged, &entries);
         Ok(Children {
             revisions: section.revisions(),
             addresses: section.source().address_map(),
@@ -5808,18 +6072,18 @@ impl Group {
 }
 
 /// A group's children, with the revisions and address map they were read under.
-struct Children {
+struct Children<S> {
     revisions: Revisions,
     addresses: AddressMap,
     entries: Vec<GroupEntry>,
-    staged: Vec<StagedNamedMember>,
+    staged: Vec<S>,
 }
 
-impl Children {
+impl<S> Children<S> {
     fn into_members<M>(
         self,
         mut select_stored: impl FnMut(String, Resolution, ObjectHeader) -> Option<M>,
-        map_staged: impl FnMut(StagedNamedMember) -> M,
+        map_staged: impl FnMut(S) -> M,
         parse_header: impl Fn(u64) -> Result<ObjectHeader, Error>,
     ) -> Result<Vec<M>, Error> {
         let mut members = Vec::new();
@@ -5846,6 +6110,10 @@ enum FoundObject {
     Staged {
         kind: StagedKind,
         creation: CreationId,
+        path: ObjectPathBuf,
+    },
+    StagedCommittedDatatype {
+        datatype: Datatype,
         path: ObjectPathBuf,
     },
     StagedSymbolicLink {
@@ -7188,6 +7456,69 @@ impl Dataset {
     pub fn set_attr(&mut self, name: &str, value: AttrValue) -> Result<(), Error> {
         self.refuse_if_pending()?;
         self.with_session_mut(|session, path| session.set_dataset_attr(path, name, value))
+    }
+
+    /// Stages adding or updating an attribute on a committed dataset using the committed datatype
+    /// at `path` for the next [`File::commit`].
+    ///
+    /// Use [`remove_attr`](Self::remove_attr) to remove an attribute. Staged attribute edits are
+    /// discarded if every handle to the file is dropped before [`File::commit`].
+    ///
+    /// `path` is resolved from the file root on [`File::commit`], with an optional leading `/`,
+    /// against committed datatypes already in the file or staged in the same commit. The datatype
+    /// implied by `value` must match the committed datatype at `path`. Header updates,
+    /// relocations, and storage transitions follow [`set_attr`](Self::set_attr), and target
+    /// validation on [`File::commit`] follows [`Group::set_attr_committed`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if this dataset was staged and not yet committed,
+    /// [`Error::CreationDiscarded`] if its staged creation was discarded, [`Error::ReadOnly`] if
+    /// the file is read-only or the handle has no path, [`Error::FileClosed`] if the file has
+    /// been closed, [`Error::SwmrStagedUnsupported`] if the file is a SWMR writer,
+    /// [`Error::Format`] with [`FormatError::InvalidLinkName`] if any component of `path` contains
+    /// a NUL byte, or [`Error::EditUnsupported`] if a live [`BufferedAppender`] overlaps this
+    /// dataset's path.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_core::{AttrValue, Datatype};
+    /// # use hdf5_pure_engine::{File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("dataset-attr-committed.h5");
+    /// # let mut builder = FileBuilder::new();
+    /// # builder.commit_datatype("sample_t", Datatype::i32());
+    /// # builder.create_dataset("values").with_data(&[1_i32, 2, 3]);
+    /// # builder.write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// let mut dataset = file.dataset("values")?;
+    /// dataset.set_attr_committed("tag", AttrValue::I32(7), "sample_t")?;
+    /// drop(dataset);
+    /// file.commit()?;
+    /// file.close()?;
+    ///
+    /// let reopened = File::open(&path)?;
+    /// assert_eq!(reopened.dataset("values")?.attrs()?["tag"], AttrValue::I32(7));
+    /// assert_eq!(reopened.root().named_datatype_references("sample_t")?, 2);
+    /// reopened.close()?;
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn set_attr_committed(
+        &mut self,
+        name: &str,
+        value: AttrValue,
+        path: &str,
+    ) -> Result<(), Error> {
+        self.file.check_staged_writable()?;
+        if self.path.is_none() {
+            return Err(Error::ReadOnly);
+        }
+        self.refuse_if_pending()?;
+        let target = ObjectPathBuf::parse(path)?;
+        self.with_session_mut(|session, dataset_path| {
+            session.set_dataset_attr_committed(dataset_path, name, value, target)
+        })
     }
 
     /// Stages removing an attribute from a committed dataset for the next [`File::commit`].

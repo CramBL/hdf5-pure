@@ -30,7 +30,8 @@ use self::deletions::PlannedDeletions;
 use super::fixed_header::{FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite, SwitchStage};
 use crate::chunked_write::ChunkedLayout;
 use crate::dataset_request::ValueOverwrite;
-use crate::edit::attributes::{self, AttrOp, EditedAttrs};
+use crate::edit::attributes::{self, AttrEdits, AttrOp, EditedAttrs};
+use crate::edit::committed_datatypes::{AttrOwner, CommittedDatatypeRegistry};
 use crate::edit::copy::{self, CopyTree, SharedCopyMode};
 use crate::edit::dataset::{
     self, AppendHeaderInspection, AppendIndex, ChunkedAppendEncoder, ChunkedOverwrite,
@@ -650,6 +651,11 @@ enum DryRunLayout<'a> {
     },
 }
 
+struct PreplannedAttrEdits {
+    edits: AttrEdits,
+    existing_attr_spans: Option<Vec<(FileRange, FreeClass)>>,
+}
+
 struct GroupedStagedOps<'a> {
     new_groups: BTreeMap<ObjectPathBuf, PlannedGroupSpec>,
     new_group_attrs: BTreeMap<ObjectPathBuf, Vec<&'a AttrOp>>,
@@ -665,7 +671,13 @@ struct GroupedStagedOps<'a> {
 
 impl WriteEngine {
     pub(super) fn plan_fixed_header_edits(&self) -> Result<FixedHeaderEditPlan, Error> {
-        self.check_libver_admits(self.staged.datasets().iter().map(|staged| &staged.dataset))?;
+        self.check_libver_admits(
+            self.staged.datasets().iter().map(|staged| &staged.dataset),
+            self.staged
+                .committed_datatypes()
+                .iter()
+                .map(|staged| &staged.datatype),
+        )?;
 
         let widths = self.context.widths();
         let base = self.context.address_map();
@@ -680,13 +692,125 @@ impl WriteEngine {
             new_group_attrs,
             same_file_copies,
             planned_copies,
-            stage_3a_increments,
+            mut stage_3a_increments,
             add_targets,
             write_targets,
             mut existing_groups,
             mut existing_non_groups,
             mut path_addresses,
         } = self.group_fixed_header_ops(&opened)?;
+
+        let mut committed_registry = CommittedDatatypeRegistry::new(
+            &opened,
+            self.context.superblock(),
+            widths,
+            &self.staged,
+        );
+
+        let mut preplanned_new_group_attrs: BTreeMap<ObjectPathBuf, (OhRegion, EditedAttrs)> =
+            BTreeMap::new();
+        for (path, ops) in &new_group_attrs {
+            let staged_group = new_groups.get(path).ok_or_else(|| {
+                FormatError::Internal("new group attributes have no staged group spec".into())
+            })?;
+            let region = group::fresh_group_region_with_properties(
+                widths,
+                staged_group.link_phase_change,
+                staged_group.link_creation_order,
+            )?;
+            let edits = attributes::plan_attr_ops_with_committed(
+                &opened,
+                &region,
+                ops,
+                self.libver_target,
+                &mut committed_registry,
+                AttrOwner::Group(path),
+            )?;
+            debug_assert!(
+                edits.released_committed_datatypes.is_empty(),
+                "a newly staged group has no pre-commit committed-datatype attributes"
+            );
+            preplanned_new_group_attrs.insert(path.clone(), (edits.region, edits.attrs));
+        }
+
+        let mut initial_decrement_targets: Vec<PhysicalAddress> = Vec::new();
+        let mut preplanned_attrs: BTreeMap<PhysicalAddress, PreplannedAttrEdits> = BTreeMap::new();
+        let root_path = ObjectPathBuf::root();
+
+        for (&addr, group_ops) in &mut existing_groups {
+            if group_ops.attr_ops.is_empty() {
+                continue;
+            }
+            let chunks = match group_ops.cached_chunks.take() {
+                Some(chunks) => chunks,
+                None => self.read_fixed_header_chunks(addr)?,
+            };
+            let raw_region = chunks.to_region(widths)?;
+            let header_spans = chunks.spans();
+            let existing_attr_spans =
+                self.dense_attribute_storage_spans(&raw_region, &header_spans);
+            let owner_path = group_ops.paths.iter().next().unwrap_or(&root_path);
+            let mut edits = attributes::plan_attr_ops_with_committed(
+                &opened,
+                &raw_region,
+                &group_ops.attr_ops,
+                self.libver_target,
+                &mut committed_registry,
+                AttrOwner::Group(owner_path),
+            )?;
+            for rel_addr in edits.released_committed_datatypes.drain(..) {
+                initial_decrement_targets.push(base.to_physical(rel_addr)?);
+            }
+            group_ops.cached_chunks = Some(chunks);
+            preplanned_attrs.insert(
+                addr,
+                PreplannedAttrEdits {
+                    edits,
+                    existing_attr_spans,
+                },
+            );
+        }
+
+        for (&addr, non_group_ops) in &mut existing_non_groups {
+            if non_group_ops.attr_ops.is_empty() {
+                continue;
+            }
+            let chunks = match non_group_ops.cached_chunks.take() {
+                Some(chunks) => chunks,
+                None => self.read_fixed_header_chunks(addr)?,
+            };
+            let raw_region = chunks.to_region(widths)?;
+            let header_spans = chunks.spans();
+            let existing_attr_spans =
+                self.dense_attribute_storage_spans(&raw_region, &header_spans);
+            let owner_path = non_group_ops.paths.iter().next().unwrap_or(&root_path);
+            let owner = if non_group_ops.dataset_ops.is_empty() && chunks.describes_group()? {
+                AttrOwner::Group(owner_path)
+            } else {
+                AttrOwner::Dataset(owner_path)
+            };
+            let mut edits = attributes::plan_attr_ops_with_committed(
+                &opened,
+                &raw_region,
+                &non_group_ops.attr_ops,
+                self.libver_target,
+                &mut committed_registry,
+                owner,
+            )?;
+            for rel_addr in edits.released_committed_datatypes.drain(..) {
+                initial_decrement_targets.push(base.to_physical(rel_addr)?);
+            }
+            non_group_ops.cached_chunks = Some(chunks);
+            preplanned_attrs.insert(
+                addr,
+                PreplannedAttrEdits {
+                    edits,
+                    existing_attr_spans,
+                },
+            );
+        }
+
+        committed_registry.merge_increments(&mut stage_3a_increments)?;
 
         let mut removed = Vec::new();
         let mut relocated_and_dying_addresses = Vec::new();
@@ -695,12 +819,18 @@ impl WriteEngine {
         let mut retired_vl_addresses: Vec<PhysicalAddress> = Vec::new();
 
         if !self.staged.deletes().is_empty() {
-            let mut initial_targets: Vec<PhysicalAddress> = Vec::new();
             for (&group_addr, group_ops) in &mut existing_groups {
                 if group_ops.deleted_leaves.is_empty() {
                     continue;
                 }
-                let chunks = self.read_fixed_header_chunks(group_addr)?;
+                let chunks = match group_ops.cached_chunks.take() {
+                    Some(chunks) => chunks,
+                    None => self.read_fixed_header_chunks(group_addr)?,
+                };
+                let raw_region = match preplanned_attrs.get(&group_addr) {
+                    Some(preplanned) => preplanned.edits.region.clone(),
+                    None => chunks.to_region(widths)?,
+                };
                 let (region, links, symbol_table_storage) = if chunks.has_symbol_table()? {
                     require_single_link_for_symbol_table_conversion(
                         &chunks,
@@ -708,14 +838,13 @@ impl WriteEngine {
                         group_ops.increment,
                         group_ops.decrement,
                     )?;
-                    let original_region = chunks.to_region(widths)?;
                     let ConvertedSymbolTableGroup {
                         info: GroupInfo { region, links },
                         storage_ranges,
-                    } = self.convert_symbol_table_region(&original_region)?;
+                    } = self.convert_symbol_table_region(&raw_region)?;
                     (region, links, Some(storage_ranges))
                 } else {
-                    let mut region = chunks.to_region(widths)?;
+                    let mut region = raw_region;
                     let links = group_links::inspect(&opened, widths, &region)?;
                     group::ensure_group_info(&mut region)?;
                     (region, links, None)
@@ -739,14 +868,16 @@ impl WriteEngine {
                         object_header_address,
                     } = link.target()
                     {
-                        initial_targets.push(base.to_physical(*object_header_address)?);
+                        initial_decrement_targets.push(base.to_physical(*object_header_address)?);
                     }
                 }
                 group_ops.cached_chunks = Some(chunks);
                 group_ops.cached_group = Some(GroupInfo { region, links });
                 group_ops.cached_symbol_table_storage = symbol_table_storage;
             }
+        }
 
+        if !initial_decrement_targets.is_empty() {
             let PlannedDeletions {
                 dying_objects,
                 dying_spans: mut dying_spans_for_deletes,
@@ -754,7 +885,7 @@ impl WriteEngine {
             } = deletions::plan_deleted_subtrees(
                 self,
                 root_addr,
-                &initial_targets,
+                &initial_decrement_targets,
                 &stage_3a_increments,
                 |addr| {
                     existing_groups.contains_key(&addr)
@@ -895,6 +1026,7 @@ impl WriteEngine {
                 addr,
                 chunks,
                 ops,
+                preplanned_attrs.remove(&addr),
                 &opened,
                 timestamp_update,
                 &mut existing_groups,
@@ -944,6 +1076,7 @@ impl WriteEngine {
                 root_addr,
                 chunks,
                 group_ops,
+                preplanned_attrs.remove(&next_addr),
                 &opened,
                 timestamp_update,
                 &mut existing_groups,
@@ -993,13 +1126,14 @@ impl WriteEngine {
             }
         }
 
+        let planned_committed_datatypes = committed_registry.into_planned_staged()?;
         let creations = PlannedCreations::plan(
             self,
             &CreationPlanInputs {
                 new_groups: &new_groups,
-                new_group_attrs: &new_group_attrs,
                 datasets: self.staged.datasets(),
                 symbolic_links: self.staged.symbolic_links(),
+                staged_committed_datatypes: self.staged.committed_datatypes(),
                 copies: &planned_copies,
                 modified_existing_paths: &modified_existing_paths,
                 relocating_existing_paths: &relocating_existing_paths,
@@ -1008,6 +1142,8 @@ impl WriteEngine {
                 delete_targets: self.staged.deletes(),
                 invalidated: &invalidated,
             },
+            preplanned_new_group_attrs,
+            planned_committed_datatypes,
         )?;
 
         if !same_file_copies.is_empty() {
@@ -1105,6 +1241,7 @@ impl WriteEngine {
                     phase_one,
                     object,
                     timestamp_update,
+                    &placed_paths,
                     &mut overwrites,
                     &mut append_payloads,
                     &mut relocated_paths,
@@ -1158,6 +1295,7 @@ impl WriteEngine {
         addr: PhysicalAddress,
         chunks: ObjectHeaderChunks,
         ops: StagedObjectOps<'a>,
+        preplanned: Option<PreplannedAttrEdits>,
         opened: &OpenedSource<'_>,
         timestamp_update: TimestampUpdate,
         existing_groups: &mut BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
@@ -1168,30 +1306,24 @@ impl WriteEngine {
         edited_fixed_addresses: &mut Vec<PhysicalAddress>,
     ) -> Result<Option<PlannedObjectUpdate>, Error> {
         let widths = self.context.widths();
-        let original_region = chunks.to_region(widths)?;
-        let retention = chunk_zero_retention_for_region(&original_region, widths);
-        let planned_write =
-            self.plan_dataset_ops_for_object(addr, &chunks, &original_region, ops.dataset_ops)?;
-
-        let (mut base_region, mut edited_attrs, old_dense_spans) = if !ops.attr_ops.is_empty() {
-            let edits = attributes::plan_attr_ops_with_target(
-                opened,
-                &original_region,
-                &ops.attr_ops,
-                self.libver_target,
-            )?;
-            let old_dense_spans = if edits.replaces_dense_storage {
-                let header_spans = chunks.spans();
-                self.dense_attribute_storage_spans(&original_region, &header_spans)
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            removed.extend(old_dense_spans.iter().map(|&(range, _)| range));
-            (edits.region, Some(edits.attrs), old_dense_spans)
-        } else {
-            (original_region, None, Vec::new())
+        let (mut base_region, mut edited_attrs, old_dense_spans) = match preplanned {
+            Some(PreplannedAttrEdits {
+                edits,
+                existing_attr_spans,
+            }) => {
+                let old_dense_spans = if edits.replaces_dense_storage {
+                    existing_attr_spans.unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                removed.extend(old_dense_spans.iter().map(|&(range, _)| range));
+                (edits.region, Some(edits.attrs), old_dense_spans)
+            }
+            None => (chunks.to_region(widths)?, None, Vec::new()),
         };
+        let retention = chunk_zero_retention_for_region(&base_region, widths);
+        let planned_write =
+            self.plan_dataset_ops_for_object(addr, &chunks, &base_region, ops.dataset_ops)?;
 
         let timestamps_change = matches!(planned_write, PlannedDatasetWrite::ContiguousInPlace(_))
             && chunks
@@ -1489,6 +1621,7 @@ impl WriteEngine {
         root_addr: PhysicalAddress,
         chunks: ObjectHeaderChunks,
         mut group_ops: StagedGroupOps<'a>,
+        preplanned: Option<PreplannedAttrEdits>,
         opened: &OpenedSource<'_>,
         timestamp_update: TimestampUpdate,
         existing_groups: &mut BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
@@ -1513,13 +1646,29 @@ impl WriteEngine {
         let switch_stage = group_ops.switch_stage();
         let header_spans = chunks.spans();
         let mut old_storage_spans = Vec::new();
+        let (preplanned_region, preplanned_attrs, preplanned_attr_spans, replaces_dense_storage) =
+            match preplanned {
+                Some(PreplannedAttrEdits {
+                    edits,
+                    existing_attr_spans,
+                }) => (
+                    Some(edits.region),
+                    Some(edits.attrs),
+                    existing_attr_spans,
+                    edits.replaces_dense_storage,
+                ),
+                None => (None, None, None, false),
+            };
 
-        let (original_region, existing_names, was_dense, old_link_info, sym_storage_ranges) =
+        let (mut base_region, existing_names, was_dense, old_link_info, sym_storage_ranges) =
             if has_link_changes {
                 let (inspected, sym_storage_ranges) = match group_ops.cached_group.take() {
                     Some(inspected) => (inspected, group_ops.cached_symbol_table_storage.take()),
                     None if converting_symbol_table => {
-                        let region = chunks.to_region(widths)?;
+                        let region = match preplanned_region {
+                            Some(region) => region,
+                            None => chunks.to_region(widths)?,
+                        };
                         let ConvertedSymbolTableGroup {
                             info,
                             storage_ranges,
@@ -1527,7 +1676,10 @@ impl WriteEngine {
                         (info, Some(storage_ranges))
                     }
                     None => {
-                        let mut region = chunks.to_region(widths)?;
+                        let mut region = match preplanned_region {
+                            Some(region) => region,
+                            None => chunks.to_region(widths)?,
+                        };
                         let links = group_links::inspect(opened, widths, &region)?;
                         group::ensure_group_info(&mut region)?;
                         (GroupInfo { region, links }, None)
@@ -1544,15 +1696,17 @@ impl WriteEngine {
                     sym_storage_ranges,
                 )
             } else {
-                let region = chunks.to_region(widths)?;
+                let region = match preplanned_region {
+                    Some(region) => region,
+                    None => chunks.to_region(widths)?,
+                };
                 (region, Vec::new(), false, None, None)
             };
 
-        let existing_attr_spans = if old_link_info.is_some()
-            || sym_storage_ranges.is_some()
-            || !group_ops.attr_ops.is_empty()
-        {
-            self.dense_attribute_storage_spans(&original_region, &header_spans)
+        let existing_attr_spans = if preplanned_attrs.is_some() {
+            preplanned_attr_spans
+        } else if old_link_info.is_some() || sym_storage_ranges.is_some() {
+            self.dense_attribute_storage_spans(&base_region, &header_spans)
         } else {
             None
         };
@@ -1574,23 +1728,11 @@ impl WriteEngine {
             old_storage_spans.extend(sym_spans);
         }
 
-        let (mut base_region, mut edited_attrs) = if !group_ops.attr_ops.is_empty() {
-            let edits = attributes::plan_attr_ops_with_target(
-                opened,
-                &original_region,
-                &group_ops.attr_ops,
-                self.libver_target,
-            )?;
-            if edits.replaces_dense_storage
-                && let Some(attr_spans) = existing_attr_spans
-            {
-                removed.extend(attr_spans.iter().map(|&(range, _)| range));
-                old_storage_spans.extend(attr_spans);
-            }
-            (edits.region, Some(edits.attrs))
-        } else {
-            (original_region, None)
-        };
+        if replaces_dense_storage && let Some(attr_spans) = existing_attr_spans {
+            removed.extend(attr_spans.iter().map(|&(range, _)| range));
+            old_storage_spans.extend(attr_spans);
+        }
+        let mut edited_attrs = preplanned_attrs;
 
         let has_attr_edits = edited_attrs.is_some();
         let attrs_need_placement = match edited_attrs.take() {
@@ -2672,6 +2814,9 @@ impl WriteEngine {
         for link in self.staged.symbolic_links() {
             add_targets.push(link.parent.join(&link.name));
         }
+        for committed in self.staged.committed_datatypes() {
+            add_targets.push(committed.parent.join(&committed.name));
+        }
         for StagedCopy { dst, .. } in self.staged.copies() {
             copy_destinations.insert(dst.clone());
             add_targets.push(dst.clone());
@@ -2859,6 +3004,28 @@ impl WriteEngine {
             });
         }
 
+        for committed in self.staged.committed_datatypes() {
+            if new_groups.contains_key(&committed.parent) {
+                continue;
+            }
+            let addr = resolve_cached_path(
+                &mut path_addresses,
+                &committed.parent,
+                opened,
+                superblock,
+                widths,
+            )?;
+            let entry = existing_groups.entry(addr).or_default();
+            entry.paths.insert(committed.parent.clone());
+            entry.added_links.push(StagedChildLink {
+                order: committed.order,
+                link: ChildLink::Hard {
+                    path: committed.parent.join(&committed.name),
+                    leaf: committed.name.clone(),
+                },
+            });
+        }
+
         for deleted in self.staged.deletes() {
             let Some((parent, leaf)) = deleted.split_leaf() else {
                 return Err(Error::EditUnsupported("cannot delete the root group"));
@@ -2870,6 +3037,7 @@ impl WriteEngine {
             if !new_groups.contains_key(deleted)
                 && self.staged.dataset_at(deleted).is_none()
                 && !self.staged.has_symbolic_link_at(deleted)
+                && !self.staged.has_committed_datatype_at(deleted)
                 && !copy_destinations.contains(deleted)
             {
                 entry.has_unreplaced_deletes = true;
@@ -2955,6 +3123,7 @@ fn apply_non_group_object(
     phase_one: &mut FixedHeaderPhaseOne<'_>,
     object: PlannedObjectUpdate,
     timestamp_update: TimestampUpdate,
+    placed_paths: &BTreeMap<ObjectPathBuf, ObjectId>,
     overwrites: &mut OverwritePayloads,
     append_payloads: &mut AppendPayloads,
     relocated_paths: &mut BTreeMap<ObjectPathBuf, ObjectId>,
@@ -3171,7 +3340,7 @@ fn apply_non_group_object(
 
             if let Some(attrs) = attrs {
                 let engine = phase_one.engine_mut();
-                engine.place_edited_attrs(&mut base_region, attrs)?;
+                engine.place_edited_attrs(&mut base_region, attrs, placed_paths)?;
             }
             if ensure_attr_info {
                 attributes::ensure_attribute_info(&mut base_region)?;
@@ -3417,7 +3586,7 @@ fn finalize_existing_group_region(
     if let Some(attrs) = attrs {
         phase_one
             .engine_mut()
-            .place_edited_attrs(&mut region, attrs)?;
+            .place_edited_attrs(&mut region, attrs, placed_paths)?;
     }
     if ensure_attr_info {
         attributes::ensure_attribute_info(&mut region)?;

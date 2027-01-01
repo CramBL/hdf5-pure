@@ -1,13 +1,20 @@
 use std::fs;
 use std::path::Path;
 
+use hdf5_pure_core::ArrayType;
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::CharacterSet;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::ExternalLink;
 use hdf5_pure_core::Link;
 use hdf5_pure_core::LinkOrder;
 use hdf5_pure_core::LinkTarget;
 use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::SoftLink;
+use hdf5_pure_core::StringPadding;
+use hdf5_pure_core::VariableLengthType;
+use hdf5_pure_format::__private::write;
 use rstest::rstest;
 use test_util::group_info::GroupInfo as WireGroupInfo;
 use test_util::image::Image;
@@ -1468,5 +1475,333 @@ fn append_conflicts_with_pending_detects_staged_same_file_and_cross_file_copies(
 
     drop(engine);
     source.close().unwrap();
+    dir.close().unwrap();
+}
+
+#[test]
+fn committed_datatype_staging_enforces_collisions_descendants_and_validation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("committed_dt_staging.h5");
+    let mut engine = open_session(&path);
+
+    let err = engine
+        .commit_datatype(&ObjectPathBuf::root(), Datatype::i32())
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported("cannot commit a datatype at the root group")
+        ),
+        "{err:?}"
+    );
+
+    let dt_path = ObjectPathBuf::parse("mytype").unwrap();
+    engine.commit_datatype(&dt_path, Datatype::i32()).unwrap();
+    assert!(engine.has_staged_creations());
+    assert!(engine.append_conflicts_with_pending(&dt_path));
+    assert_eq!(
+        engine.staged_object(&dt_path).unwrap().target,
+        StagedTarget::CommittedDatatype(Datatype::i32())
+    );
+    assert_eq!(
+        engine.staged_committed_datatype_ancestor(&ObjectPathBuf::parse("mytype/child").unwrap()),
+        Some(dt_path.clone())
+    );
+    assert_eq!(engine.staged_committed_datatype_ancestor(&dt_path), None);
+
+    for (label, result) in [
+        (
+            "group under committed datatype",
+            engine
+                .create_group(&ObjectPathBuf::parse("mytype/sub").unwrap())
+                .map(|_| ()),
+        ),
+        (
+            "dataset under committed datatype",
+            engine
+                .stage_created_dataset(&ObjectPathBuf::parse("mytype/ds").unwrap(), dataset(&[1]))
+                .map(|_| ()),
+        ),
+        (
+            "soft link under committed datatype",
+            engine.create_soft_link(
+                &ObjectPathBuf::parse("mytype/sym").unwrap(),
+                SoftLink::new("/overwritten").unwrap(),
+            ),
+        ),
+        (
+            "committed datatype under committed datatype",
+            engine.commit_datatype(
+                &ObjectPathBuf::parse("mytype/nested").unwrap(),
+                Datatype::f64(),
+            ),
+        ),
+    ] {
+        let err = result.unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::EditUnsupported("cannot stage a child under a staged committed datatype")
+            ),
+            "{label}: {err:?}"
+        );
+    }
+
+    let err = engine
+        .commit_datatype(&dt_path, Datatype::f64())
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported(
+                "this session already stages an object with this name in the target group\n\
+                 HINT: delete it to discard that creation before staging another in its place"
+            )
+        ),
+        "{err:?}"
+    );
+
+    engine
+        .create_group(&ObjectPathBuf::parse("parent").unwrap())
+        .unwrap();
+    engine
+        .commit_datatype(
+            &ObjectPathBuf::parse("parent/child").unwrap(),
+            Datatype::i32(),
+        )
+        .unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("parent").unwrap())
+        .unwrap();
+    assert!(
+        !engine
+            .staged
+            .has_committed_datatype_at(&ObjectPathBuf::parse("parent/child").unwrap())
+    );
+
+    engine
+        .create_group(&ObjectPathBuf::parse("holder/leaf").unwrap())
+        .unwrap();
+    let err = engine
+        .commit_datatype(&ObjectPathBuf::parse("holder").unwrap(), Datatype::i32())
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported(
+                "cannot stage a committed datatype at a path that already has staged children"
+            )
+        ),
+        "{err:?}"
+    );
+
+    let err = engine
+        .commit_datatype(
+            &ObjectPathBuf::parse("overwritten").unwrap(),
+            Datatype::i32(),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported("a link with this name already exists in the target group")
+        ),
+        "{err:?}"
+    );
+
+    let sample_name = "a".repeat(300);
+    let link_overhead = write::Link::hard(
+        engine.widths().offsets,
+        &sample_name,
+        RelativeAddress::ZERO,
+        Some(0),
+        CharacterSet::Ascii,
+    )
+    .unwrap()
+    .encoded_size()
+        - sample_name.len();
+    let max_link_name = "x".repeat(super::OBJECT_HEADER_MESSAGE_MAX - link_overhead);
+    assert_eq!(
+        write::Link::hard(
+            engine.widths().offsets,
+            &max_link_name,
+            RelativeAddress::ZERO,
+            Some(0),
+            CharacterSet::Ascii,
+        )
+        .unwrap()
+        .encoded_size(),
+        super::OBJECT_HEADER_MESSAGE_MAX
+    );
+    let max_link_path = ObjectPathBuf::parse(&max_link_name).unwrap();
+    engine
+        .commit_datatype(&max_link_path, Datatype::i32())
+        .unwrap();
+    engine.delete(&max_link_path).unwrap();
+
+    let err = engine
+        .commit_datatype(
+            &ObjectPathBuf::parse(&format!("{max_link_name}x")).unwrap(),
+            Datatype::i32(),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported(
+                "committed datatype name is too long to encode as a link message"
+            )
+        ),
+        "{err:?}"
+    );
+
+    let vlen_string = Datatype::from(VariableLengthType::string(
+        StringPadding::NullTerminate,
+        CharacterSet::Utf8,
+    ));
+    let oversized_array = Datatype::Array(ArrayType::new(vlen_string, vec![300_000_000]).unwrap());
+    let err = engine
+        .commit_datatype(
+            &ObjectPathBuf::parse("overflow_dt").unwrap(),
+            oversized_array,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::Format(FormatError::LengthTooLarge { length_size: 4, .. })
+        ),
+        "{err:?}"
+    );
+
+    let rollback_path = ObjectPathBuf::parse("rolled_back").unwrap();
+    let batch_err = engine
+        .stage_atomically(|session| {
+            session.commit_datatype(&rollback_path, Datatype::f64())?;
+            Err::<(), _>(Error::EditUnsupported("forced rollback"))
+        })
+        .unwrap_err();
+    assert!(
+        matches!(batch_err, Error::EditUnsupported("forced rollback")),
+        "{batch_err:?}"
+    );
+    assert!(engine.staged_object(&rollback_path).is_none());
+    assert!(!engine.staged.creation_at.contains_key(&rollback_path));
+
+    engine.delete(&dt_path).unwrap();
+    assert!(engine.staged_object(&dt_path).is_none());
+    assert!(engine.staged.rare.is_none());
+
+    let rollback_only_path = ObjectPathBuf::parse("rolled_back_only").unwrap();
+    let err = engine
+        .stage_atomically(|session| {
+            session.commit_datatype(&rollback_only_path, Datatype::f64())?;
+            assert!(session.staged.rare.is_some());
+            Err::<(), _>(Error::EditUnsupported("forced rollback"))
+        })
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::EditUnsupported("forced rollback")),
+        "{err:?}"
+    );
+    assert!(engine.staged.rare.is_none());
+    drop(engine);
+    dir.close().unwrap();
+}
+
+#[test]
+fn shares_heap_references_detects_staged_copies_and_cross_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("target.h5");
+    let source_path = dir.path().join("source.h5");
+    let mut engine = open_session(&path);
+    let source = source_file(&source_path);
+
+    assert!(!engine.staged.shares_heap_references());
+
+    engine
+        .copy(
+            &ObjectPathBuf::parse("overwritten").unwrap(),
+            &ObjectPathBuf::parse("same_file_copy").unwrap(),
+        )
+        .unwrap();
+    assert!(engine.staged.shares_heap_references());
+    engine.discard_staged_edits();
+    assert!(!engine.staged.shares_heap_references());
+
+    engine
+        .copy_from(
+            &source,
+            &ObjectPathBuf::parse("source").unwrap(),
+            &ObjectPathBuf::parse("cross_file_copy").unwrap(),
+        )
+        .unwrap();
+    assert!(engine.staged.shares_heap_references());
+    drop(engine);
+    drop(source);
+    dir.close().unwrap();
+}
+
+#[test]
+fn replacement_conflicts_for_staged_committed_datatypes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("replace_committed_dt_conflicts.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_group("g")
+        .create_group("sub")
+        .create_dataset("d")
+        .with_data::<i32>(&[1]);
+    builder.create_group("unrelated");
+    builder.write(&path).unwrap();
+
+    let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
+    engine.delete(&ObjectPathBuf::parse("g").unwrap()).unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("g").unwrap())
+        .unwrap();
+    engine
+        .commit_datatype(&ObjectPathBuf::parse("g/sub/t").unwrap(), Datatype::i32())
+        .unwrap();
+    let err = engine.commit().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported(
+                "a staged edit names a group at or under a replaced path that this \
+                 commit does not itself create\n\
+                 HINT: create it in the same commit, or use separate commits"
+            )
+        ),
+        "{err:?}"
+    );
+    engine.discard_staged_edits();
+
+    engine.delete(&ObjectPathBuf::parse("g").unwrap()).unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("g").unwrap())
+        .unwrap();
+    engine
+        .commit_datatype(&ObjectPathBuf::parse("g/t").unwrap(), Datatype::i32())
+        .unwrap();
+    engine
+        .commit_datatype(
+            &ObjectPathBuf::parse("unrelated/t").unwrap(),
+            Datatype::f64(),
+        )
+        .unwrap();
+    engine.commit().unwrap();
+    drop(engine);
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened.root().named_datatype("g/t").unwrap(),
+        Datatype::i32()
+    );
+    assert_eq!(
+        reopened.root().named_datatype("unrelated/t").unwrap(),
+        Datatype::f64()
+    );
+    reopened.close().unwrap();
     dir.close().unwrap();
 }

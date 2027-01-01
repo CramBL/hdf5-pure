@@ -223,11 +223,11 @@ The MATLAB complex helpers use the class-6 compound `{real, imag}` convention.
 
 ### Committed datatypes
 
-| Feature | Read | Create | Repack |
-|---|:---:|:---:|:---:|
-| Named datatype object | ✅ | ✅ | ✅ |
-| Dataset using a committed datatype | ✅ | ✅ | ✅ |
-| Attribute using a committed datatype | ✅ | ✅ | ✅ |
+| Feature | Read | Create | Modify | Repack | Detail |
+|---|:---:|:---:|:---:|:---:|---|
+| Named datatype object | ✅ | ✅ | ✅ | ✅ | |
+| Dataset using a committed datatype | ✅ | ✅ | 🟡 | ✅ | Deletes, overwrites, and appends existing datasets. In-place dataset creation does not attach a committed datatype. |
+| Attribute using a committed datatype | ✅ | ✅ | ✅ | ✅ | |
 
 ### References
 

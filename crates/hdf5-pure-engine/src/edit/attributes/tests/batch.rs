@@ -51,12 +51,14 @@ fn a_compact_edit_keeps_unchanged_record_tails_and_replans_the_changed_record() 
             &AttrOp::Set {
                 name: "changed".into(),
                 value: AttrValue::AsciiString("new".into()),
+                committed_datatype: None,
             },
             0,
+            None,
         )
         .unwrap();
 
-    let result = batch.into_compact().unwrap();
+    let result = batch.into_compact(None).unwrap();
 
     assert_eq!(
         &*result.region,
@@ -119,12 +121,14 @@ fn compact_edits_preserve_the_attribute_info_record_metadata(#[case] width: Widt
             &AttrOp::Set {
                 name: "added".into(),
                 value: AttrValue::AsciiString("new".into()),
+                committed_datatype: None,
             },
             0,
+            None,
         )
         .unwrap();
 
-    let result = batch.into_compact().unwrap();
+    let result = batch.into_compact(None).unwrap();
 
     let expected_info =
         AttributeInfo::new(width, Some(5), None, None, CreationOrderIndex::Undefined).build();
@@ -194,14 +198,17 @@ fn compact_batches_assign_creation_indices_in_operation_order(#[case] variable: 
         AttrOp::Set {
             name: "first".into(),
             value: value(1),
+            committed_datatype: None,
         },
         AttrOp::Set {
             name: "second".into(),
             value: value(2),
+            committed_datatype: None,
         },
         AttrOp::Set {
             name: "first".into(),
             value: value(3),
+            committed_datatype: None,
         },
         AttrOp::Remove {
             name: "second".into(),
@@ -209,13 +216,14 @@ fn compact_batches_assign_creation_indices_in_operation_order(#[case] variable: 
         AttrOp::Set {
             name: "second".into(),
             value: value(4),
+            committed_datatype: None,
         },
     ];
     let mut batch = super::super::CompactBatch::parse(&region).unwrap();
     for (index, operation) in operations.iter().enumerate() {
-        batch.apply(operation, index).unwrap();
+        batch.apply(operation, index, None).unwrap();
     }
-    let result = batch.into_compact().unwrap();
+    let result = batch.into_compact(None).unwrap();
     let super::super::EditedAttrs::RebuildCompact(compact) = result.attrs else {
         panic!("expected compact storage");
     };
@@ -238,13 +246,13 @@ fn compact_batches_assign_creation_indices_in_operation_order(#[case] variable: 
     assert_eq!((&*actual[0].0, actual[0].1), ("first", Some(4)));
     assert_eq!((&*actual[1].0, actual[1].1), ("second", Some(6)));
     if variable {
-        assert_eq!(compact.fixups.len(), 2);
-        for (fixup, attribute) in compact.fixups.iter().zip(&actual) {
+        assert_eq!(compact.vl_fixups().len(), 2);
+        for (fixup, attribute) in compact.vl_fixups().iter().zip(&actual) {
             assert_eq!(&compact.records[fixup.range.clone()], attribute.2);
             assert_eq!(fixup.collections.len(), 1);
         }
     } else {
-        assert!(compact.fixups.is_empty());
+        assert!(compact.vl_fixups().is_empty());
         assert_eq!(actual[0].2, 3i64.to_le_bytes());
         assert_eq!(actual[1].2, 4i64.to_le_bytes());
     }
@@ -262,6 +270,7 @@ fn compact_batch_reports_operation_errors_in_source_order(#[case] sequence: Erro
     let invalid = AttrOp::Set {
         name: String::new(),
         value: AttrValue::I64(1),
+        committed_datatype: None,
     };
     let remove = AttrOp::Remove {
         name: "missing".into(),
@@ -269,6 +278,7 @@ fn compact_batch_reports_operation_errors_in_source_order(#[case] sequence: Erro
     let set = AttrOp::Set {
         name: "missing".into(),
         value: AttrValue::I64(1),
+        committed_datatype: None,
     };
     let operations = match sequence {
         ErrorSequence::InvalidBeforeRemove => [&invalid, &remove],
@@ -317,10 +327,11 @@ fn compact_batch_checks_creation_exhaustion_only_for_new_names(#[case] new_name:
     let operation = AttrOp::Set {
         name: if new_name { "new" } else { "existing" }.into(),
         value: AttrValue::I64(2),
+        committed_datatype: None,
     };
     let mut batch = super::super::CompactBatch::parse(&region).unwrap();
     if new_name {
-        let error = batch.apply(&operation, 0).unwrap_err();
+        let error = batch.apply(&operation, 0, None).unwrap_err();
         assert!(
             matches!(
                 error,
@@ -331,8 +342,8 @@ fn compact_batch_checks_creation_exhaustion_only_for_new_names(#[case] new_name:
             "{error:?}"
         );
     } else {
-        batch.apply(&operation, 0).unwrap();
-        let result = batch.into_compact().unwrap();
+        batch.apply(&operation, 0, None).unwrap();
+        let result = batch.into_compact(None).unwrap();
         let super::super::EditedAttrs::RebuildCompact(compact) = result.attrs else {
             panic!("expected compact storage");
         };
@@ -379,6 +390,7 @@ fn superseded_oversized_values_preserve_the_full_attribute_parsing_boundary(
         } else {
             AttrValue::I64(1)
         },
+        committed_datatype: None,
     };
     let remove = AttrOp::Remove {
         name: "temporary".into(),
@@ -405,7 +417,7 @@ fn superseded_oversized_values_preserve_the_full_attribute_parsing_boundary(
             panic!("expected compact storage");
         };
         assert!(compact.records.is_empty());
-        assert!(compact.fixups.is_empty());
+        assert!(compact.vl_fixups().is_empty());
     }
     assert_eq!(engine.disk_bytes().unwrap(), before);
 }

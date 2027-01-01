@@ -2237,10 +2237,12 @@ impl WriteEngine {
     fn check_libver_admits<'a>(
         &self,
         datasets: impl IntoIterator<Item = &'a FlatDataset>,
+        committed_datatypes: impl IntoIterator<Item = &'a Datatype>,
     ) -> Result<(), Error> {
         let Some(target) = self.libver_target else {
             return Ok(());
         };
+        target.require_datatypes(committed_datatypes)?;
         for dataset in datasets {
             target.require_datatypes(
                 core::iter::once(&dataset.dt)
