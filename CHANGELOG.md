@@ -29,6 +29,9 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Added
 
+- `FileBuilder::create_soft_link` and the matching external-link and group-builder methods stage
+  soft and external links when creating new HDF5 files
+  ([#1830](https://github.com/hdf5-pure/hdf5-pure/pull/1830)).
 - `File::create_properties` reads an open file's stored widths, effective userblock size,
   file-space settings, and root-group link policies into `FileCreateProperties`, and
   `FileBuilder` configures the root group's link policies directly. The method leaves

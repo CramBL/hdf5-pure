@@ -161,6 +161,7 @@ mod swmr_successive_readers;
 mod symbol_table_groups;
 mod symbol_table_message;
 mod symbol_table_soft_links;
+mod symbolic_links;
 #[cfg(feature = "__libhdf5-1.10")]
 mod test_util;
 mod unallocated_datasets;
