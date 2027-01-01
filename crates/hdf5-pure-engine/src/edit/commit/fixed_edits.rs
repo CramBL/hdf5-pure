@@ -1,6 +1,7 @@
 use alloc::boxed::Box;
 use alloc::collections::btree_map::Entry;
 use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::format;
 use alloc::string::{String, ToString as _};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -24,7 +25,8 @@ use hdf5_pure_space::__private::{AllocationClass, FreeClass, PageType};
 pub(in crate::edit) use self::creations::ReferenceTarget;
 use self::creations::{
     ChildLink, CopyId, CopyPayloads, CreationPlanInputs, DatasetPayloads, PlannedCopy,
-    PlannedCreations, PlannedGroupSpec, PlannedLink, StagedChildLink,
+    PlannedCreations, PlannedGroupSpec, PlannedLink, ResolvedDatasetCommittedTargets,
+    StagedChildLink,
 };
 use self::deletions::PlannedDeletions;
 use super::fixed_header::{FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite, SwitchStage};
@@ -707,6 +709,47 @@ impl WriteEngine {
             &self.staged,
         );
 
+        let mut dataset_committed_targets: BTreeMap<usize, ResolvedDatasetCommittedTargets> =
+            BTreeMap::new();
+        for (index, staged) in self.staged.datasets().iter().enumerate() {
+            let fd = &staged.dataset;
+            if fd.dt_target().is_none() && fd.attr_targets().is_empty() {
+                continue;
+            }
+            let dataset_path = staged.parent.join(&fd.name);
+            let dt_location = match fd.dt_target() {
+                Some(target) => {
+                    let resolved = committed_registry.resolve(target, &fd.dt, || {
+                        format!("dataset {:?}", dataset_path.to_string())
+                    })?;
+                    committed_registry.register_use(&resolved.use_ref)?;
+                    Some(resolved.into_target()?)
+                }
+                None => None,
+            };
+            let mut attr_locations = Vec::with_capacity(fd.attr_targets().len());
+            for &(attr_index, ref target) in fd.attr_targets() {
+                let attr = fd.attrs.get(attr_index).ok_or_else(|| {
+                    FormatError::Internal(
+                        "a staged dataset committed-datatype attribute index is out of bounds"
+                            .into(),
+                    )
+                })?;
+                let resolved = committed_registry.resolve(target, &attr.datatype, || {
+                    AttrOwner::Dataset(&dataset_path).mismatch_user(&attr.name)
+                })?;
+                committed_registry.register_use(&resolved.use_ref)?;
+                attr_locations.push((attr_index, resolved.into_target()?));
+            }
+            dataset_committed_targets.insert(
+                index,
+                ResolvedDatasetCommittedTargets {
+                    dt_location,
+                    attr_locations,
+                },
+            );
+        }
+
         let mut preplanned_new_group_attrs: BTreeMap<ObjectPathBuf, (OhRegion, EditedAttrs)> =
             BTreeMap::new();
         for (path, ops) in &new_group_attrs {
@@ -1144,6 +1187,7 @@ impl WriteEngine {
             },
             preplanned_new_group_attrs,
             planned_committed_datatypes,
+            dataset_committed_targets,
         )?;
 
         if !same_file_copies.is_empty() {

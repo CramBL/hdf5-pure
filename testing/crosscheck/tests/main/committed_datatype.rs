@@ -1133,17 +1133,10 @@ fn an_object_reference_to_a_committed_type_survives_a_repack() {
     );
 }
 
-/// An in-place edit refuses to add a dataset or attribute naming a committed
-/// datatype, rather than quietly writing the type inline.
-///
-/// The edit engine appends into a file whose layout is already fixed, so there is
-/// nowhere to place the named type object and nothing to resolve the path
-/// against. Inlining would produce a dataset that reads back correctly while no
-/// longer sharing the named type — the silent degradation this crate refuses.
 #[rstest]
 #[case::dataset(false)]
 #[case::attribute(true)]
-fn an_in_place_edit_refuses_a_committed_datatype(#[case] attribute: bool) {
+fn an_in_place_dataset_creation_shares_a_committed_datatype(#[case] attribute: bool) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edit.h5");
 
@@ -1155,8 +1148,7 @@ fn an_in_place_edit_refuses_a_committed_datatype(#[case] attribute: bool) {
     builder.write(&path).expect("write the base file");
 
     let file = session::open_rw(&path).expect("open for editing");
-    let error = file
-        .root()
+    file.root()
         .create_dataset("added", |builder| {
             builder.with_data::<i32>(&DATASET_VALUES);
             if attribute {
@@ -1165,16 +1157,37 @@ fn an_in_place_edit_refuses_a_committed_datatype(#[case] attribute: bool) {
                 builder.with_committed_datatype("mytype");
             }
         })
-        .unwrap_err();
-    assertion::edit_unsupported(
-        &error,
-        "a dataset or attribute naming a committed (shared) datatype cannot be added in place\nHINT: write a new file instead",
-    );
+        .unwrap();
+    file.commit().unwrap();
     file.close().unwrap();
 
-    // The file is unchanged: a refused edit adds nothing.
-    let out = File::open(&path).unwrap();
-    assert_eq!(out.root().datasets().unwrap(), vec!["seed".to_owned()]);
+    let native = libhdf5::File::open(&path).unwrap();
+    assert_eq!(native.loc_info_by_name("mytype").unwrap().num_links, 2);
+    let added = native.dataset("added").unwrap();
+    assert_eq!(
+        added.read_1d::<i32>().unwrap().as_slice(),
+        Some(&DATASET_VALUES[..])
+    );
+    if attribute {
+        let attr = added.attr("a").unwrap();
+        assert!(attr.dtype().unwrap().is_committed());
+        assert_eq!(attr.read_scalar::<i32>().unwrap(), ATTR_VALUE);
+        drop(attr);
+    } else {
+        assert!(added.dtype().unwrap().is_committed());
+    }
+    drop(added);
+    assert_eq!(
+        native
+            .dataset("seed")
+            .unwrap()
+            .read_1d::<i32>()
+            .unwrap()
+            .as_slice(),
+        Some(&DATASET_VALUES[..])
+    );
+    native.close().unwrap();
+    dir.close().unwrap();
 }
 
 /// What the C library calls a named datatype is what this crate's by-name
