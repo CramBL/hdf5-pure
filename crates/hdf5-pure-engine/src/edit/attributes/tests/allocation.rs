@@ -38,6 +38,7 @@ fn compact_batches_copy_unrelated_records_a_bounded_number_of_times(
         .map(|index| AttrOp::Set {
             name: "changed".into(),
             value: AttrValue::I64(i64::try_from(index).unwrap()),
+            committed_datatype: None,
         })
         .collect();
     let ops: Vec<_> = ops.iter().collect();
@@ -57,7 +58,7 @@ fn compact_batches_copy_unrelated_records_a_bounded_number_of_times(
     let EditedAttrs::RebuildCompact(compact) = result.attrs else {
         panic!("expected compact storage");
     };
-    assert!(compact.fixups.is_empty());
+    assert!(compact.vl_fixups().is_empty());
     let (kind, body, end) = region
         .v2_layout()
         .unwrap()
@@ -103,6 +104,7 @@ fn compact_to_dense_batches_allocate_in_proportion_to_final_attributes(
         .map(|index| AttrOp::Set {
             name: format!("a{index:04}"),
             value: AttrValue::I64(i64::try_from(index).unwrap()),
+            committed_datatype: None,
         })
         .collect();
     let ops: Vec<_> = ops.iter().collect();
@@ -123,7 +125,7 @@ fn compact_to_dense_batches_allocate_in_proportion_to_final_attributes(
         panic!("expected dense storage");
     };
     assert_eq!(dense.set.attrs.len(), count);
-    assert!(dense.vl.is_empty());
+    assert!(dense.fixups.is_none());
     for (index, attribute) in dense.set.attrs.iter().enumerate() {
         assert_eq!(attribute.name, format!("a{index:04}"));
         assert_eq!(

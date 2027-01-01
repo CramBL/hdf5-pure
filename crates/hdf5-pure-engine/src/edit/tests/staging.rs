@@ -793,7 +793,7 @@ fn kind(e: &WriteEngine, path: &str) -> Option<StagedKind> {
     e.staged_object(&ObjectPathBuf::parse(path).unwrap())
         .and_then(|o| match o.target {
             StagedTarget::Creation { kind, .. } => Some(kind),
-            StagedTarget::SymbolicLink(_) => None,
+            StagedTarget::CommittedDatatype(_) | StagedTarget::SymbolicLink(_) => None,
         })
 }
 
@@ -802,7 +802,7 @@ fn child_names(e: &WriteEngine, parent: &str) -> Vec<(String, StagedKind)> {
         .into_iter()
         .filter_map(|c| match c.target {
             StagedTarget::Creation { kind, .. } => Some((c.name, kind)),
-            StagedTarget::SymbolicLink(_) => None,
+            StagedTarget::CommittedDatatype(_) | StagedTarget::SymbolicLink(_) => None,
         })
         .collect()
 }

@@ -11,11 +11,13 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MessageType;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeCreationOrderIndex;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::AttributeInspection;
 use hdf5_pure_format::__private::AttributeMessage;
+use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::MessageRecordLayout;
@@ -24,6 +26,7 @@ use hdf5_pure_format::__private::OBJECT_HEADER_V1_MESSAGE_BODY_MAX;
 use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageV1};
 use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix as _};
 use hdf5_pure_format::__private::{DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, Encode as _};
+use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::attribute;
 use hdf5_pure_metadata::__private::attribute::StoredAttribute;
 use hdf5_pure_metadata::__private::shared_message::SourceResolver;
@@ -31,6 +34,9 @@ use hdf5_pure_space::__private::{AllocationClass, ReservationRequest};
 
 use super::WriteEngine;
 use super::block::{BlockRequest, EncodingDependency};
+use super::committed_datatypes::{
+    AttrOwner, CommittedDatatypeRegistry, CommittedDatatypeUse, ResolvedCommittedDatatype,
+};
 use super::object_header::{HeaderRecordFormat, OhRegion, RegionRecord};
 use super::staging::StagedOp;
 use crate::attribute_policy::AttributePolicy;
@@ -74,6 +80,26 @@ impl WriteEngine {
             AttrOp::Set {
                 name: name.to_owned(),
                 value,
+                committed_datatype: None,
+            },
+        ));
+        Ok(())
+    }
+
+    pub(crate) fn set_group_attr_committed(
+        &mut self,
+        path: &ObjectPathBuf,
+        name: &str,
+        value: AttrValue,
+        committed_datatype: ObjectPathBuf,
+    ) -> Result<(), Error> {
+        self.refuse_if_claimed(path)?;
+        self.staged.push(StagedOp::EditGroupAttribute(
+            path.clone(),
+            AttrOp::Set {
+                name: name.to_owned(),
+                value,
+                committed_datatype: Some(Box::new(committed_datatype)),
             },
         ));
         Ok(())
@@ -118,6 +144,26 @@ impl WriteEngine {
             AttrOp::Set {
                 name: name.to_owned(),
                 value,
+                committed_datatype: None,
+            },
+        ));
+        Ok(())
+    }
+
+    pub(crate) fn set_dataset_attr_committed(
+        &mut self,
+        path: &ObjectPathBuf,
+        name: &str,
+        value: AttrValue,
+        committed_datatype: ObjectPathBuf,
+    ) -> Result<(), Error> {
+        self.refuse_if_claimed(path)?;
+        self.staged.push(StagedOp::EditDatasetAttribute(
+            path.clone(),
+            AttrOp::Set {
+                name: name.to_owned(),
+                value,
+                committed_datatype: Some(Box::new(committed_datatype)),
             },
         ));
         Ok(())
@@ -251,30 +297,75 @@ impl WriteEngine {
         &mut self,
         region: &mut OhRegion,
         attrs: EditedAttrs,
+        placed_paths: &BTreeMap<ObjectPathBuf, ObjectId>,
     ) -> Result<(), Error> {
+        let base = self.context.address_map();
         match attrs {
             EditedAttrs::Compact => Ok(()),
             EditedAttrs::RebuildCompact(mut compact) => {
-                for CompactAttrFixup { range, collections } in compact.fixups {
-                    let addrs = self.place_vl_collections(&collections)?;
-                    let data = compact.records.get_mut(range).ok_or_else(|| {
-                        FormatError::Internal(
-                            "a compact attribute fixup extends past its records".into(),
-                        )
-                    })?;
-                    type_builders::patch_vl_refs_with_width(region.widths().offsets, data, &addrs)?;
+                if let Some(fixups) = compact.fixups {
+                    for CompactCommittedDatatypeFixup { range, path } in fixups.committed {
+                        let target_id = placed_paths.get(&path).ok_or_else(|| {
+                            FormatError::Internal(
+                                "a staged committed datatype has not been placed".into(),
+                            )
+                        })?;
+                        let stored = base.to_stored(target_id.header_address())?;
+                        let reference =
+                            write::SharedReference::object_header(region.widths().offsets, stored)?;
+                        let data = compact.records.get_mut(range).ok_or_else(|| {
+                            FormatError::Internal(
+                                "a compact committed-datatype fixup extends past its records"
+                                    .into(),
+                            )
+                        })?;
+                        if data.len() != reference.encoded_len() {
+                            return Err(FormatError::Internal(
+                                "a resolved committed datatype reference changes its prepared \
+                                 length"
+                                    .into(),
+                            )
+                            .into());
+                        }
+                        reference.encode_into(data).map_err(FormatError::from)?;
+                    }
+                    for CompactAttrFixup { range, collections } in fixups.vl {
+                        let addrs = self.place_vl_collections(&collections)?;
+                        let data = compact.records.get_mut(range).ok_or_else(|| {
+                            FormatError::Internal(
+                                "a compact attribute fixup extends past its records".into(),
+                            )
+                        })?;
+                        type_builders::patch_vl_refs_with_width(
+                            region.widths().offsets,
+                            data,
+                            &addrs,
+                        )?;
+                    }
                 }
                 region.push_bytes(&compact.records);
                 Ok(())
             }
             EditedAttrs::Dense(mut dense) => {
-                for (idx, collections) in core::mem::take(&mut dense.vl) {
-                    let addrs = self.place_vl_collections(&collections)?;
-                    type_builders::patch_vl_refs_with_width(
-                        region.widths().offsets,
-                        &mut dense.set.attrs[idx].raw_data,
-                        &addrs,
-                    )?;
+                if let Some(fixups) = dense.fixups.take() {
+                    for (idx, path) in fixups.committed_datatypes {
+                        let target_id = placed_paths.get(&path).ok_or_else(|| {
+                            FormatError::Internal(
+                                "a staged committed datatype has not been placed".into(),
+                            )
+                        })?;
+                        let stored = base.to_stored(target_id.header_address())?;
+                        dense.set.attrs[idx].datatype_location =
+                            DatatypeLocation::Committed(stored);
+                    }
+                    for (idx, collections) in fixups.vl {
+                        let addrs = self.place_vl_collections(&collections)?;
+                        type_builders::patch_vl_refs_with_width(
+                            region.widths().offsets,
+                            &mut dense.set.attrs[idx].raw_data,
+                            &addrs,
+                        )?;
+                    }
                 }
                 self.append_dense_attrs(region, dense.set)
             }
@@ -284,8 +375,14 @@ impl WriteEngine {
 
 /// An attribute addition, replacement, or removal staged for a group or dataset.
 pub(super) enum AttrOp {
-    Set { name: String, value: AttrValue },
-    Remove { name: String },
+    Set {
+        name: String,
+        value: AttrValue,
+        committed_datatype: Option<Box<ObjectPathBuf>>,
+    },
+    Remove {
+        name: String,
+    },
 }
 
 /// Appends compact Attribute Info metadata if the region has inline attributes and no such message.
@@ -325,6 +422,7 @@ pub(super) struct AttrEdits {
     pub(super) attrs: EditedAttrs,
     /// Whether the edit replaces dense storage named by the pre-commit header.
     pub(super) replaces_dense_storage: bool,
+    pub(super) released_committed_datatypes: Vec<RelativeAddress>,
 }
 
 /// Attribute storage prepared for commit application.
@@ -346,14 +444,29 @@ pub(super) enum EditedAttrs {
 pub(super) struct CompactAttrEdit {
     /// Complete Attribute records in the destination header's layout.
     records: Vec<u8>,
-    /// Payload ranges with new global heap collections awaiting placement.
-    fixups: Vec<CompactAttrFixup>,
+    fixups: Option<Box<CompactAttrFixups>>,
+}
+
+#[derive(Clone)]
+struct CompactAttrFixups {
+    vl: Vec<CompactAttrFixup>,
+    committed: Vec<CompactCommittedDatatypeFixup>,
 }
 
 impl CompactAttrEdit {
+    fn new(
+        records: Vec<u8>,
+        vl: Vec<CompactAttrFixup>,
+        committed: Vec<CompactCommittedDatatypeFixup>,
+    ) -> Self {
+        let fixups = (!vl.is_empty() || !committed.is_empty())
+            .then(|| Box::new(CompactAttrFixups { vl, committed }));
+        Self { records, fixups }
+    }
+
     /// Returns the encoded records when no deferred heap updates remain, or `Err(self)` otherwise.
     pub(super) fn into_ready_records(self) -> Result<Vec<u8>, Self> {
-        if self.fixups.is_empty() {
+        if self.fixups.is_none() {
             Ok(self.records)
         } else {
             Err(self)
@@ -362,6 +475,11 @@ impl CompactAttrEdit {
 
     pub(super) fn records(&self) -> &[u8] {
         &self.records
+    }
+
+    #[cfg(test)]
+    fn vl_fixups(&self) -> &[CompactAttrFixup] {
+        self.fixups.as_deref().map_or(&[], |f| &f.vl)
     }
 }
 
@@ -372,6 +490,12 @@ struct CompactAttrFixup {
     range: Range<usize>,
     /// Global heap collections to place before patching the range.
     collections: Vec<Vec<u8>>,
+}
+
+#[derive(Clone)]
+struct CompactCommittedDatatypeFixup {
+    range: Range<usize>,
+    path: ObjectPathBuf,
 }
 
 impl Default for EditedAttrs {
@@ -451,10 +575,29 @@ impl DenseAttrSet {
 pub(super) struct DenseAttrEdit {
     /// The complete attribute set and its creation-order metadata.
     set: DenseAttrSet,
-    /// Attribute positions paired with new global heap collections to place before serialization.
-    ///
-    /// Existing variable-length values retain their stored collection addresses.
+    fixups: Option<Box<DenseAttrFixups>>,
+}
+
+#[derive(Clone)]
+struct DenseAttrFixups {
     vl: Vec<(usize, Vec<Vec<u8>>)>,
+    committed_datatypes: Vec<(usize, ObjectPathBuf)>,
+}
+
+impl DenseAttrEdit {
+    fn new(
+        set: DenseAttrSet,
+        vl: Vec<(usize, Vec<Vec<u8>>)>,
+        committed_datatypes: Vec<(usize, ObjectPathBuf)>,
+    ) -> Self {
+        let fixups = (!vl.is_empty() || !committed_datatypes.is_empty()).then(|| {
+            Box::new(DenseAttrFixups {
+                vl,
+                committed_datatypes,
+            })
+        });
+        Self { set, fixups }
+    }
 }
 
 /// Prepares attribute edits and selects compact or dense storage for the result.
@@ -489,27 +632,33 @@ pub(super) fn plan_attr_ops(
     plan_attr_ops_with_target(src, region, ops, None)
 }
 
-/// Plans attribute changes for an object header against an optional library-version target.
-///
-/// Checks compact and dense thresholds and [`OBJECT_HEADER_MESSAGE_MAX`]. Retains dense storage
-/// by count when the minimum is zero.
-///
-/// Reuses stored bodies for surviving attributes absent from `ops` when rebuilding compact
-/// storage. Serializes dense replacements in version 3 format. Both rebuilds preserve creation
-/// indexes and the next-index counter. An empty result requires no attribute storage.
-///
-/// # Errors
-///
-/// Returns [`Error::EditUnsupported`] if an edit cannot be reproduced, a required attribute is
-/// absent, creation indexes are exhausted, or conversion to dense storage would prevent
-/// reference patching. Returns [`FormatError::InvalidAttributePhaseChange`] if the stored
-/// minimum dense count exceeds the maximum compact count. Propagates source-read, parsing,
-/// and storage-planning errors.
+#[cfg(any(test, doc))]
 pub(super) fn plan_attr_ops_with_target(
     src: &(impl OriginalSource + ?Sized),
     region: &OhRegion,
     ops: &[&AttrOp],
     target: Option<WritableTarget>,
+) -> Result<AttrEdits, Error> {
+    plan_attr_ops_inner(src, region, ops, target, None)
+}
+
+pub(super) fn plan_attr_ops_with_committed(
+    src: &(impl OriginalSource + ?Sized),
+    region: &OhRegion,
+    ops: &[&AttrOp],
+    target: Option<WritableTarget>,
+    committed: &mut CommittedDatatypeRegistry<'_>,
+    owner: AttrOwner<'_>,
+) -> Result<AttrEdits, Error> {
+    plan_attr_ops_inner(src, region, ops, target, Some((committed, owner)))
+}
+
+fn plan_attr_ops_inner(
+    src: &(impl OriginalSource + ?Sized),
+    region: &OhRegion,
+    ops: &[&AttrOp],
+    target: Option<WritableTarget>,
+    mut committed: Option<(&mut CommittedDatatypeRegistry<'_>, AttrOwner<'_>)>,
 ) -> Result<AttrEdits, Error> {
     let Some(prefix) = region.v2_prefix() else {
         // H5Oattribute.c (`H5O_attr_create`, `H5O__attr_open`, etc.), HDF5 1.8.23–2.2.0, checks
@@ -525,7 +674,7 @@ pub(super) fn plan_attr_ops_with_target(
             }
             p = end;
         }
-        return plan_v1_compact_batch(region, ops, target);
+        return plan_v1_compact_batch(region, ops, target, committed);
     };
     let policy = AttributePolicy::from_prefix(prefix.attribute_phase_change)?;
     let dense_now = region_uses_dense_attrs(region)?;
@@ -535,7 +684,7 @@ pub(super) fn plan_attr_ops_with_target(
         AttributeStorage::Compact
     };
     if current == AttributeStorage::Compact {
-        return plan_compact_batch(src, region, ops, policy, target);
+        return plan_compact_batch(src, region, ops, policy, target, committed);
     }
 
     // Reject flagged records before resolving attributes for a dense rebuild.
@@ -546,20 +695,39 @@ pub(super) fn plan_attr_ops_with_target(
     let (mut set, mut next_index) = read_attr_slots(src, region)?;
     let previous_count = set.len();
     let tracked = prefix.layout.tracks_creation_order();
+    let mut released_committed_datatypes = Vec::new();
     for op in ops {
         match op {
-            AttrOp::Set { name, value } => {
+            AttrOp::Set {
+                name,
+                value,
+                committed_datatype,
+            } => {
                 let PreparedAttributeValue {
                     attribute,
                     collections,
-                } = prepare_attribute_value(region.widths(), name, value, target)?;
+                    committed_use,
+                } = prepare_attribute_value(
+                    region.widths(),
+                    name,
+                    value,
+                    committed_datatype.as_deref(),
+                    target,
+                    committed.as_mut().map(|(reg, owner)| (&mut **reg, *owner)),
+                )?;
                 let attribute = SlotAttribute::Prepared {
                     attribute,
                     collections,
+                    committed_use,
                 };
                 match set.get_mut(name) {
                     // Preserve the existing creation index on replacement.
                     Some(slot) => {
+                        record_released_slot(
+                            &slot.attribute,
+                            region.widths(),
+                            &mut released_committed_datatypes,
+                        )?;
                         slot.attribute = attribute;
                     }
                     None => {
@@ -578,9 +746,26 @@ pub(super) fn plan_attr_ops_with_target(
                 }
             }
             AttrOp::Remove { name } => {
-                if set.remove(name).is_none() {
+                let Some(removed) = set.remove(name) else {
                     return Err(Error::EditUnsupported("attribute to remove was not found"));
-                }
+                };
+                record_released_slot(
+                    &removed.attribute,
+                    region.widths(),
+                    &mut released_committed_datatypes,
+                )?;
+            }
+        }
+    }
+
+    if let Some((registry, _)) = committed.as_mut() {
+        for slot in set.values() {
+            if let SlotAttribute::Prepared {
+                committed_use: Some(use_ref),
+                ..
+            } = &slot.attribute
+            {
+                registry.register_use(use_ref)?;
             }
         }
     }
@@ -590,6 +775,7 @@ pub(super) fn plan_attr_ops_with_target(
             region: strip_attr_messages(region)?,
             attrs: EditedAttrs::default(),
             replaces_dense_storage: dense_now,
+            released_committed_datatypes,
         });
     }
     if policy.select(current, previous_count, set.len(), true) == AttributeStorage::Compact
@@ -597,15 +783,66 @@ pub(super) fn plan_attr_ops_with_target(
             .values()
             .all(|slot| slot.attribute.encoded_size() <= OBJECT_HEADER_MESSAGE_MAX)
     {
-        return prepare_compact_attrs(region, set, next_index, dense_now);
+        return prepare_compact_attrs(
+            region,
+            set,
+            next_index,
+            dense_now,
+            released_committed_datatypes,
+        );
     }
-    prepare_dense_attrs(region, set, next_index, dense_now)
+    prepare_dense_attrs(
+        region,
+        set,
+        next_index,
+        dense_now,
+        released_committed_datatypes,
+    )
+}
+
+fn record_released_slot(
+    attribute: &SlotAttribute,
+    widths: FormatWidths,
+    released: &mut Vec<RelativeAddress>,
+) -> Result<(), FormatError> {
+    if let SlotAttribute::Stored { message, .. } = attribute
+        && let DatatypeLocation::Committed(address) = message.datatype_location
+    {
+        if address.is_undefined(widths.offsets) {
+            return Err(FormatError::DefinedAddressIsUndefined {
+                address: address.get(),
+                offset_size: widths.offsets.get(),
+            });
+        }
+        released.push(address);
+    }
+    Ok(())
+}
+
+fn record_released_compact_attr(
+    body: &[u8],
+    widths: FormatWidths,
+    released: &mut Vec<RelativeAddress>,
+) -> Result<(), FormatError> {
+    if let Some(shared_ref) = AttributeMessage::shared_datatype_reference(body, widths)?
+        && let Some(address) = shared_ref.object_header_address()
+    {
+        if address.is_undefined(widths.offsets) {
+            return Err(FormatError::DefinedAddressIsUndefined {
+                address: address.get(),
+                offset_size: widths.offsets.get(),
+            });
+        }
+        released.push(address);
+    }
+    Ok(())
 }
 
 /// A checked attribute value with any heap collections awaiting placement.
 struct PreparedAttributeValue {
     attribute: MeasuredAttribute,
     collections: Option<Vec<Vec<u8>>>,
+    committed_use: Option<CommittedDatatypeUse>,
 }
 
 /// Encodes an attribute value and prepares its variable-length storage at `widths`.
@@ -622,12 +859,29 @@ fn prepare_attribute_value(
     widths: FormatWidths,
     name: &str,
     value: &AttrValue,
+    committed_datatype: Option<&ObjectPathBuf>,
     target: Option<WritableTarget>,
+    committed: Option<(&mut CommittedDatatypeRegistry<'_>, AttrOwner<'_>)>,
 ) -> Result<PreparedAttributeValue, Error> {
     let mut message = AttributeName::try_from(name)?.build_value(value)?;
     if let Some(target) = target {
         target.require_datatypes([&message.datatype])?;
     }
+    let committed_use = match committed_datatype {
+        Some(path) => {
+            let Some((registry, owner)) = committed else {
+                return Err(FormatError::Internal(
+                    "committed-datatype attribute planning requires a registry".into(),
+                )
+                .into());
+            };
+            let ResolvedCommittedDatatype { location, use_ref } =
+                registry.resolve(path, &message.datatype, || owner.mismatch_user(name))?;
+            message.datatype_location = location;
+            Some(use_ref)
+        }
+        None => None,
+    };
     let collections = hdf5_pure_core::__private::attr_var_len_strings(value)
         .map(type_builders::build_global_heap_collections)
         .transpose()?;
@@ -641,6 +895,7 @@ fn prepare_attribute_value(
     Ok(PreparedAttributeValue {
         attribute: MeasuredAttribute::new(widths, message)?,
         collections,
+        committed_use,
     })
 }
 
@@ -655,6 +910,7 @@ fn prepare_dense_attrs(
     set: BTreeMap<String, AttributeSlot>,
     next_index: u16,
     replaces_dense_storage: bool,
+    released_committed_datatypes: Vec<RelativeAddress>,
 ) -> Result<AttrEdits, Error> {
     let layout = original.v2_layout().ok_or_else(|| {
         FormatError::Internal("dense attribute storage requires a version 2 object header".into())
@@ -664,6 +920,7 @@ fn prepare_dense_attrs(
     let mut attrs = Vec::with_capacity(set.len());
     let mut indices = Vec::with_capacity(set.len());
     let mut vl = Vec::new();
+    let mut committed_datatypes = Vec::new();
     for (i, slot) in set.into_values().enumerate() {
         // Every tracked slot has a creation index read from storage or assigned during editing.
         // The untracked result omits `indices`.
@@ -672,9 +929,12 @@ fn prepare_dense_attrs(
             "a tracked object's attribute must carry a creation index"
         );
         indices.push(slot.creation_index.unwrap_or_default());
-        let (message, collections) = slot.attribute.into_parts();
+        let (message, collections, committed_use) = slot.attribute.into_parts();
         if let Some(collections) = collections {
             vl.push((i, collections));
+        }
+        if let Some(CommittedDatatypeUse::Staged(path)) = committed_use {
+            committed_datatypes.push((i, path));
         }
         attrs.push(message);
     }
@@ -691,14 +951,21 @@ fn prepare_dense_attrs(
         original.widths(),
         attrs,
         creation,
-        vl.iter().map(|(attribute, _)| DenseAttrFixup::GlobalHeap {
-            attribute: *attribute,
-        }),
+        vl.iter()
+            .map(|(attribute, _)| DenseAttrFixup::GlobalHeap {
+                attribute: *attribute,
+            })
+            .chain(committed_datatypes.iter().map(|(attribute, _)| {
+                DenseAttrFixup::CommittedDatatype {
+                    attribute: *attribute,
+                }
+            })),
     )?;
     Ok(AttrEdits {
         region,
-        attrs: EditedAttrs::Dense(DenseAttrEdit { set, vl }),
+        attrs: EditedAttrs::Dense(DenseAttrEdit::new(set, vl, committed_datatypes)),
         replaces_dense_storage,
+        released_committed_datatypes,
     })
 }
 
@@ -706,25 +973,31 @@ fn plan_v1_compact_batch(
     original: &OhRegion,
     ops: &[&AttrOp],
     target: Option<WritableTarget>,
+    mut committed: Option<(&mut CommittedDatatypeRegistry<'_>, AttrOwner<'_>)>,
 ) -> Result<AttrEdits, Error> {
     if ops.is_empty() {
         return Ok(AttrEdits {
             region: original.clone(),
             attrs: EditedAttrs::default(),
             replaces_dense_storage: false,
+            released_committed_datatypes: Vec::new(),
         });
     }
     let mut batch = CompactBatch::parse(original)?;
     batch.target = target;
     for (order, op) in ops.iter().enumerate() {
-        batch.apply(op, order)?;
+        batch.apply(
+            op,
+            order,
+            committed.as_mut().map(|(reg, owner)| (&mut **reg, *owner)),
+        )?;
     }
     if batch.oversized {
         return Err(Error::EditUnsupported(
             "attribute is too large to encode in a version 1 object header",
         ));
     }
-    batch.into_compact()
+    batch.into_compact(committed.map(|(reg, _)| reg))
 }
 
 /// Applies ordered edits before selecting storage and reconstructing compact records.
@@ -738,6 +1011,7 @@ fn plan_compact_batch(
     ops: &[&AttrOp],
     policy: AttributePolicy,
     target: Option<WritableTarget>,
+    mut committed: Option<(&mut CommittedDatatypeRegistry<'_>, AttrOwner<'_>)>,
 ) -> Result<AttrEdits, Error> {
     if ops.is_empty() {
         let count = compact_attr_count(original)?;
@@ -747,6 +1021,7 @@ fn plan_compact_batch(
                 region: original.clone(),
                 attrs: EditedAttrs::default(),
                 replaces_dense_storage: false,
+                released_committed_datatypes: Vec::new(),
             });
         }
     }
@@ -754,15 +1029,19 @@ fn plan_compact_batch(
     batch.target = target;
     let previous_count = batch.count;
     for (order, op) in ops.iter().enumerate() {
-        batch.apply(op, order)?;
+        batch.apply(
+            op,
+            order,
+            committed.as_mut().map(|(reg, owner)| (&mut **reg, *owner)),
+        )?;
     }
     if !batch.oversized
         && policy.select(AttributeStorage::Compact, previous_count, batch.count, true)
             == AttributeStorage::Compact
     {
-        return batch.into_compact();
+        return batch.into_compact(committed.map(|(reg, _)| reg));
     }
-    batch.into_replacement(src, policy, previous_count)
+    batch.into_replacement(src, policy, previous_count, committed.map(|(reg, _)| reg))
 }
 
 /// Original record ranges and the latest staged value of each attribute name.
@@ -862,16 +1141,27 @@ impl<'a> CompactBatch<'a> {
     ///
     /// Returns [`Error::EditUnsupported`] if a removed name is absent or creation indexes are
     /// exhausted. Propagates attribute-name and encoding errors.
-    fn apply(&mut self, operation: &AttrOp, order: usize) -> Result<(), Error> {
+    fn apply(
+        &mut self,
+        operation: &AttrOp,
+        order: usize,
+        committed: Option<(&mut CommittedDatatypeRegistry<'_>, AttrOwner<'_>)>,
+    ) -> Result<(), Error> {
         let name = match operation {
             AttrOp::Set { name, .. } | AttrOp::Remove { name } => name,
         };
         let prepared = match operation {
-            AttrOp::Set { name, value } => Some(prepare_attribute_value(
+            AttrOp::Set {
+                name,
+                value,
+                committed_datatype,
+            } => Some(prepare_attribute_value(
                 self.original.widths(),
                 name,
                 value,
+                committed_datatype.as_deref(),
                 self.target,
+                committed,
             )?),
             AttrOp::Remove { .. } => None,
         };
@@ -898,6 +1188,7 @@ impl<'a> CompactBatch<'a> {
             Some(PreparedAttributeValue {
                 attribute,
                 collections,
+                committed_use,
             }) => {
                 let max_body = if self.original.is_v1() {
                     OBJECT_HEADER_V1_MESSAGE_BODY_MAX
@@ -937,6 +1228,7 @@ impl<'a> CompactBatch<'a> {
                 slot.value = CompactValue::Prepared {
                     attribute: Box::new(attribute),
                     collections,
+                    committed_use,
                 };
             }
             None => {
@@ -966,7 +1258,10 @@ impl<'a> CompactBatch<'a> {
     /// # Errors
     ///
     /// Propagates Attribute Info record-splicing errors.
-    fn into_compact(self) -> Result<AttrEdits, Error> {
+    fn into_compact(
+        self,
+        mut registry: Option<&mut CommittedDatatypeRegistry<'_>>,
+    ) -> Result<AttrEdits, Error> {
         let Self {
             target: _,
             original,
@@ -981,6 +1276,7 @@ impl<'a> CompactBatch<'a> {
             tail,
         } = self;
         let mut region = original.with_bytes(Vec::with_capacity(original.len()));
+        let mut released_committed_datatypes = Vec::new();
         let mut has_info = false;
         for CompactRecord {
             range,
@@ -990,6 +1286,11 @@ impl<'a> CompactBatch<'a> {
         } in records
         {
             if slot.is_some_and(|index| slots[index].touched) {
+                record_released_compact_attr(
+                    &original[body..range.end],
+                    original.widths(),
+                    &mut released_committed_datatypes,
+                )?;
                 continue;
             }
             if kind == MessageType::ATTRIBUTE_INFO
@@ -1014,17 +1315,19 @@ impl<'a> CompactBatch<'a> {
                 region.push_bytes(&original[range]);
             }
         }
-        let mut slots: Vec<_> = slots
+        let mut surviving: Vec<_> = slots
             .into_iter()
             .filter(|slot| slot.touched && slot.count != 0)
             .collect();
-        slots.sort_unstable_by_key(|slot| slot.order);
+        surviving.sort_unstable_by_key(|slot| slot.order);
         let mut records = Vec::new();
         let mut fixups = Vec::new();
-        for slot in slots {
+        let mut committed_fixups = Vec::new();
+        for slot in surviving {
             let CompactValue::Prepared {
                 attribute,
                 collections,
+                committed_use,
             } = slot.value
             else {
                 return Err(FormatError::Internal(
@@ -1032,7 +1335,12 @@ impl<'a> CompactBatch<'a> {
                 )
                 .into());
             };
-            let values = attribute.append_record(
+            if let Some(use_ref) = &committed_use
+                && let Some(reg) = registry.as_mut()
+            {
+                reg.register_use(use_ref)?;
+            }
+            let AppendedAttributeRanges { datatype, values } = attribute.append_record(
                 &mut records,
                 original.record_format(),
                 slot.indices.first().copied().unwrap_or(0),
@@ -1041,6 +1349,12 @@ impl<'a> CompactBatch<'a> {
                 fixups.push(CompactAttrFixup {
                     range: values,
                     collections,
+                });
+            }
+            if let Some(CommittedDatatypeUse::Staged(path)) = committed_use {
+                committed_fixups.push(CompactCommittedDatatypeFixup {
+                    range: datatype,
+                    path,
                 });
             }
         }
@@ -1057,8 +1371,13 @@ impl<'a> CompactBatch<'a> {
         }
         Ok(AttrEdits {
             region,
-            attrs: EditedAttrs::RebuildCompact(CompactAttrEdit { records, fixups }),
+            attrs: EditedAttrs::RebuildCompact(CompactAttrEdit::new(
+                records,
+                fixups,
+                committed_fixups,
+            )),
             replaces_dense_storage: false,
+            released_committed_datatypes,
         })
     }
 
@@ -1073,8 +1392,22 @@ impl<'a> CompactBatch<'a> {
         src: &(impl OriginalSource + ?Sized),
         policy: AttributePolicy,
         previous_count: usize,
+        mut registry: Option<&mut CommittedDatatypeRegistry<'_>>,
     ) -> Result<AttrEdits, Error> {
         let (mut stored, original_next) = read_attr_slots(src, self.original)?;
+        let mut released_committed_datatypes = Vec::new();
+        for CompactRecord {
+            range, body, slot, ..
+        } in &self.records
+        {
+            if slot.is_some_and(|index| self.slots[index].touched) {
+                record_released_compact_attr(
+                    &self.original[*body..range.end],
+                    self.original.widths(),
+                    &mut released_committed_datatypes,
+                )?;
+            }
+        }
         let mut slots: Vec<_> = self.slots.into_iter().map(Some).collect();
         let mut set = BTreeMap::new();
         for (name, index) in self.names {
@@ -1088,13 +1421,22 @@ impl<'a> CompactBatch<'a> {
                 CompactValue::Prepared {
                     attribute,
                     collections,
-                } => AttributeSlot {
-                    attribute: SlotAttribute::Prepared {
-                        attribute: *attribute,
-                        collections,
-                    },
-                    creation_index: slot.indices.first().copied(),
-                },
+                    committed_use,
+                } => {
+                    if let Some(use_ref) = &committed_use
+                        && let Some(reg) = registry.as_mut()
+                    {
+                        reg.register_use(use_ref)?;
+                    }
+                    AttributeSlot {
+                        attribute: SlotAttribute::Prepared {
+                            attribute: *attribute,
+                            collections,
+                            committed_use,
+                        },
+                        creation_index: slot.indices.first().copied(),
+                    }
+                }
                 CompactValue::Removed => continue,
             };
             set.insert(name, slot);
@@ -1104,6 +1446,7 @@ impl<'a> CompactBatch<'a> {
                 region: strip_attr_messages(self.original)?,
                 attrs: EditedAttrs::default(),
                 replaces_dense_storage: false,
+                released_committed_datatypes,
             });
         }
         let next = self.counter.unwrap_or(original_next).max(original_next);
@@ -1113,9 +1456,21 @@ impl<'a> CompactBatch<'a> {
                 .values()
                 .all(|slot| slot.attribute.encoded_size() <= OBJECT_HEADER_MESSAGE_MAX)
         {
-            return prepare_compact_attrs(self.original, set, next, false);
+            return prepare_compact_attrs(
+                self.original,
+                set,
+                next,
+                false,
+                released_committed_datatypes,
+            );
         }
-        prepare_dense_attrs(self.original, set, next, false)
+        prepare_dense_attrs(
+            self.original,
+            set,
+            next,
+            false,
+            released_committed_datatypes,
+        )
     }
 }
 
@@ -1144,6 +1499,7 @@ enum CompactValue {
     Prepared {
         attribute: Box<MeasuredAttribute>,
         collections: Option<Vec<Vec<u8>>>,
+        committed_use: Option<CommittedDatatypeUse>,
     },
     Removed,
 }
@@ -1162,6 +1518,7 @@ enum SlotAttribute {
         attribute: MeasuredAttribute,
         /// Global heap collections to place for a new variable-length value.
         collections: Option<Vec<Vec<u8>>>,
+        committed_use: Option<CommittedDatatypeUse>,
     },
     Stored {
         message: AttributeMessage,
@@ -1190,15 +1547,27 @@ impl SlotAttribute {
 
     /// Returns the message and, for a prepared attribute, its global heap collections awaiting
     /// placement.
-    fn into_parts(self) -> (AttributeMessage, Option<Vec<Vec<u8>>>) {
+    fn into_parts(
+        self,
+    ) -> (
+        AttributeMessage,
+        Option<Vec<Vec<u8>>>,
+        Option<CommittedDatatypeUse>,
+    ) {
         match self {
             Self::Prepared {
                 attribute,
                 collections,
-            } => (attribute.message, collections),
-            Self::Stored { message, .. } => (message, None),
+                committed_use,
+            } => (attribute.message, collections, committed_use),
+            Self::Stored { message, .. } => (message, None, None),
         }
     }
+}
+
+struct AppendedAttributeRanges {
+    datatype: Range<usize>,
+    values: Range<usize>,
 }
 
 /// An owned attribute with its compact body length at the destination file widths.
@@ -1235,7 +1604,7 @@ impl MeasuredAttribute {
         records: &mut Vec<u8>,
         format: HeaderRecordFormat,
         creation_index: u16,
-    ) -> Result<Range<usize>, FormatError> {
+    ) -> Result<AppendedAttributeRanges, FormatError> {
         let Self {
             message,
             encoded_size: _,
@@ -1243,21 +1612,26 @@ impl MeasuredAttribute {
         } = self;
         let body = write::AttributeBody::new(message, *widths)?;
         let start = records.len();
-        let values = match format {
+        let (datatype, values) = match format {
             HeaderRecordFormat::V1 => {
                 let record = HeaderMessageV1::new(MessageFlags::NONE, body)?;
+                let datatype = record.datatype_range();
                 let values = record.value_range();
                 record.append_to(records)?;
-                values
+                (datatype, values)
             }
             HeaderRecordFormat::V2(layout) => {
                 let record = HeaderMessage::new(layout, MessageFlags::NONE, creation_index, body)?;
+                let datatype = record.datatype_range();
                 let values = record.value_range();
                 record.append_to(records)?;
-                values
+                (datatype, values)
             }
         };
-        Ok(start + values.start..start + values.end)
+        Ok(AppendedAttributeRanges {
+            datatype: start + datatype.start..start + datatype.end,
+            values: start + values.start..start + values.end,
+        })
     }
 }
 
@@ -1364,12 +1738,14 @@ fn prepare_compact_attrs(
     slots: BTreeMap<String, AttributeSlot>,
     next: u16,
     replaces_dense_storage: bool,
+    released_committed_datatypes: Vec<RelativeAddress>,
 ) -> Result<AttrEdits, Error> {
     let layout = original.v2_layout().ok_or_else(|| {
         FormatError::Internal("compact attribute rebuild requires a version 2 object header".into())
     })?;
     let mut records = Vec::new();
     let mut fixups = Vec::new();
+    let mut committed_fixups = Vec::new();
     let mut indices = BTreeSet::new();
     for slot in slots.into_values() {
         if slot.attribute.encoded_size() > OBJECT_HEADER_MESSAGE_MAX {
@@ -1395,14 +1771,24 @@ fn prepare_compact_attrs(
             SlotAttribute::Prepared {
                 attribute,
                 collections,
+                committed_use,
             } => {
-                let range = attribute.append_record(
+                let AppendedAttributeRanges { datatype, values } = attribute.append_record(
                     &mut records,
                     original.record_format(),
                     creation_index,
                 )?;
                 if let Some(collections) = collections {
-                    fixups.push(CompactAttrFixup { range, collections });
+                    fixups.push(CompactAttrFixup {
+                        range: values,
+                        collections,
+                    });
+                }
+                if let Some(CommittedDatatypeUse::Staged(path)) = committed_use {
+                    committed_fixups.push(CompactCommittedDatatypeFixup {
+                        range: datatype,
+                        path,
+                    });
                 }
             }
             SlotAttribute::Stored { body, .. } => HeaderMessage::raw(
@@ -1428,8 +1814,9 @@ fn prepare_compact_attrs(
     }
     Ok(AttrEdits {
         region,
-        attrs: EditedAttrs::RebuildCompact(CompactAttrEdit { records, fixups }),
+        attrs: EditedAttrs::RebuildCompact(CompactAttrEdit::new(records, fixups, committed_fixups)),
         replaces_dense_storage,
+        released_committed_datatypes,
     })
 }
 

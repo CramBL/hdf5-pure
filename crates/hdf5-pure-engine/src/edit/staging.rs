@@ -1,21 +1,27 @@
 //! Pending editor operations, path indexes, and batch rollback.
 
 use alloc::borrow::ToOwned as _;
+use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::mem;
 
 use hdf5_pure_core::__private::DataspaceExt as _;
+use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::ExternalLink;
 use hdf5_pure_core::LinkTarget;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::SoftLink;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::MessageFilter;
+use hdf5_pure_format::__private::MessageFlags;
+use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::object_header;
@@ -28,7 +34,7 @@ use super::{AppendBuilder, FlatDataset, WriteEngine};
 use crate::chunked_write::{self, FilterSpec, PartialEdgeFiltering, StorageAllocation};
 use crate::creation_order::CreationOrder;
 use crate::dataset_request::ValueOverwrite;
-use crate::error::Error;
+use crate::error::{Error, OBJECT_HEADER_MESSAGE_MAX};
 use crate::layout_info::{ChunkIndex, ContiguousStorage, Layout};
 use crate::link_phase_change::LinkPhaseChange;
 use crate::object_path::{ObjectPathBuf, PathComponentBuf};
@@ -98,6 +104,48 @@ impl WriteEngine {
         Ok(creation)
     }
 
+    pub(crate) fn commit_datatype(
+        &mut self,
+        path: &ObjectPathBuf,
+        datatype: Datatype,
+    ) -> Result<(), Error> {
+        let Some((parent, name)) = path.split_leaf() else {
+            return Err(Error::EditUnsupported(
+                "cannot commit a datatype at the root group",
+            ));
+        };
+        self.refuse_if_claimed(path)?;
+        self.refuse_creation_collision(path, CreationKind::CommittedDatatype)?;
+        let widths = self.context.widths();
+        let _ = datatype.stored_size(widths.offsets)?;
+        crate::attribute_request::require_reference_width(widths, &datatype)?;
+        let encoded = write::Datatype::new(&datatype, widths.offsets)?;
+        drop(HeaderMessage::new(
+            ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.layout,
+            MessageFlags::CONSTANT | MessageFlags::FORBID_SHARING,
+            0,
+            encoded,
+        )?);
+        let link = write::Link::hard(
+            widths.offsets,
+            name.as_str(),
+            RelativeAddress::ZERO,
+            Some(0),
+            CharacterSet::Ascii,
+        )?;
+        if link.encoded_size() > OBJECT_HEADER_MESSAGE_MAX {
+            return Err(Error::EditUnsupported(
+                "committed datatype name is too long to encode as a link message",
+            ));
+        }
+        self.staged.push(StagedOp::CommitDatatype {
+            parent,
+            name,
+            datatype,
+        });
+        Ok(())
+    }
+
     pub(crate) fn create_soft_link(
         &mut self,
         path: &ObjectPathBuf,
@@ -156,6 +204,7 @@ impl WriteEngine {
         if self.staged.dataset_at(path).is_some()
             || self.staged.has_group_at(path)
             || self.staged.has_symbolic_link_at(path)
+            || self.staged.has_committed_datatype_at(path)
         {
             self.refuse_mid_batch()?;
             self.creations.discard(self.staged.creations_under(path));
@@ -193,12 +242,17 @@ impl WriteEngine {
         self.staged.writes.iter().any(|entry| hits(&entry.path))
             || self.staged.appends.iter().any(|entry| hits(&entry.path))
             || self.staged.deletes.iter().any(&hits)
-            || self.staged.copies.iter().any(|entry| hits(&entry.dst))
+            || self.staged.copies().iter().any(|entry| hits(&entry.dst))
             || self
                 .staged
-                .cross_copies
+                .cross_copies()
                 .iter()
                 .any(|entry| hits(&entry.dst))
+            || self
+                .staged
+                .committed_datatypes()
+                .iter()
+                .any(|staged| target.overlaps(&staged.parent.join(&staged.name)))
             || self.staged.dataset_attrs.iter().any(|(p, _)| hits(p))
             || self
                 .staged
@@ -234,7 +288,7 @@ impl WriteEngine {
         &self,
         path: &ObjectPathBuf,
     ) -> Option<ObjectPathBuf> {
-        if self.staged.symbolic_links.is_empty() {
+        if self.staged.symbolic_links().is_empty() {
             return None;
         }
         (1..path.len()).find_map(|depth| {
@@ -242,6 +296,23 @@ impl WriteEngine {
             matches!(
                 self.staged_object(&ancestor).map(|staged| staged.target),
                 Some(StagedTarget::SymbolicLink(_))
+            )
+            .then_some(ancestor)
+        })
+    }
+
+    pub(crate) fn staged_committed_datatype_ancestor(
+        &self,
+        path: &ObjectPathBuf,
+    ) -> Option<ObjectPathBuf> {
+        if self.staged.committed_datatypes().is_empty() {
+            return None;
+        }
+        (1..path.len()).find_map(|depth| {
+            let ancestor = path.prefix(depth);
+            matches!(
+                self.staged_object(&ancestor).map(|staged| staged.target),
+                Some(StagedTarget::CommittedDatatype(_))
             )
             .then_some(ancestor)
         })
@@ -355,13 +426,24 @@ impl WriteEngine {
                 });
             }
         }
-        for link in &self.staged.symbolic_links {
+        for link in self.staged.symbolic_links() {
             let name = link.name.as_str();
             if link.parent == *parent && seen.insert(name) {
                 out.push(StagedChild {
                     name: name.to_owned(),
                     path: link.parent.join(&link.name),
                     target: StagedTarget::SymbolicLink(link.target.clone()),
+                    replaces_link: base_deleted || deleted_here.contains(name),
+                });
+            }
+        }
+        for committed in self.staged.committed_datatypes() {
+            let name = committed.name.as_str();
+            if committed.parent == *parent && seen.insert(name) {
+                out.push(StagedChild {
+                    name: name.to_owned(),
+                    path: committed.parent.join(&committed.name),
+                    target: StagedTarget::CommittedDatatype(committed.datatype.clone()),
                     replaces_link: base_deleted || deleted_here.contains(name),
                 });
             }
@@ -423,7 +505,7 @@ impl WriteEngine {
                 });
             }
         }
-        for link in &self.staged.symbolic_links {
+        for link in self.staged.symbolic_links() {
             let name = link.name.as_str();
             if parent_matches(&link.parent) && seen.insert(name) {
                 let path = link.parent.join(&link.name);
@@ -432,6 +514,19 @@ impl WriteEngine {
                     name: name.to_owned(),
                     path,
                     target: StagedTarget::SymbolicLink(link.target.clone()),
+                    replaces_link,
+                });
+            }
+        }
+        for committed in self.staged.committed_datatypes() {
+            let name = committed.name.as_str();
+            if parent_matches(&committed.parent) && seen.insert(name) {
+                let path = committed.parent.join(&committed.name);
+                let replaces_link = self.staged.deletes_hand_over(&path);
+                out.push(StagedChild {
+                    name: name.to_owned(),
+                    path,
+                    target: StagedTarget::CommittedDatatype(committed.datatype.clone()),
                     replaces_link,
                 });
             }
@@ -479,14 +574,25 @@ impl WriteEngine {
                 "cannot stage a child under a staged symbolic link",
             ));
         }
+        if self.staged.has_committed_datatype_ancestor(path) {
+            return Err(Error::EditUnsupported(
+                "cannot stage a child under a staged committed datatype",
+            ));
+        }
         if kind == CreationKind::SymbolicLink && self.staged.has_creation_descendant(path) {
             return Err(Error::EditUnsupported(
                 "cannot stage a symbolic link at a path that already has staged children",
             ));
         }
+        if kind == CreationKind::CommittedDatatype && self.staged.has_creation_descendant(path) {
+            return Err(Error::EditUnsupported(
+                "cannot stage a committed datatype at a path that already has staged children",
+            ));
+        }
         // Check staged collisions even when a deletion permits replacing the committed link.
         if self.staged.dataset_at(path).is_some()
             || self.staged.has_symbolic_link_at(path)
+            || self.staged.has_committed_datatype_at(path)
             || (kind != CreationKind::Group && self.staged.has_group_at(path))
         {
             return Err(Error::EditUnsupported(
@@ -549,7 +655,8 @@ impl WriteEngine {
     pub(crate) fn has_staged_creations(&self) -> bool {
         !self.staged.groups.is_empty()
             || !self.staged.datasets.is_empty()
-            || !self.staged.symbolic_links.is_empty()
+            || !self.staged.symbolic_links().is_empty()
+            || !self.staged.committed_datatypes().is_empty()
     }
 }
 
@@ -580,18 +687,18 @@ pub(super) struct StagedEdits {
     /// Full dataset paths and elements to append after the committed values.
     appends: Vec<StagedEntry<AppendBuilder>>,
     groups: Vec<StagedGroupCreation>,
-    symbolic_links: Vec<StagedSymbolicLink>,
     group_attrs: Vec<(ObjectPathBuf, AttrOp)>,
     dataset_attrs: Vec<(ObjectPathBuf, AttrOp)>,
     deletes: Vec<ObjectPathBuf>,
-    /// Same-file source and destination paths.
-    copies: Vec<StagedCopy>,
-    /// Destination paths and subtrees read from another file at staging.
-    cross_copies: Vec<StagedCrossCopy>,
+    rare: Option<Box<RareStagedOps>>,
     creation_at: BTreeMap<ObjectPathBuf, StagedIndex>,
 }
 
 impl StagedEdits {
+    fn rare_mut(&mut self) -> &mut RareStagedOps {
+        self.rare.get_or_insert_with(Box::default)
+    }
+
     fn next_dataset_order(&self) -> u64 {
         self.writes
             .last()
@@ -603,9 +710,10 @@ impl StagedEdits {
         [
             self.datasets.last().map(|entry| entry.order),
             self.groups.last().map(|entry| entry.order),
-            self.symbolic_links.last().map(|entry| entry.order),
-            self.copies.last().map(|entry| entry.order),
-            self.cross_copies.last().map(|entry| entry.order),
+            self.symbolic_links().last().map(|entry| entry.order),
+            self.committed_datatypes().last().map(|entry| entry.order),
+            self.copies().last().map(|entry| entry.order),
+            self.cross_copies().last().map(|entry| entry.order),
         ]
         .into_iter()
         .flatten()
@@ -618,9 +726,10 @@ impl StagedEdits {
             datasets,
             writes,
             appends,
-            cross_copies,
+            rare,
             ..
         } = self;
+        let cross_copies = rare.map(|ops| ops.cross_copies).unwrap_or_default();
         StagedFixedPayloads {
             datasets,
             writes: writes
@@ -650,8 +759,8 @@ impl StagedEdits {
     /// Includes copies and address-bearing dataset creations or replacements without staged
     /// strings.
     pub(super) fn shares_heap_references(&self) -> bool {
-        !self.copies.is_empty()
-            || !self.cross_copies.is_empty()
+        !self.copies().is_empty()
+            || !self.cross_copies().is_empty()
             || self.datasets.iter().any(|StagedDataset { dataset, .. }| {
                 !dataset.storage.has_staged_vl_references()
                     && hdf5_pure_format::__private::datatype_holds_file_address(&dataset.dt)
@@ -673,7 +782,13 @@ impl StagedEdits {
     }
 
     pub(super) fn symbolic_links(&self) -> &[StagedSymbolicLink] {
-        &self.symbolic_links
+        self.rare.as_deref().map_or(&[], |ops| &ops.symbolic_links)
+    }
+
+    pub(super) fn committed_datatypes(&self) -> &[StagedCommittedDatatype] {
+        self.rare
+            .as_deref()
+            .map_or(&[], |ops| &ops.committed_datatypes)
     }
 
     /// Returns group attribute operations with their target paths, in staging order.
@@ -693,12 +808,12 @@ impl StagedEdits {
 
     /// Returns same-file source and destination paths in staging order.
     pub(super) fn copies(&self) -> &[StagedCopy] {
-        &self.copies
+        self.rare.as_deref().map_or(&[], |ops| &ops.copies)
     }
 
     /// Returns cross-file destination paths and prepared subtrees in staging order.
     pub(super) fn cross_copies(&self) -> &[StagedCrossCopy] {
-        &self.cross_copies
+        self.rare.as_deref().map_or(&[], |ops| &ops.cross_copies)
     }
 
     /// Returns whether every staged operation count is zero.
@@ -723,13 +838,35 @@ impl StagedEdits {
                 let order = self.next_dataset_order();
                 self.appends.push(StagedEntry { path, op, order });
             }
+            StagedOp::CommitDatatype {
+                parent,
+                name,
+                datatype,
+            } => {
+                let order = self.next_link_order();
+                let key = parent.join(&name);
+                let index = self.committed_datatypes().len();
+                self.creation_at
+                    .entry(key)
+                    .or_insert(StagedIndex::CommittedDatatype(index));
+                self.rare_mut()
+                    .committed_datatypes
+                    .push(StagedCommittedDatatype {
+                        parent,
+                        name,
+                        datatype,
+                        order,
+                    });
+            }
             StagedOp::CopyObject(src, dst) => {
                 let order = self.next_link_order();
-                self.copies.push(StagedCopy { src, dst, order });
+                self.rare_mut().copies.push(StagedCopy { src, dst, order });
             }
             StagedOp::CopyObjectFrom(dst, tree) => {
                 let order = self.next_link_order();
-                self.cross_copies.push(StagedCrossCopy { dst, tree, order });
+                self.rare_mut()
+                    .cross_copies
+                    .push(StagedCrossCopy { dst, tree, order });
             }
             StagedOp::CreateDataset(parent, dataset, creation) => {
                 let order = self.next_link_order();
@@ -767,10 +904,12 @@ impl StagedEdits {
                 target,
             } => {
                 let order = self.next_link_order();
+                let key = parent.join(&name);
+                let index = self.symbolic_links().len();
                 self.creation_at
-                    .entry(parent.join(&name))
-                    .or_insert(StagedIndex::SymbolicLink(self.symbolic_links.len()));
-                self.symbolic_links.push(StagedSymbolicLink {
+                    .entry(key)
+                    .or_insert(StagedIndex::SymbolicLink(index));
+                self.rare_mut().symbolic_links.push(StagedSymbolicLink {
                     parent,
                     name,
                     target,
@@ -813,13 +952,28 @@ impl StagedEdits {
                 self.creation_at.remove(&key);
             }
         }
-        for i in mark.symbolic_links..self.symbolic_links.len() {
-            let key = {
-                let link = &self.symbolic_links[i];
-                link.parent.join(&link.name)
-            };
-            if self.creation_at.get(&key) == Some(&StagedIndex::SymbolicLink(i)) {
-                self.creation_at.remove(&key);
+        if let Some(rare) = &self.rare {
+            for (i, link) in rare
+                .symbolic_links
+                .iter()
+                .enumerate()
+                .skip(mark.symbolic_links)
+            {
+                let key = link.parent.join(&link.name);
+                if self.creation_at.get(&key) == Some(&StagedIndex::SymbolicLink(i)) {
+                    self.creation_at.remove(&key);
+                }
+            }
+            for (i, committed) in rare
+                .committed_datatypes
+                .iter()
+                .enumerate()
+                .skip(mark.committed_datatypes)
+            {
+                let key = committed.parent.join(&committed.name);
+                if self.creation_at.get(&key) == Some(&StagedIndex::CommittedDatatype(i)) {
+                    self.creation_at.remove(&key);
+                }
             }
         }
         let StagedMark {
@@ -828,6 +982,7 @@ impl StagedEdits {
             appends,
             groups,
             symbolic_links,
+            committed_datatypes,
             group_attrs,
             dataset_attrs,
             deletes,
@@ -838,12 +993,18 @@ impl StagedEdits {
         self.writes.truncate(writes);
         self.appends.truncate(appends);
         self.groups.truncate(groups);
-        self.symbolic_links.truncate(symbolic_links);
         self.group_attrs.truncate(group_attrs);
         self.dataset_attrs.truncate(dataset_attrs);
         self.deletes.truncate(deletes);
-        self.copies.truncate(copies);
-        self.cross_copies.truncate(cross_copies);
+        if let Some(rare) = self.rare.as_deref_mut() {
+            rare.symbolic_links.truncate(symbolic_links);
+            rare.committed_datatypes.truncate(committed_datatypes);
+            rare.copies.truncate(copies);
+            rare.cross_copies.truncate(cross_copies);
+            if rare.is_empty() {
+                self.rare = None;
+            }
+        }
     }
 
     /// Returns the prepared dataset at `path` after checking its indexed position.
@@ -861,23 +1022,30 @@ impl StagedEdits {
             writes,
             appends,
             groups,
-            symbolic_links,
             group_attrs,
             dataset_attrs,
             deletes,
-            copies,
-            cross_copies,
+            rare,
             creation_at: _,
         } = self;
         datasets.retain(|staged| !path.covers_child(&staged.parent, &staged.dataset.name));
         writes.retain(|entry| !entry.path.starts_with(path));
         appends.retain(|entry| !entry.path.starts_with(path));
         groups.retain(|group| !group.path.starts_with(path));
-        symbolic_links.retain(|link| !path.covers_child(&link.parent, &link.name));
         group_attrs.retain(|(p, _)| !p.starts_with(path));
         dataset_attrs.retain(|(p, _)| !p.starts_with(path));
-        copies.retain(|entry| !entry.dst.starts_with(path));
-        cross_copies.retain(|entry| !entry.dst.starts_with(path));
+        if let Some(ops) = rare.as_deref_mut() {
+            ops.symbolic_links
+                .retain(|link| !path.covers_child(&link.parent, &link.name));
+            ops.committed_datatypes
+                .retain(|committed| !path.covers_child(&committed.parent, &committed.name));
+            ops.copies.retain(|entry| !entry.dst.starts_with(path));
+            ops.cross_copies
+                .retain(|entry| !entry.dst.starts_with(path));
+            if ops.is_empty() {
+                *rare = None;
+            }
+        }
         let _ = &deletes;
         self.reindex();
     }
@@ -889,12 +1057,10 @@ impl StagedEdits {
             writes: _,
             appends: _,
             groups,
-            symbolic_links,
             group_attrs: _,
             dataset_attrs: _,
             deletes: _,
-            copies: _,
-            cross_copies: _,
+            rare,
             creation_at,
         } = self;
         creation_at.clear();
@@ -908,10 +1074,17 @@ impl StagedEdits {
                 .entry(group.path.clone())
                 .or_insert(StagedIndex::Group(i));
         }
-        for (i, link) in symbolic_links.iter().enumerate() {
-            creation_at
-                .entry(link.parent.join(&link.name))
-                .or_insert(StagedIndex::SymbolicLink(i));
+        if let Some(ops) = rare.as_deref() {
+            for (i, link) in ops.symbolic_links.iter().enumerate() {
+                creation_at
+                    .entry(link.parent.join(&link.name))
+                    .or_insert(StagedIndex::SymbolicLink(i));
+            }
+            for (i, committed) in ops.committed_datatypes.iter().enumerate() {
+                creation_at
+                    .entry(committed.parent.join(&committed.name))
+                    .or_insert(StagedIndex::CommittedDatatype(i));
+            }
         }
     }
 
@@ -924,25 +1097,33 @@ impl StagedEdits {
             writes,
             appends,
             groups,
-            symbolic_links,
             group_attrs,
             dataset_attrs,
             deletes,
-            copies,
-            cross_copies,
+            rare,
             creation_at: _,
         } = self;
+        let (symbolic_links, committed_datatypes, copies, cross_copies) = match rare.as_deref() {
+            Some(ops) => (
+                ops.symbolic_links.len(),
+                ops.committed_datatypes.len(),
+                ops.copies.len(),
+                ops.cross_copies.len(),
+            ),
+            None => (0, 0, 0, 0),
+        };
         StagedMark {
             datasets: datasets.len(),
             writes: writes.len(),
             appends: appends.len(),
             groups: groups.len(),
-            symbolic_links: symbolic_links.len(),
+            symbolic_links,
+            committed_datatypes,
             group_attrs: group_attrs.len(),
             dataset_attrs: dataset_attrs.len(),
             deletes: deletes.len(),
-            copies: copies.len(),
-            cross_copies: cross_copies.len(),
+            copies,
+            cross_copies,
         }
     }
 
@@ -979,7 +1160,7 @@ impl StagedEdits {
                 let group = self.groups.get(i)?;
                 (group.path == *path).then_some((StagedKind::Group, group.creation))
             }
-            StagedIndex::SymbolicLink(_) => None,
+            StagedIndex::SymbolicLink(_) | StagedIndex::CommittedDatatype(_) => None,
         }
     }
 
@@ -1001,9 +1182,14 @@ impl StagedEdits {
                 })
             }
             StagedIndex::SymbolicLink(i) => {
-                let link = self.symbolic_links.get(i)?;
+                let link = self.symbolic_links().get(i)?;
                 path.covers_child(&link.parent, &link.name)
                     .then(|| StagedTarget::SymbolicLink(link.target.clone()))
+            }
+            StagedIndex::CommittedDatatype(i) => {
+                let committed = self.committed_datatypes().get(i)?;
+                path.covers_child(&committed.parent, &committed.name)
+                    .then(|| StagedTarget::CommittedDatatype(committed.datatype.clone()))
             }
         }
     }
@@ -1014,8 +1200,13 @@ impl StagedEdits {
     }
 
     fn has_symbolic_link_ancestor(&self, path: &ObjectPathBuf) -> bool {
-        !self.symbolic_links.is_empty()
+        !self.symbolic_links().is_empty()
             && (1..path.len()).any(|depth| self.has_symbolic_link_at(&path.prefix(depth)))
+    }
+
+    fn has_committed_datatype_ancestor(&self, path: &ObjectPathBuf) -> bool {
+        !self.committed_datatypes().is_empty()
+            && (1..path.len()).any(|depth| self.has_committed_datatype_at(&path.prefix(depth)))
     }
 
     fn has_creation_descendant(&self, path: &ObjectPathBuf) -> bool {
@@ -1027,9 +1218,13 @@ impl StagedEdits {
                 .iter()
                 .any(|staged| staged.parent.starts_with(path))
             || self
-                .symbolic_links
+                .symbolic_links()
                 .iter()
                 .any(|link| link.parent.starts_with(path))
+            || self
+                .committed_datatypes()
+                .iter()
+                .any(|committed| committed.parent.starts_with(path))
     }
 
     /// Returns whether the indexed group position contains `path`.
@@ -1046,9 +1241,20 @@ impl StagedEdits {
             self.creation_at.get(path),
             Some(&StagedIndex::SymbolicLink(i))
                 if self
-                    .symbolic_links
+                    .symbolic_links()
                     .get(i)
                     .is_some_and(|link| path.covers_child(&link.parent, &link.name))
+        )
+    }
+
+    pub(super) fn has_committed_datatype_at(&self, path: &ObjectPathBuf) -> bool {
+        matches!(
+            self.creation_at.get(path),
+            Some(&StagedIndex::CommittedDatatype(i))
+                if self
+                    .committed_datatypes()
+                    .get(i)
+                    .is_some_and(|committed| path.covers_child(&committed.parent, &committed.name))
         )
     }
 
@@ -1116,8 +1322,16 @@ pub(super) struct StagedSymbolicLink {
     pub(super) order: u64,
 }
 
+pub(super) struct StagedCommittedDatatype {
+    pub(super) parent: ObjectPathBuf,
+    pub(super) name: PathComponentBuf,
+    pub(super) datatype: Datatype,
+    pub(super) order: u64,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum CreationKind {
+    CommittedDatatype,
     Dataset,
     Group,
     SymbolicLink,
@@ -1134,6 +1348,7 @@ pub(crate) enum StagedKind {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum StagedTarget {
+    CommittedDatatype(Datatype),
     Creation {
         kind: StagedKind,
         creation: CreationId,
@@ -1144,7 +1359,7 @@ pub(crate) enum StagedTarget {
 impl StagedTarget {
     pub(crate) fn to_link_target(&self) -> LinkTarget {
         match self {
-            Self::Creation { .. } => LinkTarget::Hard,
+            Self::CommittedDatatype(_) | Self::Creation { .. } => LinkTarget::Hard,
             Self::SymbolicLink(target) => target.to_link_target(),
         }
     }
@@ -1235,6 +1450,11 @@ pub(crate) struct StagedChunkedMeta {
 )]
 pub(super) enum StagedOp {
     AppendDataset(ObjectPathBuf, AppendBuilder),
+    CommitDatatype {
+        parent: ObjectPathBuf,
+        name: PathComponentBuf,
+        datatype: Datatype,
+    },
     CopyObject(ObjectPathBuf, ObjectPathBuf),
     CopyObjectFrom(ObjectPathBuf, CopyTree),
     /// The parent group path and prepared dataset, whose name is its final path component.
@@ -1256,8 +1476,26 @@ pub(super) enum StagedOp {
     WriteDataset(ObjectPathBuf, ValueOverwrite),
 }
 
+#[derive(Default)]
+struct RareStagedOps {
+    symbolic_links: Vec<StagedSymbolicLink>,
+    committed_datatypes: Vec<StagedCommittedDatatype>,
+    copies: Vec<StagedCopy>,
+    cross_copies: Vec<StagedCrossCopy>,
+}
+
+impl RareStagedOps {
+    fn is_empty(&self) -> bool {
+        self.symbolic_links.is_empty()
+            && self.committed_datatypes.is_empty()
+            && self.copies.is_empty()
+            && self.cross_copies.is_empty()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum StagedIndex {
+    CommittedDatatype(usize),
     Dataset(usize),
     Group(usize),
     SymbolicLink(usize),
@@ -1271,6 +1509,7 @@ struct StagedMark {
     appends: usize,
     groups: usize,
     symbolic_links: usize,
+    committed_datatypes: usize,
     group_attrs: usize,
     dataset_attrs: usize,
     deletes: usize,

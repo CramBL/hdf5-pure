@@ -24,13 +24,13 @@ pub(in crate::edit) fn edit_compact_region(
 ) -> Result<OhRegion, Error> {
     let mut batch = CompactBatch::parse(region)?;
     for (order, operation) in ops.iter().enumerate() {
-        batch.apply(operation, order)?;
+        batch.apply(operation, order, None)?;
     }
-    let mut edit = batch.into_compact()?;
+    let mut edit = batch.into_compact(None)?;
     let EditedAttrs::RebuildCompact(compact) = edit.attrs else {
         return Err(FormatError::Internal("a compact batch returned dense storage".into()).into());
     };
-    if !compact.fixups.is_empty() {
+    if compact.fixups.is_some() {
         return Err(
             FormatError::Internal("a compact test batch requires heap placement".into()).into(),
         );

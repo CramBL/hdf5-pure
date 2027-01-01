@@ -649,6 +649,12 @@ impl<'a> ReadSection<'a> {
                         creation,
                         path: path.clone(),
                     },
+                    StagedTarget::CommittedDatatype(datatype) => {
+                        FoundObject::StagedCommittedDatatype {
+                            datatype,
+                            path: path.clone(),
+                        }
+                    }
                     StagedTarget::SymbolicLink(_) => {
                         FoundObject::StagedSymbolicLink { path: path.clone() }
                     }
@@ -656,6 +662,9 @@ impl<'a> ReadSection<'a> {
             }
             if let Some(ancestor) = self.staged_symbolic_link_ancestor(path) {
                 return Ok(FoundObject::StagedSymbolicLink { path: ancestor });
+            }
+            if let Some(ancestor) = self.staged_committed_datatype_ancestor(path) {
+                return Err(Error::NotAGroup(ancestor.to_string()));
             }
         }
         let address = resolve()?;
@@ -681,6 +690,10 @@ impl<'a> ReadSection<'a> {
 
     fn staged_symbolic_link_ancestor(&self, path: &ObjectPathBuf) -> Option<ObjectPathBuf> {
         self.engine()?.staged_symbolic_link_ancestor(path)
+    }
+
+    fn staged_committed_datatype_ancestor(&self, path: &ObjectPathBuf) -> Option<ObjectPathBuf> {
+        self.engine()?.staged_committed_datatype_ancestor(path)
     }
 
     /// Returns the metadata of the dataset staged at `path` as `creation`, and `Ok(None)` once a

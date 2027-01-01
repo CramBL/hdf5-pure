@@ -101,7 +101,7 @@ fn dense_reversion_preserves_encoded_records_and_prefix() {
     assert!(prepared.replaces_dense_storage);
     assert_eq!(prepared.region.v2_prefix(), region.v2_prefix());
     engine
-        .place_edited_attrs(&mut prepared.region, prepared.attrs)
+        .place_edited_attrs(&mut prepared.region, prepared.attrs, &BTreeMap::new())
         .unwrap();
     assert_eq!(
         unrelated_records(&prepared.region),

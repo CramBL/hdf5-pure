@@ -52,6 +52,7 @@ fn attribute_edit_rejects_invalid_stored_thresholds(
     let operation = AttrOp::Set {
         name: "added".to_owned(),
         value: AttrValue::I64(7),
+        committed_datatype: None,
     };
     let Err(error) = super::plan_attr_ops(&engine.opened_source(), &region, &[&operation]) else {
         panic!("invalid stored thresholds were accepted");
@@ -96,12 +97,13 @@ fn compact_overwrite_preserves_storage_above_the_stored_maximum() {
     let operation = AttrOp::Set {
         name: "changed".to_owned(),
         value: AttrValue::I64(9),
+        committed_datatype: None,
     };
     let result = super::plan_attr_ops(&engine.opened_source(), &region, &[&operation]).unwrap();
     let EditedAttrs::RebuildCompact(compact) = result.attrs else {
         panic!("expected compact storage");
     };
-    assert!(compact.fixups.is_empty());
+    assert!(compact.vl_fixups().is_empty());
     assert!(!result.replaces_dense_storage);
     let mut result_region = result.region;
     result_region.push_bytes(&compact.records);
@@ -200,7 +202,7 @@ fn compact_rebuild_rejects_invalid_creation_metadata(
             )
         })
         .collect();
-    let Err(error) = super::prepare_compact_attrs(&region, slots, next, true) else {
+    let Err(error) = super::prepare_compact_attrs(&region, slots, next, true, Vec::new()) else {
         panic!("invalid creation metadata was accepted");
     };
     let Error::Format(actual) = error else {
@@ -232,6 +234,7 @@ fn bulk_attribute_edits_reject_unknown_required_messages(#[case] flags: MessageF
     let operation = AttrOp::Set {
         name: "large".into(),
         value: AttrValue::I64Array(vec![0; 10_000]),
+        committed_datatype: None,
     };
     let Err(error) = super::plan_attr_ops(&engine.opened_source(), &region, &[&operation]) else {
         panic!("unknown required message was accepted");
