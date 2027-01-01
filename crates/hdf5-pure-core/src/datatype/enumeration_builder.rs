@@ -6,6 +6,7 @@ use super::enumeration::{EnumMember, EnumerationType};
 use super::layout::FixedPointType;
 use super::member_name::DatatypeMemberName;
 use crate::FormatError;
+use crate::fallible_alloc;
 
 /// Builder for constructing HDF5 enumeration datatypes over a [`FixedPointType`] base.
 ///
@@ -36,6 +37,7 @@ use crate::FormatError;
 pub struct EnumTypeBuilder {
     base_type: FixedPointType,
     members: Vec<(Vec<u8>, PendingEnumValue)>,
+    error: Option<FormatError>,
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +53,7 @@ impl EnumTypeBuilder {
         Self {
             base_type,
             members: Vec::new(),
+            error: None,
         }
     }
 
@@ -121,10 +124,11 @@ impl EnumTypeBuilder {
     /// length than the base type's size.
     #[must_use]
     pub fn raw_value(mut self, name: impl AsRef<[u8]>, bytes: &[u8]) -> Self {
-        self.members.push((
-            name.as_ref().to_vec(),
-            PendingEnumValue::Raw(bytes.to_vec()),
-        ));
+        if self.error.is_none()
+            && let Err(error) = self.push_raw_member(name.as_ref(), bytes)
+        {
+            self.error = Some(error);
+        }
         self
     }
 
@@ -137,9 +141,12 @@ impl EnumTypeBuilder {
     /// range for the base type's precision and signedness,
     /// [`FormatError::UnsupportedVaxByteOrder`] if an integer value is encoded for a VAX
     /// byte-order base type, [`FormatError::ValueTooLargeForPlatform`] if the base width does not
-    /// fit in [`usize`], or [`FormatError::DatatypeMemberNameContainsNul`] if a name contains a
-    /// NUL byte.
+    /// fit in [`usize`], [`FormatError::DatatypeMemberNameContainsNul`] if a name contains a
+    /// NUL byte, or [`FormatError::AllocationFailed`] if reserving memory fails.
     pub fn build(self) -> Result<EnumerationType, FormatError> {
+        if let Some(error) = self.error {
+            return Err(error);
+        }
         let size = self.base_type.size().get();
         let width =
             usize::try_from(size).map_err(|_error| FormatError::ValueTooLargeForPlatform {
@@ -147,7 +154,7 @@ impl EnumTypeBuilder {
                 target: "usize",
             })?;
 
-        let mut members = Vec::with_capacity(self.members.len());
+        let mut members = fallible_alloc::vec_with_exact_capacity(self.members.len())?;
         for (name, pending) in self.members {
             let name = DatatypeMemberName::try_from(name)?;
             let value = match pending {
@@ -168,9 +175,23 @@ impl EnumTypeBuilder {
     }
 
     fn push_int(mut self, name: impl AsRef<[u8]>, value: i128) -> Self {
-        self.members
-            .push((name.as_ref().to_vec(), PendingEnumValue::Int(value)));
+        if self.error.is_none()
+            && let Err(error) = self.push_int_member(name.as_ref(), value)
+        {
+            self.error = Some(error);
+        }
         self
+    }
+
+    fn push_raw_member(&mut self, name: &[u8], bytes: &[u8]) -> Result<(), FormatError> {
+        let name = fallible_alloc::copy_slice(name)?;
+        let bytes = fallible_alloc::copy_slice(bytes)?;
+        fallible_alloc::push_vec(&mut self.members, (name, PendingEnumValue::Raw(bytes)))
+    }
+
+    fn push_int_member(&mut self, name: &[u8], value: i128) -> Result<(), FormatError> {
+        let name = fallible_alloc::copy_slice(name)?;
+        fallible_alloc::push_vec(&mut self.members, (name, PendingEnumValue::Int(value)))
     }
 }
 
@@ -196,7 +217,7 @@ fn encode_fixed_point_member(
     let high_padding = layout.high_padding();
     let unsigned_bits = value.cast_unsigned();
 
-    let mut bytes = Vec::with_capacity(width);
+    let mut bytes = fallible_alloc::vec_with_exact_capacity(width)?;
     for byte_idx in 0..base_type.size().get() {
         let bit_base = u64::from(byte_idx) * 8;
         let byte = if bit_base + 8 <= sig_start {

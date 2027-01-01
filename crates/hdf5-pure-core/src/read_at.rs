@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use crate::address::{Address, PhysicalAddress};
 use crate::address_range::{AddressRange, AddressRangeExt as _};
 use crate::error::FormatError;
+use crate::fallible_alloc;
 use crate::metadata_bytes::{MetadataBytes, MetadataBytesExt as _, MetadataFrame};
 use crate::region::FileRange;
 
@@ -42,14 +43,7 @@ pub trait ReadAt<A: Address> {
     fn read_bytes(&self, address: A, len: usize) -> Result<Vec<u8>, FormatError> {
         let range = AddressRange::new(address, len as u64)?;
         range.require_within(self.len())?;
-        let mut buffer = Vec::new();
-        buffer
-            .try_reserve_exact(len)
-            .map_err(|source| FormatError::AllocationFailed {
-                values: len,
-                source,
-            })?;
-        buffer.resize(len, 0);
+        let mut buffer = fallible_alloc::zeroed_bytes(len)?;
         self.read_into(address, &mut buffer)?;
         Ok(buffer)
     }
@@ -170,15 +164,7 @@ impl ReadAt<PhysicalAddress> for [u8] {
 
     fn read_bytes(&self, address: PhysicalAddress, len: usize) -> Result<Vec<u8>, FormatError> {
         let slice = FileRange::new(address, len as u64)?.slice(self)?;
-        let mut buffer = Vec::new();
-        buffer
-            .try_reserve_exact(slice.len())
-            .map_err(|source| FormatError::AllocationFailed {
-                values: slice.len(),
-                source,
-            })?;
-        buffer.extend_from_slice(slice);
-        Ok(buffer)
+        fallible_alloc::copy_slice(slice)
     }
 
     fn read_metadata(

@@ -119,6 +119,6 @@ impl ReadAt<RelativeAddress> for StoredBytes<'_> {
         address: RelativeAddress,
         len: usize,
     ) -> Result<Vec<u8>, FormatError> {
-        Ok(self.read_metadata(address, len)?.into_vec())
+        self.read_metadata(address, len)?.into_vec()
     }
 }

@@ -5,11 +5,11 @@
 
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::address::PhysicalAddress;
 use crate::error::FormatError;
+use crate::fallible_alloc;
 use crate::metadata_bytes::{MetadataBytes, MetadataBytesExt as _, MetadataFrame};
 use crate::read_at::ReadAt;
 use crate::region::FileRange;
@@ -116,8 +116,9 @@ pub trait Source {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if `offset + len` exceeds
-    /// [`u64::MAX`], and [`FormatError::UnexpectedSourceEof`] if `offset + len`
-    /// exceeds the source extent. Propagates errors from [`read_at`](Self::read_at).
+    /// [`u64::MAX`], [`FormatError::UnexpectedSourceEof`] if `offset + len`
+    /// exceeds the source extent, or [`FormatError::AllocationFailed`] if
+    /// reserving the output buffer fails. Propagates errors from [`read_at`](Self::read_at).
     fn read_exact_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
         let end = offset
             .checked_add(len as u64)
@@ -131,7 +132,7 @@ pub trait Source {
                 available: self.len(),
             });
         }
-        let mut buf = vec![0u8; len];
+        let mut buf = fallible_alloc::zeroed_bytes(len)?;
         self.read_at(offset, &mut buf)?;
         Ok(buf)
     }
@@ -597,7 +598,7 @@ mod tests {
         assert_eq!(bytes.as_ref(), &[1, 2, 3]);
         assert_eq!(bytes.offset(), 4);
         assert_eq!(bytes.as_ptr(), pointer);
-        let owned = bytes.into_vec();
+        let owned = bytes.into_vec().unwrap();
         assert_eq!(owned.as_ptr(), pointer);
         assert_eq!(source.request.get(), Some((4, 3)));
     }

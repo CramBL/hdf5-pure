@@ -1,12 +1,12 @@
 use alloc::boxed::Box;
 use alloc::string::String;
-use alloc::vec::Vec;
 use core::fmt;
 use core::str::{self, Utf8Error};
 
 use crate::CharacterSet;
 use crate::FormatError;
 use crate::display::{self, EscapedName, QuotedBytes};
+use crate::fallible_alloc;
 
 /// A decoded link in an HDF5 group.
 ///
@@ -236,8 +236,9 @@ impl ExternalLink {
     ///
     /// Returns [`FormatError::InvalidLinkTarget`] if `filename` or `object_path` is empty or
     /// contains a NUL byte, [`FormatError::LengthTooLarge`] if the encoded external link value
-    /// exceeds [`u16::MAX`] bytes, or [`FormatError::LinkMessageLengthOverflow`] if computing the
-    /// encoded length overflows [`usize`].
+    /// exceeds [`u16::MAX`] bytes, [`FormatError::LinkMessageLengthOverflow`] if computing the
+    /// encoded length overflows [`usize`], or [`FormatError::AllocationFailed`] if reserving memory
+    /// fails.
     ///
     /// # Examples
     ///
@@ -329,7 +330,8 @@ impl UserDefinedLink {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::LengthTooLarge`] if `bytes` exceeds [`u16::MAX`] bytes.
+    /// Returns [`FormatError::LengthTooLarge`] if `bytes` exceeds [`u16::MAX`] bytes, or
+    /// [`FormatError::AllocationFailed`] if reserving memory fails.
     ///
     /// # Examples
     ///
@@ -349,7 +351,8 @@ impl UserDefinedLink {
                 length_size: VALUE_LENGTH_SIZE,
             });
         }
-        let mut storage = Vec::with_capacity(USER_DEFINED_KIND_PREFIX + bytes.len());
+        let mut storage =
+            fallible_alloc::vec_with_exact_capacity(USER_DEFINED_KIND_PREFIX + bytes.len())?;
         storage.push(kind.get());
         storage.extend_from_slice(bytes);
         Ok(Self(storage.into_boxed_slice()))
@@ -487,7 +490,9 @@ pub const fn link_from_parts(
 )]
 pub fn link_name_from_bytes(bytes: &[u8]) -> Result<LinkName, FormatError> {
     if !is_valid_link_name(bytes) {
-        return Err(FormatError::InvalidLinkNameBytes(bytes.to_vec()));
+        return Err(FormatError::InvalidLinkNameBytes(
+            fallible_alloc::copy_slice(bytes)?,
+        ));
     }
     Ok(LinkName(bytes.into()))
 }
@@ -536,8 +541,9 @@ pub fn external_link_from_bytes(
         reason = "encoded_len fits in u16 and exceeds filename.len()"
     )]
     let filename_len = filename.len() as u16;
-    let mut storage =
-        Vec::with_capacity(EXTERNAL_FILENAME_LEN_PREFIX + filename.len() + object_path.len());
+    let mut storage = fallible_alloc::vec_with_exact_capacity(
+        EXTERNAL_FILENAME_LEN_PREFIX + filename.len() + object_path.len(),
+    )?;
     storage.extend_from_slice(&filename_len.to_le_bytes());
     storage.extend_from_slice(filename);
     storage.extend_from_slice(object_path);

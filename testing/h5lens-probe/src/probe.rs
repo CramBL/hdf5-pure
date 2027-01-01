@@ -147,7 +147,8 @@ impl WalkState {
                 let value = match attr.value() {
                     Ok(decoded) => entries
                         .is_some()
-                        .then(|| convert_attribute_value(dtype, &decoded)),
+                        .then(|| convert_attribute_value(dtype, &decoded))
+                        .transpose()?,
                     Err(Error::AttributeDatatypeUnsupported { .. }) => {
                         entries.is_some().then_some(AttributeManifestValue::Opaque)
                     }
@@ -301,20 +302,23 @@ impl WalkState {
     }
 }
 
-fn convert_attribute_value(datatype: &Datatype, value: &AttrValue) -> AttributeManifestValue {
+fn convert_attribute_value(
+    datatype: &Datatype,
+    value: &AttrValue,
+) -> Result<AttributeManifestValue, Error> {
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "Datatype is non_exhaustive and only primitive numeric and string classes are compared by value"
     )]
-    match datatype {
+    Ok(match datatype {
         Datatype::FixedPoint(fp) if matches!(fp.size().get(), 1 | 2 | 4 | 8) => {
             if fp.signed() {
-                value.to_i64s().map_or(
+                value.to_i64s()?.map_or(
                     AttributeManifestValue::Opaque,
                     AttributeManifestValue::Signed,
                 )
             } else {
-                value.to_u64s().map_or(
+                value.to_u64s()?.map_or(
                     AttributeManifestValue::Opaque,
                     AttributeManifestValue::Unsigned,
                 )
@@ -322,7 +326,7 @@ fn convert_attribute_value(datatype: &Datatype, value: &AttrValue) -> AttributeM
         }
         Datatype::FloatingPoint(_) => {
             value
-                .to_f64s()
+                .to_f64s()?
                 .map_or(AttributeManifestValue::Opaque, |floats| {
                     AttributeManifestValue::FloatBits(
                         floats
@@ -338,7 +342,7 @@ fn convert_attribute_value(datatype: &Datatype, value: &AttrValue) -> AttributeM
                 AttributeManifestValue::Strings(strings.to_vec())
             }),
         _ => AttributeManifestValue::Opaque,
-    }
+    })
 }
 
 fn classify_datatype(datatype: &Datatype) -> DatatypeClass {

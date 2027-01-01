@@ -6,6 +6,7 @@ use super::compound::{self, CompoundType};
 use super::compound_member::CompoundMember;
 use super::definition::Datatype;
 use super::member_name::DatatypeMemberName;
+use crate::fallible_alloc;
 use crate::{FormatError, OffsetWidth};
 
 /// Builder for constructing HDF5 compound (struct) datatypes.
@@ -36,13 +37,17 @@ use crate::{FormatError, OffsetWidth};
 #[derive(Clone, Debug, Default)]
 pub struct CompoundTypeBuilder {
     fields: Vec<(Vec<u8>, Datatype)>,
+    error: Option<FormatError>,
 }
 
 impl CompoundTypeBuilder {
     /// Starts a builder with no fields.
     #[must_use]
     pub const fn new() -> Self {
-        Self { fields: Vec::new() }
+        Self {
+            fields: Vec::new(),
+            error: None,
+        }
     }
 
     /// Starts a builder with an explicit element size and field offsets.
@@ -51,14 +56,18 @@ impl CompoundTypeBuilder {
         ExplicitCompoundTypeBuilder {
             size,
             fields: Vec::new(),
-            name_error: None,
+            deferred_error: None,
         }
     }
 
     /// Appends a field whose offset is the sum of the preceding field sizes.
     #[must_use]
     pub fn field(mut self, name: impl AsRef<[u8]>, datatype: impl Into<Datatype>) -> Self {
-        self.fields.push((name.as_ref().to_vec(), datatype.into()));
+        if self.error.is_none()
+            && let Err(error) = self.push_field(name.as_ref(), datatype.into())
+        {
+            self.error = Some(error);
+        }
         self
     }
 
@@ -134,8 +143,9 @@ impl CompoundTypeBuilder {
     /// [`FormatError::DuplicateCompoundField`] if two names have the same bytes,
     /// [`FormatError::LengthTooLarge`] if an array field's stored size exceeds [`u32::MAX`],
     /// [`FormatError::ValueTooLargeForRepresentation`] if the total size exceeds [`u32::MAX`] or
-    /// the field count exceeds [`u16::MAX`], or
-    /// [`FormatError::DatatypeMemberNameContainsNul`] if a name contains a NUL byte.
+    /// the field count exceeds [`u16::MAX`],
+    /// [`FormatError::DatatypeMemberNameContainsNul`] if a name contains a NUL byte, or
+    /// [`FormatError::AllocationFailed`] if reserving memory fails.
     pub fn build(self) -> Result<CompoundType, FormatError> {
         self.build_for_offset_width(OffsetWidth::Eight)
     }
@@ -149,17 +159,21 @@ impl CompoundTypeBuilder {
     /// [`FormatError::DuplicateCompoundField`] if two names have the same bytes,
     /// [`FormatError::LengthTooLarge`] if an array field's stored size exceeds [`u32::MAX`],
     /// [`FormatError::ValueTooLargeForRepresentation`] if the total size exceeds [`u32::MAX`] or
-    /// the field count exceeds [`u16::MAX`], or
-    /// [`FormatError::DatatypeMemberNameContainsNul`] if a name contains a NUL byte.
+    /// the field count exceeds [`u16::MAX`],
+    /// [`FormatError::DatatypeMemberNameContainsNul`] if a name contains a NUL byte, or
+    /// [`FormatError::AllocationFailed`] if reserving memory fails.
     pub fn build_for_offset_width(
         self,
         offset_width: OffsetWidth,
     ) -> Result<CompoundType, FormatError> {
+        if let Some(error) = self.error {
+            return Err(error);
+        }
         if self.fields.is_empty() {
             return Err(FormatError::EmptyCompoundType);
         }
         let mut offset = 0u64;
-        let mut members = Vec::with_capacity(self.fields.len());
+        let mut members = fallible_alloc::vec_with_exact_capacity(self.fields.len())?;
         for (name_bytes, datatype) in self.fields {
             let name = DatatypeMemberName::try_from(name_bytes)?;
             let field_size = datatype.stored_size(offset_width)?.get();
@@ -188,6 +202,11 @@ impl CompoundTypeBuilder {
         let size = NonZeroU32::new(size).ok_or(FormatError::InvalidCompoundSize)?;
         CompoundType::from_checked_parts(size, members)
     }
+
+    fn push_field(&mut self, name: &[u8], datatype: Datatype) -> Result<(), FormatError> {
+        let name_bytes = fallible_alloc::copy_slice(name)?;
+        fallible_alloc::push_vec(&mut self.fields, (name_bytes, datatype))
+    }
 }
 
 /// Builder for an HDF5 compound datatype with explicit field offsets and size.
@@ -214,7 +233,7 @@ impl CompoundTypeBuilder {
 pub struct ExplicitCompoundTypeBuilder {
     size: NonZeroU32,
     fields: Vec<CompoundMember>,
-    name_error: Option<(usize, FormatError)>,
+    deferred_error: Option<FormatError>,
 }
 
 impl ExplicitCompoundTypeBuilder {
@@ -226,15 +245,17 @@ impl ExplicitCompoundTypeBuilder {
         byte_offset: u64,
         datatype: impl Into<Datatype>,
     ) -> Self {
-        match DatatypeMemberName::new(name) {
-            Ok(name) => self
-                .fields
-                .push(CompoundMember::new(name, byte_offset, datatype.into())),
-            Err(error) => {
-                if self.name_error.is_none() {
-                    self.name_error = Some((self.fields.len(), error));
-                }
-            }
+        if self.deferred_error.is_some() {
+            return self;
+        }
+        match DatatypeMemberName::new(name).and_then(|name| {
+            fallible_alloc::push_vec(
+                &mut self.fields,
+                CompoundMember::new(name, byte_offset, datatype.into()),
+            )
+        }) {
+            Ok(()) => {}
+            Err(error) => self.deferred_error = Some(error),
         }
         self
     }
@@ -312,8 +333,9 @@ impl ExplicitCompoundTypeBuilder {
     /// [`FormatError::DuplicateCompoundField`] if two names have the same bytes,
     /// [`FormatError::LengthTooLarge`] if an array field's stored size exceeds [`u32::MAX`],
     /// [`FormatError::CompoundFieldOutOfBounds`] if a field extends past the total size,
-    /// [`FormatError::CompoundFieldOverlap`] if two fields overlap, or
-    /// [`FormatError::ValueTooLargeForRepresentation`] if the field count exceeds [`u16::MAX`].
+    /// [`FormatError::CompoundFieldOverlap`] if two fields overlap,
+    /// [`FormatError::ValueTooLargeForRepresentation`] if the field count exceeds [`u16::MAX`], or
+    /// [`FormatError::AllocationFailed`] if reserving memory fails.
     pub fn build(self) -> Result<CompoundType, FormatError> {
         self.build_for_offset_width(OffsetWidth::Eight)
     }
@@ -328,24 +350,19 @@ impl ExplicitCompoundTypeBuilder {
     /// [`FormatError::DuplicateCompoundField`] if two names have the same bytes,
     /// [`FormatError::LengthTooLarge`] if an array field's stored size exceeds [`u32::MAX`],
     /// [`FormatError::CompoundFieldOutOfBounds`] if a field extends past the total size,
-    /// [`FormatError::CompoundFieldOverlap`] if two fields overlap, or
-    /// [`FormatError::ValueTooLargeForRepresentation`] if the field count exceeds [`u16::MAX`].
+    /// [`FormatError::CompoundFieldOverlap`] if two fields overlap,
+    /// [`FormatError::ValueTooLargeForRepresentation`] if the field count exceeds [`u16::MAX`], or
+    /// [`FormatError::AllocationFailed`] if reserving memory fails.
     pub fn build_for_offset_width(
         mut self,
         offset_width: OffsetWidth,
     ) -> Result<CompoundType, FormatError> {
-        if self.fields.is_empty() && self.name_error.is_none() {
+        if self.fields.is_empty() && self.deferred_error.is_none() {
             return Err(FormatError::EmptyCompoundType);
         }
 
-        let error_index = self.name_error.as_ref().map(|(index, _)| *index);
         let mut seen_names = BTreeSet::new();
-        for (index, field) in self.fields.iter().enumerate() {
-            if error_index == Some(index)
-                && let Some((_, error)) = self.name_error
-            {
-                return Err(error);
-            }
+        for field in &self.fields {
             if !seen_names.insert(field.name().as_bytes()) {
                 return Err(FormatError::DuplicateCompoundField(field.name().clone()));
             }
@@ -360,7 +377,7 @@ impl ExplicitCompoundTypeBuilder {
                 });
             }
         }
-        if let Some((_, error)) = self.name_error {
+        if let Some(error) = self.deferred_error {
             return Err(error);
         }
         drop(seen_names);

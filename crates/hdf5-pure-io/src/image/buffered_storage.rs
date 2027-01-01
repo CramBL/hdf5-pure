@@ -100,7 +100,7 @@ impl<S: StorageBackend> Source for BufferedStorage<S> {
     }
 
     fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
-        Ok(self.read_metadata(offset, len)?.into_vec())
+        self.read_metadata(offset, len)?.into_vec()
     }
 
     fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {

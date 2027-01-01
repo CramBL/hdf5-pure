@@ -173,17 +173,17 @@ fn c_reads_every_width_this_crate_writes() {
         match expected {
             TypeDescriptor::Unsigned(_) => assert_eq!(
                 attr.read_raw::<u64>().unwrap(),
-                value.to_u64s().unwrap(),
+                value.to_u64s().unwrap().unwrap(),
                 "attribute {name} holds wrong values"
             ),
             TypeDescriptor::Integer(_) => assert_eq!(
                 attr.read_raw::<i64>().unwrap(),
-                value.to_i64s().unwrap(),
+                value.to_i64s().unwrap().unwrap(),
                 "attribute {name} holds wrong values"
             ),
             TypeDescriptor::Float(_) => assert_eq!(
                 attr.read_raw::<f64>().unwrap(),
-                value.to_f64s().unwrap(),
+                value.to_f64s().unwrap().unwrap(),
                 "attribute {name} holds wrong values"
             ),
             other @ (TypeDescriptor::Boolean

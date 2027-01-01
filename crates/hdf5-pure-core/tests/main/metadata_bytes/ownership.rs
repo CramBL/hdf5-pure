@@ -39,7 +39,7 @@ fn stable_ownership_accessors_preserve_the_payload_allocation() {
     drop(cloned);
     assert_eq!(retained.offset(), 512);
     assert_eq!(retained.retained_bytes(), capacity);
-    let data = retained.into_vec();
+    let data = retained.into_vec().unwrap();
     assert_eq!(data, vec![1, 2, 3]);
     assert_eq!(data.as_ptr(), pointer);
     assert_eq!(data.capacity(), capacity);
@@ -52,5 +52,5 @@ fn borrowed_ownership_accessors_keep_the_borrow() {
     assert_eq!(owner.as_ptr(), data.as_ptr());
     assert!(owner.shared().is_none());
     assert_eq!(owner.retained_bytes(), 0);
-    assert_eq!(owner.into_vec(), data);
+    assert_eq!(owner.into_vec().unwrap(), data);
 }

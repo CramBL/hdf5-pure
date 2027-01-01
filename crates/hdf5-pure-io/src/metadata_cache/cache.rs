@@ -56,7 +56,7 @@ impl<S: Source> Source for MetadataCachingSource<S> {
     }
 
     fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
-        Ok(self.read_metadata(offset, len)?.into_vec())
+        self.read_metadata(offset, len)?.into_vec()
     }
 
     fn metadata_origin(&self) -> Result<u64, FormatError> {
