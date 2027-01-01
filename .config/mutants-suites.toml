@@ -1,0 +1,47 @@
+# The mutation test suites that `h5p-dev mutants` runs through `just mutants::*`.
+
+# Lines changed since a base revision, over the invariant crates and the editor.
+[diff]
+packages = [
+    "hdf5-pure-core",
+    "hdf5-pure-data",
+    "hdf5-pure-engine",
+    "hdf5-pure-filter",
+    "hdf5-pure-format",
+    "hdf5-pure-io",
+    "hdf5-pure-metadata",
+    "hdf5-pure-space",
+]
+all_features = true
+files = [
+    "crates/hdf5-pure-core/src/**/*.rs",
+    "crates/hdf5-pure-data/src/**/*.rs",
+    "crates/hdf5-pure-filter/src/**/*.rs",
+    "crates/hdf5-pure-format/src/**/*.rs",
+    "crates/hdf5-pure-io/src/**/*.rs",
+    "crates/hdf5-pure-metadata/src/**/*.rs",
+    "crates/hdf5-pure-space/src/**/*.rs",
+    "crates/hdf5-pure-engine/src/edit.rs",
+    "crates/hdf5-pure-engine/src/edit/**/*.rs",
+]
+
+# All of `hdf5-pure-space`.
+[suites.space]
+packages = ["hdf5-pure-space"]
+
+# The core edit state-machine modules of `hdf5-pure-engine`.
+[suites.edit-core]
+packages = ["hdf5-pure-engine"]
+features = ["fs", "deflate"]
+files = [
+    "crates/hdf5-pure-engine/src/edit/commit/mod.rs",
+    "crates/hdf5-pure-engine/src/edit/commit/publish.rs",
+    "crates/hdf5-pure-engine/src/edit/commit/rollback.rs",
+    "crates/hdf5-pure-engine/src/edit/paged_persistence.rs",
+    "crates/hdf5-pure-engine/src/edit/paged_persistence/layout.rs",
+    "crates/hdf5-pure-engine/src/edit/tail_recycling.rs",
+    "crates/hdf5-pure-engine/src/edit/aggregation.rs",
+    "crates/hdf5-pure-engine/src/edit/allocation.rs",
+    "crates/hdf5-pure-engine/src/edit/reclaim.rs",
+]
+cargo_test_args = ["--lib", "edit::"]

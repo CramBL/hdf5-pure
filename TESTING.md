@@ -92,7 +92,7 @@ Apply only the requirements for the testing methods your change needs.
 | Differential fuzzing | Compare equivalent operations, including errors. Document permitted differences and bound traversal and resources. | [Differential target][differential] |
 | Snapshots | Normalize irrelevant variation and inspect changes. Keep resource-bound assertions when updating snapshots. | [Free-space snapshots][snapshots] |
 | Child processes | Bound fixture startup and execution. Clean up children and fail the parent on infrastructure errors. | [Fixture binary][child], [target declaration][targets], [interrupted writer test][child-example] |
-| Mutation testing | Run diff-scoped mutation tests on changed library lines before opening a pull request. Record verified equivalent or looping exclusions with their rationale. | [Mutation config][mutants-config], [mutants recipes][mutants], [mutants workflow][mutants-workflow] |
+| Mutation testing | Run diff-scoped mutation tests on changed library lines before opening a pull request. Record verified equivalent or looping exclusions with their rationale. | [Mutation config][mutants-config], [suites][mutants-suites], [mutants recipes][mutants], [mutants workflow][mutants-workflow] |
 | Doctests | Prefer executable examples. Justify `no_run` beside the example. Preserve public API and diagnostic checks. | [Documentation style][docstyle], [API checks][api] |
 
 ## Extended tests
@@ -157,6 +157,7 @@ the features a `-full` recipe adds.
 [soundness]: scripts/soundness.just
 [mutants]: scripts/mutants.just
 [mutants-config]: .cargo/mutants.toml
+[mutants-suites]: .config/mutants-suites.toml
 [mutants-workflow]: .github/workflows/mutants.yml
 [portability]: scripts/portability.just
 [allocation]: testing/test-util/src/allocation.rs
