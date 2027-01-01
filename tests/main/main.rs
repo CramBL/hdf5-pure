@@ -45,6 +45,7 @@ mod deprecated_numeric_methods;
 mod discard_staged_edits;
 mod discarded_creations;
 mod edit_append_inplace;
+mod edit_committed_datatypes;
 mod edit_dataset_attr;
 mod edit_file_space_strategy;
 mod edit_free_space;

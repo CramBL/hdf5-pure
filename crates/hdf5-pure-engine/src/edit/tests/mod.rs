@@ -1,6 +1,8 @@
 #[cfg(feature = "std")]
 mod attribute_collections;
 #[cfg(feature = "std")]
+mod committed_datatypes;
+#[cfg(feature = "std")]
 mod common;
 #[cfg(feature = "std")]
 mod crash_replay;

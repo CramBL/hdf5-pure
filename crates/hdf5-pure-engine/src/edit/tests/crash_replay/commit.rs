@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::MaxExtent;
 
@@ -10,6 +12,7 @@ use crate::error::{Error, FormatError};
 use crate::file_lock::FileLocking;
 use crate::file_space_info::FileSpacePageSize;
 use crate::object_path::ObjectPathBuf;
+use crate::reader::File;
 use crate::source::MetadataCacheConfig;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::writer::FileBuilder;
@@ -58,6 +61,162 @@ fn committing_survives_a_crash_at_every_write() {
             );
         }
     }
+}
+
+#[test]
+fn committed_datatype_attributes_and_reclamation_survive_a_crash_at_every_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("committed-dt-crash.h5");
+    let mut b = FileBuilder::new();
+    b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
+    b.commit_datatype("existing_t", Datatype::i32());
+    b.commit_datatype("anon_t", Datatype::i32());
+    b.set_attr_committed("a_existing", AttrValue::I32(1), "existing_t");
+    b.set_attr_committed("a_anon", AttrValue::I32(2), "anon_t");
+    b.write(&path).unwrap();
+
+    let rec = Recording::of("committed-dt-crash", &path, |p| {
+        let mut s = WriteEngine::open_with_locking(p, FileLocking::Enabled).unwrap();
+        s.set_sync_policy(SyncPolicy::OnClose);
+
+        s.delete(&ObjectPathBuf::parse("anon_t").unwrap()).unwrap();
+        s.commit_datatype(&ObjectPathBuf::parse("new_t").unwrap(), Datatype::f64())
+            .unwrap();
+        s.remove_group_attr(&ObjectPathBuf::root(), "a_existing")
+            .unwrap();
+        s.set_group_attr_committed(
+            &ObjectPathBuf::root(),
+            "b_existing",
+            AttrValue::I32(10),
+            ObjectPathBuf::parse("existing_t").unwrap(),
+        )
+        .unwrap();
+        s.set_group_attr_committed(
+            &ObjectPathBuf::root(),
+            "b_new",
+            AttrValue::F64(2.5),
+            ObjectPathBuf::parse("new_t").unwrap(),
+        )
+        .unwrap();
+        s.commit().unwrap();
+
+        s.remove_group_attr(&ObjectPathBuf::root(), "a_anon")
+            .unwrap();
+        s.commit().unwrap();
+
+        drop(s);
+    });
+
+    rec.replay_every_prefix(
+        dir.path(),
+        |prefix_path| {
+            let read = (|| -> Result<_, Error> {
+                let f = File::open(prefix_path)?;
+                let rc = f.root().named_datatype_references("existing_t")?;
+                let a_existing = f
+                    .root()
+                    .attr("a_existing")?
+                    .map(|attr| attr.value())
+                    .transpose()?;
+                let b_existing = f
+                    .root()
+                    .attr("b_existing")?
+                    .map(|attr| attr.value())
+                    .transpose()?;
+                let b_new = f
+                    .root()
+                    .attr("b_new")?
+                    .map(|attr| attr.value())
+                    .transpose()?;
+                let new_rc = if b_new.is_some() {
+                    Some(f.root().named_datatype_references("new_t")?)
+                } else {
+                    None
+                };
+                let a_anon = f
+                    .root()
+                    .attr("a_anon")?
+                    .map(|attr| attr.value())
+                    .transpose()?;
+                f.close()?;
+                Ok((rc, a_existing, b_existing, b_new, new_rc, a_anon))
+            })();
+            Verdict::of(
+                read,
+                |(rc, a_existing, b_existing, b_new, new_rc, a_anon)| {
+                    if !(2..=3).contains(&rc) {
+                        return Err(std::format!(
+                            "existing_t refcount out of crash-safe range [2, 3]: {rc}"
+                        ));
+                    }
+                    if let Some(val) = a_existing
+                        && val != AttrValue::I32(1)
+                    {
+                        return Err(std::format!("unexpected a_existing value: {val:?}"));
+                    }
+                    if let Some(val) = b_existing {
+                        if val != AttrValue::I32(10) {
+                            return Err(std::format!("unexpected b_existing value: {val:?}"));
+                        }
+                        if b_new != Some(AttrValue::F64(2.5)) {
+                            return Err(std::format!("unexpected b_new value: {b_new:?}"));
+                        }
+                        if new_rc != Some(2) {
+                            return Err(std::format!("unexpected new_t refcount: {new_rc:?}"));
+                        }
+                    }
+                    if let Some(val) = a_anon
+                        && val != AttrValue::I32(2)
+                    {
+                        return Err(std::format!("unexpected a_anon value: {val:?}"));
+                    }
+                    Ok(())
+                },
+            )
+        },
+        |final_path| {
+            let f = File::open(final_path)
+                .map_err(|e| std::format!("final file did not open: {e:?}"))?;
+            if f.root()
+                .named_datatype_references("existing_t")
+                .map_err(|e| std::format!("{e:?}"))?
+                != 2
+            {
+                return Err("final existing_t refcount != 2".into());
+            }
+            if f.root()
+                .named_datatype_references("new_t")
+                .map_err(|e| std::format!("{e:?}"))?
+                != 2
+            {
+                return Err("final new_t refcount != 2".into());
+            }
+            if f.root()
+                .attr("a_anon")
+                .map_err(|e| std::format!("{e:?}"))?
+                .is_some()
+            {
+                return Err("final a_anon still present".into());
+            }
+            if f.root()
+                .attr("a_existing")
+                .map_err(|e| std::format!("{e:?}"))?
+                .is_some()
+            {
+                return Err("final a_existing still present".into());
+            }
+            if f.root()
+                .attr("b_existing")
+                .map_err(|e| std::format!("{e:?}"))?
+                .is_none()
+            {
+                return Err("final b_existing missing".into());
+            }
+            f.close().map_err(|e| std::format!("{e:?}"))?;
+            Ok(())
+        },
+    );
+    dir.close().unwrap();
 }
 
 /// Builds the baseline file with growable `d`, `doomed{r}` datasets, and `slot`.
@@ -128,7 +287,7 @@ fn churn(s: &mut WriteEngine, r: i32) {
 /// and `slot` holds the generation matching the committed round count.
 fn commit_state_is_one_or_the_other(path: &Path) -> Verdict {
     let read = (|| -> Result<CommitState, Error> {
-        let f = crate::reader::File::open(path)?;
+        let f = File::open(path)?;
         let d = f.dataset("d")?.read::<i32>()?;
         let mut added = Vec::new();
         let mut doomed = Vec::new();
@@ -232,8 +391,7 @@ fn commit_state_is_one_or_the_other(path: &Path) -> Verdict {
 /// Returns `Err` if opening or reading `d`, `added{r}`, `doomed{r}`, or `slot` fails, or if any
 /// dataset does not match its completed state.
 fn every_round_committed(path: &Path) -> Result<(), String> {
-    let f = crate::reader::File::open(path)
-        .map_err(|e| std::format!("the finished file does not open: {e:?}"))?;
+    let f = File::open(path).map_err(|e| std::format!("the finished file does not open: {e:?}"))?;
     let d = f
         .dataset("d")
         .and_then(|d| d.read::<i32>())
@@ -276,7 +434,7 @@ fn every_round_committed(path: &Path) -> Result<(), String> {
 ///
 /// Returns an [`Error`] if opening or reading `path` fails for any reason other than
 /// [`FormatError::PathNotFound`] for `path`.
-fn read_optional(f: &crate::reader::File, path: &str) -> Result<Option<Vec<i32>>, Error> {
+fn read_optional(f: &File, path: &str) -> Result<Option<Vec<i32>>, Error> {
     match f.dataset(path) {
         Ok(ds) => ds.read::<i32>().map(Some),
         Err(Error::Format(FormatError::PathNotFound(missing))) if missing == path => Ok(None),
