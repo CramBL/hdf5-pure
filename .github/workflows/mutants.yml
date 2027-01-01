@@ -20,6 +20,8 @@ env:
   JUST_VERBOSE: 1
   JUST_TIMESTAMP: true
   RUST_BACKTRACE: 1
+  # Set no memory limit on the mutation test process tree.
+  H5P_MUTANTS_MEMORY_MAX: off
 
 jobs:
   # Check whether the pull request changes paths that mutation testing reads.
@@ -49,6 +51,8 @@ jobs:
               - justfile
               - scripts/constants.just
               - scripts/mutants.just
+              - scripts/h5p-dev.just
+              - .config/mutants-suites.toml
               - .github/workflows/mutants.yml
 
       - name: Filter the changed mutable Rust paths
@@ -114,7 +118,7 @@ jobs:
       - name: Install tools
         uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
-          tools: cargo-mutants just
+          tools: just
 
       - name: Plan diff shards
         id: plan
@@ -201,7 +205,7 @@ jobs:
         name: Install tools
         uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
-          tools: cargo-mutants cargo-nextest just
+          tools: cargo-nextest just
 
       - name: Run diff mutation shard
         env:
