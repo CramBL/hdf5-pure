@@ -85,12 +85,21 @@ fn public_copy_and_delete_commits_preserve_native_count_owners(#[case] edit: Edi
     assert!(end < padded);
     assert!(original[end..padded].iter().all(|&byte| byte == 0));
     let mut expected = original.clone();
-    v2::replace_message(
-        &mut expected,
-        address,
-        MessageType::OBJECT_REFERENCE_COUNT,
-        &Message::reference_count(edit.count()).data,
-    );
+    if edit.count() == 1 {
+        v2::replace_record(
+            &mut expected,
+            address,
+            MessageType::OBJECT_REFERENCE_COUNT,
+            Message::nil(Message::reference_count(1).data.len()),
+        );
+    } else {
+        v2::replace_message(
+            &mut expected,
+            address,
+            MessageType::OBJECT_REFERENCE_COUNT,
+            &Message::reference_count(edit.count()).data,
+        );
+    }
     let pure = File::open_rw_with_options(
         &path,
         FileAccessProperties::new().with_locking(FileLocking::Disabled),
@@ -337,7 +346,8 @@ impl Edit {
     fn count(self) -> u32 {
         match self {
             Self::Anonymous | Self::Increase | Self::RetainName => 3,
-            Self::Balanced | Self::Decrease | Self::RemovedUser => 2,
+            Self::Balanced | Self::Decrease => 2,
+            Self::RemovedUser => 1,
         }
     }
 
