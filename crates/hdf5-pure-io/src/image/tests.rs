@@ -121,6 +121,49 @@ fn buffered_storage_supports_buffered_edits_zeros_and_truncation() {
 }
 
 #[test]
+fn buffered_storage_read_metadata_at_uses_overlay_cache_invalidation_and_bounds() {
+    let mut image = BufferedStorage::new(
+        RecordingBackend::new(b"abcdefgh"),
+        8,
+        MetadataCacheConfig::new(4096),
+    );
+    image
+        .set_write_buffering(WriteBuffering::Operation {
+            page_size: 16,
+            max_bytes: 128,
+        })
+        .unwrap();
+    image.write_at(1, b"ZZ").unwrap();
+
+    assert_eq!(image.read_metadata_at(0, 6).unwrap(), b"aZZdef");
+    let after_miss = image.metadata_cache_stats().unwrap();
+    assert_eq!(after_miss.misses(), 1);
+    assert_eq!(after_miss.hits(), 0);
+    assert_eq!(after_miss.invalidations(), 0);
+
+    assert_eq!(image.read_metadata_at(0, 6).unwrap(), b"aZZdef");
+    let after_hit = image.metadata_cache_stats().unwrap();
+    assert_eq!(after_hit.misses(), 1);
+    assert_eq!(after_hit.hits(), 1);
+    assert_eq!(after_hit.invalidations(), 0);
+
+    image.write_at(4, b"WW").unwrap();
+    assert_eq!(image.read_metadata_at(0, 6).unwrap(), b"aZZdWW");
+    let after_invalidation = image.metadata_cache_stats().unwrap();
+    assert_eq!(after_invalidation.misses(), 2);
+    assert_eq!(after_invalidation.hits(), 1);
+    assert_eq!(after_invalidation.invalidations(), 1);
+
+    assert_eq!(
+        image.read_metadata_at(6, 4).unwrap_err(),
+        FormatError::UnexpectedSourceEof {
+            expected: 10,
+            available: 8,
+        }
+    );
+}
+
+#[test]
 fn buffered_writes_preserve_pending_runs_on_storage_errors() {
     let mut store = RecordingBackend::new(b"abcdefgh");
     store.fail_read = Some(StoreFailure("gap read failed"));
