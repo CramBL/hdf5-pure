@@ -11,20 +11,15 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Breaking changes
 
-- `FileBuilder::create_group` and the matching method on `GroupBuilder` attach groups directly,
-  and the `create_group_with`, attribute, and committed-datatype methods on both builders switch
-  to infallible builder chaining, removing `FinishedGroup` along with its finishing and
-  group-attachment methods. The builder skips the `create_group_with` closure for an invalid
-  link name and defers the error to file finalization or writing
+- `FileBuilder::create_group` and related group, attribute, and committed-datatype builder methods
+  no longer return a detached builder, `Result`, or `()`, and `FinishedGroup` and `add_group`
+  are removed
   ([#1827](https://github.com/hdf5-pure/hdf5-pure/pull/1827)).
 - `LinkPhaseChange::builder` and its builder types are replaced by direct compile-time and
-  runtime constructors on `LinkPhaseChange` and its threshold type
+  runtime constructors on `LinkPhaseChange` and `LinkThresholds`
   ([#1819](https://github.com/hdf5-pure/hdf5-pure/pull/1819)).
 - `DatasetBuilder::with_compound_values` and the fixed-width string and data-producer setters
-  replace their `Result` return type with `&mut Self` and defer validation, encoding, and
-  conflict errors to file finalization or editor staging. Later element-data setters replace
-  deferred errors from earlier element-data setters, while deferred errors from the
-  data-producer setter remain permanent
+  no longer return `Result`, deferring errors to finalization or staging
   ([#1817](https://github.com/hdf5-pure/hdf5-pure/pull/1817)).
 
 ### Added
@@ -32,38 +27,25 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 - `FileBuilder::create_soft_link` and the matching external-link and group-builder methods stage
   soft and external links when creating new HDF5 files
   ([#1830](https://github.com/hdf5-pure/hdf5-pure/pull/1830)).
-- `File::create_properties` reads an open file's stored widths, effective userblock size,
-  file-space settings, and root-group link policies into `FileCreateProperties`, and
-  `FileBuilder` configures the root group's link policies directly. The method leaves
-  library-version bounds unset, and editing handles report published metadata without staged
-  edits ([#1829](https://github.com/hdf5-pure/hdf5-pure/pull/1829)).
-- `Group::links` and the matching single-link, ordered, creation-order, and object-opening
-  methods lazily iterate a group's links without opening targets, inspect link creation-order
-  policies, and open groups, datasets, and committed datatypes through `Object`. Creation-order
-  iteration rejects untracked groups, creation-order policy checks reject inconsistent group
-  metadata, unrecognized object headers return `Error::UnknownObjectKind`, and an active
-  `Links` iterator returns `Error::LinksInvalidated` when staged, committed, or discarded edits
-  change the file ([#1813](https://github.com/hdf5-pure/hdf5-pure/pull/1813)).
-- `Link` and its checked name, target, user-defined kind, and traversal-order types represent
-  HDF5 group links and link targets, enforcing component-name and two-byte payload bounds while
-  exposing raw bytes alongside UTF-8 accessors ([#1807](https://github.com/hdf5-pure/hdf5-pure/pull/1807)).
+- `File::create_properties` reads creation properties from an open file, and `FileBuilder`
+  configures root-group link policies directly
+  ([#1829](https://github.com/hdf5-pure/hdf5-pure/pull/1829)).
+- `Group::links` and related link and object methods lazily inspect group links through `Link`,
+  read link creation-order policies, and open groups, datasets, and committed datatypes through
+  `Object` ([#1807](https://github.com/hdf5-pure/hdf5-pure/pull/1807),
+  [#1813](https://github.com/hdf5-pure/hdf5-pure/pull/1813)).
 
 ### Fixed
 
-- Fixed `File::dataset` and related path-taking operations accepting object paths that contain
-  NUL bytes. These operations reject NUL-byte components with `FormatError::InvalidLinkName`
+- Fixed `File::dataset` and related path operations accepting object paths containing NUL bytes
   ([#1808](https://github.com/hdf5-pure/hdf5-pure/pull/1808)).
 
 ### Performance
 
-- `File::dataset` and related path-taking operations descend one path in a symbol-table group's
-  version 1 B-tree and use binary search on the matching symbol table node, avoiding full-group
-  B-tree and symbol-table scans during link lookup
-  ([#1812](https://github.com/hdf5-pure/hdf5-pure/pull/1812)).
-- `Group::datasets` and related dense-group and dense-attribute operations cache unfiltered
-  fractal-heap direct blocks across multi-object scans, avoiding repeated block-header reads and
-  indirect-block traversals within a bounded cache budget
-  ([#1811](https://github.com/hdf5-pure/hdf5-pure/pull/1811)).
+- Reduced metadata I/O and lookup work for `File::dataset` and related path lookups in
+  symbol-table groups ([#1812](https://github.com/hdf5-pure/hdf5-pure/pull/1812)).
+- Reduced repeated metadata reads during `Group::datasets` and related dense group and attribute
+  scans ([#1811](https://github.com/hdf5-pure/hdf5-pure/pull/1811)).
 
 ## [0.49.0] - 2026-12-30
 
