@@ -166,6 +166,12 @@ impl HeaderMessageV1<link::write::Link<'_>> {
 }
 
 impl HeaderMessageV1<attribute_message::write::AttributeBody<'_>> {
+    pub fn datatype_range(&self) -> Range<usize> {
+        let datatype = self.body.fields().datatype();
+        OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN + datatype.start
+            ..OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN + datatype.end
+    }
+
     pub fn value_range(&self) -> Range<usize> {
         let values = self.body.fields().values();
         OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN + values.start
