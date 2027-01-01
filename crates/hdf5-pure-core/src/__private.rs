@@ -22,6 +22,12 @@ pub use crate::display::EscapedName;
 pub use crate::display::QuotedBytes;
 pub use crate::display::write_elided;
 pub use crate::error::OBJECT_HEADER_MESSAGE_MAX;
+pub use crate::fallible_alloc::{
+    collect_exact_size, copy_slice, extend_vec_from_slice, filled_vec, push_vec, push_vec_bounded,
+    reserve_string, reserve_string_exact, reserve_vec, reserve_vec_exact, resize_vec,
+    resize_vec_exact, string_with_capacity, string_with_exact_capacity, vec_from_array,
+    vec_with_capacity, vec_with_exact_capacity, zeroed_bytes,
+};
 pub use crate::file_space_info::{
     FileSpaceInfoExt, FileSpaceInfoFields, FileSpaceInfoVersion1Fields, FileSpaceSettingsExt,
 };
