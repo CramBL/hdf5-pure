@@ -1,14 +1,15 @@
 use alloc::collections::BTreeMap;
 
+use super::creations::PlannedGroupSpec;
 use crate::edit::object_header::ObjectHeaderChunks;
 use crate::edit::object_header::fixed_v2_counts::V2ReferenceCountError;
-use crate::edit::staging::{StagedDataset, StagedEdits, StagedGroupCreation, StagedSymbolicLink};
+use crate::edit::staging::{StagedDataset, StagedEdits, StagedSymbolicLink};
 use crate::error::Error;
 use crate::object_path::ObjectPathBuf;
 
 pub(super) fn validate_replacement_conflicts(
     staged: &StagedEdits,
-    new_groups: &BTreeMap<ObjectPathBuf, &StagedGroupCreation>,
+    new_groups: &BTreeMap<ObjectPathBuf, PlannedGroupSpec>,
     add_targets: &[ObjectPathBuf],
 ) -> Result<(), Error> {
     let delete_targets = staged.deletes();
@@ -80,8 +81,8 @@ pub(super) fn validate_replacement_conflicts(
             for dst in staged
                 .copies()
                 .iter()
-                .map(|(_, dst)| dst)
-                .chain(staged.cross_copies().iter().map(|(dst, _)| dst))
+                .map(|entry| &entry.dst)
+                .chain(staged.cross_copies().iter().map(|entry| &entry.dst))
             {
                 for len in 1..dst.len() {
                     let ancestor = dst.prefix(len);
@@ -94,8 +95,8 @@ pub(super) fn validate_replacement_conflicts(
                     }
                 }
             }
-            for (src, _) in staged.copies() {
-                if src.starts_with(deleted) {
+            for entry in staged.copies() {
+                if entry.src.starts_with(deleted) {
                     return Err(Error::EditUnsupported(
                         "a copy in this commit reads from a path the same commit replaces\n\
                          HINT: use separate commits",

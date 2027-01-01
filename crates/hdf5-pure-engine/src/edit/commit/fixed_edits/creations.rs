@@ -8,14 +8,16 @@ use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 
 use super::InvalidatedAddresses;
+use crate::creation_order::CreationOrder;
 use crate::edit::attributes::{self, AttrOp, EditedAttrs};
 use crate::edit::copy::CopyTree;
 use crate::edit::dataset::FlatDataset;
 use crate::edit::group::{self, LinkCreationOrder, PreparedLinkRecord};
 use crate::edit::object_header::{self, OhRegion, TimestampUpdate};
-use crate::edit::staging::{StagedDataset, StagedGroupCreation, StagedSymbolicLink};
+use crate::edit::staging::{StagedDataset, StagedSymbolicLink};
 use crate::edit::{UNDEF, WriteEngine};
 use crate::error::{Error, FormatError};
+use crate::link_phase_change::LinkPhaseChange;
 use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::source::OriginalSource as _;
 use crate::type_builders::{self, ObjectRefTarget, StagedSymbolicTarget};
@@ -102,6 +104,14 @@ pub(super) struct PlannedCopy {
     pub(super) dst: ObjectPathBuf,
     pub(super) leaf: PathComponentBuf,
     pub(super) id: CopyId,
+    pub(super) order: u64,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct PlannedGroupSpec {
+    pub(super) link_phase_change: LinkPhaseChange,
+    pub(super) link_creation_order: CreationOrder,
+    pub(super) order: u64,
 }
 
 pub(super) struct PlannedCreations {
@@ -116,13 +126,54 @@ struct NewGroupPlan {
     region: OhRegion,
     attrs: Option<EditedAttrs>,
     dense_links: bool,
-    records: Vec<(ObjectPathBuf, PreparedLinkRecord)>,
+    records: Vec<PlannedLink>,
     order: LinkCreationOrder,
+}
+
+pub(super) enum PlannedLink {
+    Hard {
+        child_path: ObjectPathBuf,
+        record: PreparedLinkRecord,
+    },
+    Symbolic(PreparedLinkRecord),
+}
+
+impl PlannedLink {
+    pub(super) fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Hard { record, .. } | Self::Symbolic(record) => record.as_bytes(),
+        }
+    }
+}
+
+pub(super) struct StagedChildLink<'a> {
+    pub(super) order: u64,
+    pub(super) link: ChildLink<'a>,
+}
+
+pub(super) enum ChildLink<'a> {
+    Hard {
+        path: ObjectPathBuf,
+        leaf: PathComponentBuf,
+    },
+    Symbolic {
+        leaf: &'a PathComponentBuf,
+        target: &'a StagedSymbolicTarget,
+    },
+}
+
+impl ChildLink<'_> {
+    pub(super) fn leaf_name(&self) -> &str {
+        match self {
+            Self::Hard { leaf, .. } => leaf.as_str(),
+            Self::Symbolic { leaf, .. } => leaf.as_str(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct CreationPlanInputs<'a> {
-    pub(super) new_groups: &'a BTreeMap<ObjectPathBuf, &'a StagedGroupCreation>,
+    pub(super) new_groups: &'a BTreeMap<ObjectPathBuf, PlannedGroupSpec>,
     pub(super) new_group_attrs: &'a BTreeMap<ObjectPathBuf, Vec<&'a AttrOp>>,
     pub(super) datasets: &'a [StagedDataset],
     pub(super) symbolic_links: &'a [StagedSymbolicLink],
@@ -162,7 +213,7 @@ impl PlannedCreations {
 
         let mut copies_by_parent: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, CopyId)>> =
             BTreeMap::new();
-        let mut new_child_copies: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, PathComponentBuf)>> =
+        let mut new_children_by_parent: BTreeMap<ObjectPathBuf, Vec<StagedChildLink<'_>>> =
             BTreeMap::new();
         for planned in copies {
             copies_by_parent
@@ -170,10 +221,16 @@ impl PlannedCreations {
                 .or_default()
                 .push((planned.dst.clone(), planned.id));
             if staged_groups.contains_key(&planned.parent) {
-                new_child_copies
+                new_children_by_parent
                     .entry(planned.parent.clone())
                     .or_default()
-                    .push((planned.dst.clone(), planned.leaf.clone()));
+                    .push(StagedChildLink {
+                        order: planned.order,
+                        link: ChildLink::Hard {
+                            path: planned.dst.clone(),
+                            leaf: planned.leaf.clone(),
+                        },
+                    });
             }
         }
 
@@ -192,36 +249,6 @@ impl PlannedCreations {
                 .push((DatasetId::new(index), dataset));
         }
 
-        let mut new_child_groups: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, PathComponentBuf)>> =
-            BTreeMap::new();
-        for path in staged_groups.keys() {
-            let Some((parent, leaf)) = path.split_leaf() else {
-                return Err(Error::EditUnsupported("cannot create the root group"));
-            };
-            new_child_groups
-                .entry(parent)
-                .or_default()
-                .push((path.clone(), leaf));
-        }
-
-        let mut new_child_symbolic_links: BTreeMap<
-            &ObjectPathBuf,
-            Vec<(&PathComponentBuf, &StagedSymbolicTarget)>,
-        > = BTreeMap::new();
-        for StagedSymbolicLink {
-            parent,
-            name,
-            target,
-        } in symbolic_links
-        {
-            if staged_groups.contains_key(parent) {
-                new_child_symbolic_links
-                    .entry(parent)
-                    .or_default()
-                    .push((name, target));
-            }
-        }
-
         let mut order_set: BTreeSet<ObjectPathBuf> = staged_groups.keys().cloned().collect();
         order_set.extend(copies_by_parent.keys().cloned());
         order_set.extend(raw_datasets_by_parent.keys().cloned());
@@ -233,7 +260,57 @@ impl PlannedCreations {
 
         for (parent, mut entries) in raw_datasets_by_parent {
             entries.sort_by_key(|(_, fd)| fd.storage.reference_targets().is_some());
-            datasets_by_parent.insert(parent, entries.into_iter().map(|(id, _)| id).collect());
+            let ids: Vec<DatasetId> = entries.into_iter().map(|(id, _)| id).collect();
+            if staged_groups.contains_key(&parent) {
+                let children = new_children_by_parent.entry(parent.clone()).or_default();
+                for &id in &ids {
+                    let staged = &datasets[id.index];
+                    children.push(StagedChildLink {
+                        order: staged.order,
+                        link: ChildLink::Hard {
+                            path: parent.join(&staged.dataset.name),
+                            leaf: staged.dataset.name.clone(),
+                        },
+                    });
+                }
+            }
+            datasets_by_parent.insert(parent, ids);
+        }
+
+        for (path, spec) in staged_groups {
+            let Some((parent, leaf)) = path.split_leaf() else {
+                return Err(Error::EditUnsupported("cannot create the root group"));
+            };
+            if staged_groups.contains_key(&parent) {
+                new_children_by_parent
+                    .entry(parent)
+                    .or_default()
+                    .push(StagedChildLink {
+                        order: spec.order,
+                        link: ChildLink::Hard {
+                            path: path.clone(),
+                            leaf,
+                        },
+                    });
+            }
+        }
+
+        for StagedSymbolicLink {
+            parent,
+            name,
+            target,
+            order,
+        } in symbolic_links
+        {
+            if staged_groups.contains_key(parent) {
+                new_children_by_parent
+                    .entry(parent.clone())
+                    .or_default()
+                    .push(StagedChildLink {
+                        order: *order,
+                        link: ChildLink::Symbolic { leaf: name, target },
+                    });
+            }
         }
 
         for (path, staged_group) in staged_groups {
@@ -255,41 +332,11 @@ impl PlannedCreations {
                 None
             };
 
-            let child_copies = new_child_copies.remove(path).unwrap_or_default();
-            let child_datasets = datasets_by_parent.get(path).map_or(&[][..], Vec::as_slice);
-            let child_groups = new_child_groups.remove(path).unwrap_or_default();
-            let child_symbolic_links = new_child_symbolic_links.remove(path).unwrap_or_default();
+            let mut children = new_children_by_parent.remove(path).unwrap_or_default();
 
             let mut names: BTreeSet<&str> = BTreeSet::new();
-            let mut adding: Vec<(ObjectPathBuf, &PathComponentBuf)> =
-                Vec::with_capacity(child_copies.len() + child_datasets.len() + child_groups.len());
-            for (child_path, leaf) in &child_copies {
-                if !names.insert(leaf.as_str()) {
-                    return Err(Error::EditUnsupported(
-                        "a link with this name already exists in the target group",
-                    ));
-                }
-                adding.push((child_path.clone(), leaf));
-            }
-            for id in child_datasets {
-                let name = &datasets[id.index].dataset.name;
-                if !names.insert(name.as_str()) {
-                    return Err(Error::EditUnsupported(
-                        "a link with this name already exists in the target group",
-                    ));
-                }
-                adding.push((path.join(name), name));
-            }
-            for (child_path, leaf) in &child_groups {
-                if !names.insert(leaf.as_str()) {
-                    return Err(Error::EditUnsupported(
-                        "a link with this name already exists in the target group",
-                    ));
-                }
-                adding.push((child_path.clone(), leaf));
-            }
-            for (leaf, _) in &child_symbolic_links {
-                if !names.insert(leaf.as_str()) {
+            for child in &children {
+                if !names.insert(child.link.leaf_name()) {
                     return Err(Error::EditUnsupported(
                         "a link with this name already exists in the target group",
                     ));
@@ -297,30 +344,35 @@ impl PlannedCreations {
             }
 
             let mut order = LinkCreationOrder::for_region(&region)?;
-            let mut records = Vec::with_capacity(adding.len());
-            let has_links = !adding.is_empty() || !child_symbolic_links.is_empty();
-            let dense_links = if !has_links {
-                engine.plan_group_links(&region, false)?
-            } else {
-                let record_format = region.record_format();
-                let offset_width = region.widths().offsets;
-                for (child_path, name) in adding {
-                    let record =
-                        PreparedLinkRecord::hard(offset_width, record_format, name, order.take()?)?;
-                    records.push((child_path, record));
-                }
-                for (leaf, target) in &child_symbolic_links {
-                    let record =
-                        PreparedLinkRecord::symbolic(record_format, leaf, target, order.take()?)?;
-                    region.push_bytes(record.as_bytes());
-                }
-                let mut dry_run = region.clone();
-                for (_, record) in &records {
-                    dry_run.push_bytes(record.as_bytes());
-                }
-                order.record(&mut dry_run)?;
-                engine.plan_group_links(&dry_run, false)?
-            };
+            if order.is_tracked() {
+                children.sort_by_key(|child| child.order);
+            }
+            let mut records = Vec::with_capacity(children.len());
+            let record_format = region.record_format();
+            let offset_width = region.widths().offsets;
+            for child in children {
+                let planned = match child.link {
+                    ChildLink::Hard { path, leaf } => PlannedLink::Hard {
+                        child_path: path,
+                        record: PreparedLinkRecord::hard(
+                            offset_width,
+                            record_format,
+                            &leaf,
+                            order.take()?,
+                        )?,
+                    },
+                    ChildLink::Symbolic { leaf, target } => PlannedLink::Symbolic(
+                        PreparedLinkRecord::symbolic(record_format, leaf, target, order.take()?)?,
+                    ),
+                };
+                records.push(planned);
+            }
+            let mut dry_run = region.clone();
+            for planned in &records {
+                dry_run.push_bytes(planned.as_bytes());
+            }
+            order.record(&mut dry_run)?;
+            let dense_links = engine.plan_group_links(&dry_run, false)?;
 
             new_groups.insert(
                 path.clone(),
@@ -465,14 +517,24 @@ impl PlannedCreations {
                     records,
                     order,
                 } = group_plan;
-                for (child_path, mut record) in records {
-                    let target_id = placed_paths.get(&child_path).ok_or_else(|| {
-                        FormatError::Internal(
-                            "a newly created child object has not been placed".into(),
-                        )
-                    })?;
-                    record.patch_target(base.to_stored(target_id.header_address())?)?;
-                    region.push_bytes(record.as_bytes());
+                for planned in records {
+                    match planned {
+                        PlannedLink::Hard {
+                            child_path,
+                            mut record,
+                        } => {
+                            let target_id = placed_paths.get(&child_path).ok_or_else(|| {
+                                FormatError::Internal(
+                                    "a newly created child object has not been placed".into(),
+                                )
+                            })?;
+                            record.patch_target(base.to_stored(target_id.header_address())?)?;
+                            region.push_bytes(record.as_bytes());
+                        }
+                        PlannedLink::Symbolic(record) => {
+                            region.push_bytes(record.as_bytes());
+                        }
+                    }
                 }
                 order.record(&mut region)?;
                 if let Some(attrs) = attrs {

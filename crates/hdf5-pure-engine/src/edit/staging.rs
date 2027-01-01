@@ -71,6 +71,15 @@ impl WriteEngine {
     /// Returns [`Error::EditUnsupported`] if `path` is the root, overlaps a live buffered
     /// appender, or collides with a committed object or staged dataset.
     pub(crate) fn create_group(&mut self, path: &ObjectPathBuf) -> Result<CreationId, Error> {
+        self.create_group_with_properties(path, None, None)
+    }
+
+    pub(crate) fn create_group_with_properties(
+        &mut self,
+        path: &ObjectPathBuf,
+        link_phase_change: Option<LinkPhaseChange>,
+        link_creation_order: Option<CreationOrder>,
+    ) -> Result<CreationId, Error> {
         if path.is_empty() {
             return Err(Error::EditUnsupported("cannot create the root group"));
         }
@@ -80,11 +89,11 @@ impl WriteEngine {
             Some((_, repeated)) => repeated,
             None => self.creations.issue(),
         };
-        self.staged.push_group(StagedGroupCreation {
+        self.staged.push(StagedOp::CreateGroup {
             path: path.clone(),
             creation,
-            link_phase_change: LinkPhaseChange::default(),
-            link_creation_order: CreationOrder::Untracked,
+            link_phase_change,
+            link_creation_order,
         });
         Ok(creation)
     }
@@ -117,7 +126,7 @@ impl WriteEngine {
         };
         self.refuse_if_claimed(path)?;
         self.refuse_creation_collision(path, CreationKind::SymbolicLink)?;
-        self.staged.push_symbolic_link(StagedSymbolicLink {
+        self.staged.push(StagedOp::CreateSymbolicLink {
             parent,
             name,
             target,
@@ -184,8 +193,12 @@ impl WriteEngine {
         self.staged.writes.iter().any(|entry| hits(&entry.path))
             || self.staged.appends.iter().any(|entry| hits(&entry.path))
             || self.staged.deletes.iter().any(&hits)
-            || self.staged.copies.iter().any(|(_, dst)| hits(dst))
-            || self.staged.cross_copies.iter().any(|(dst, _)| hits(dst))
+            || self.staged.copies.iter().any(|entry| hits(&entry.dst))
+            || self
+                .staged
+                .cross_copies
+                .iter()
+                .any(|entry| hits(&entry.dst))
             || self.staged.dataset_attrs.iter().any(|(p, _)| hits(p))
             || self
                 .staged
@@ -572,9 +585,9 @@ pub(super) struct StagedEdits {
     dataset_attrs: Vec<(ObjectPathBuf, AttrOp)>,
     deletes: Vec<ObjectPathBuf>,
     /// Same-file source and destination paths.
-    copies: Vec<(ObjectPathBuf, ObjectPathBuf)>,
+    copies: Vec<StagedCopy>,
     /// Destination paths and subtrees read from another file at staging.
-    cross_copies: Vec<(ObjectPathBuf, CopyTree)>,
+    cross_copies: Vec<StagedCrossCopy>,
     creation_at: BTreeMap<ObjectPathBuf, StagedIndex>,
 }
 
@@ -584,6 +597,20 @@ impl StagedEdits {
             .last()
             .map_or(0, |entry| entry.order + 1)
             .max(self.appends.last().map_or(0, |entry| entry.order + 1))
+    }
+
+    fn next_link_order(&self) -> u64 {
+        [
+            self.datasets.last().map(|entry| entry.order),
+            self.groups.last().map(|entry| entry.order),
+            self.symbolic_links.last().map(|entry| entry.order),
+            self.copies.last().map(|entry| entry.order),
+            self.cross_copies.last().map(|entry| entry.order),
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .map_or(0, |last| last + 1)
     }
 
     pub(super) fn into_fixed_header_payloads(self) -> StagedFixedPayloads {
@@ -601,7 +628,10 @@ impl StagedEdits {
                 .map(|entry| (entry.path, entry.op))
                 .collect(),
             appends: appends.into_iter().map(|entry| entry.op).collect(),
-            cross_copies,
+            cross_copies: cross_copies
+                .into_iter()
+                .map(|entry| (entry.dst, entry.tree))
+                .collect(),
         }
     }
 
@@ -662,12 +692,12 @@ impl StagedEdits {
     }
 
     /// Returns same-file source and destination paths in staging order.
-    pub(super) fn copies(&self) -> &[(ObjectPathBuf, ObjectPathBuf)] {
+    pub(super) fn copies(&self) -> &[StagedCopy] {
         &self.copies
     }
 
     /// Returns cross-file destination paths and prepared subtrees in staging order.
-    pub(super) fn cross_copies(&self) -> &[(ObjectPathBuf, CopyTree)] {
+    pub(super) fn cross_copies(&self) -> &[StagedCrossCopy] {
         &self.cross_copies
     }
 
@@ -686,15 +716,6 @@ impl StagedEdits {
         self.push(StagedOp::CreateDataset(parent, fd, creation));
     }
 
-    /// Stages a group creation and indexes its full path.
-    fn push_group(&mut self, group: StagedGroupCreation) {
-        self.push(StagedOp::CreateGroup(group));
-    }
-
-    fn push_symbolic_link(&mut self, link: StagedSymbolicLink) {
-        self.push(StagedOp::CreateSymbolicLink(link));
-    }
-
     /// Records one typed operation and updates any creation index.
     pub(super) fn push(&mut self, operation: StagedOp) {
         match operation {
@@ -702,9 +723,16 @@ impl StagedEdits {
                 let order = self.next_dataset_order();
                 self.appends.push(StagedEntry { path, op, order });
             }
-            StagedOp::CopyObject(src, dst) => self.copies.push((src, dst)),
-            StagedOp::CopyObjectFrom(dst, tree) => self.cross_copies.push((dst, tree)),
+            StagedOp::CopyObject(src, dst) => {
+                let order = self.next_link_order();
+                self.copies.push(StagedCopy { src, dst, order });
+            }
+            StagedOp::CopyObjectFrom(dst, tree) => {
+                let order = self.next_link_order();
+                self.cross_copies.push(StagedCrossCopy { dst, tree, order });
+            }
             StagedOp::CreateDataset(parent, dataset, creation) => {
+                let order = self.next_link_order();
                 self.creation_at
                     .entry(parent.join(&dataset.name))
                     .or_insert(StagedIndex::Dataset(self.datasets.len()));
@@ -712,19 +740,42 @@ impl StagedEdits {
                     parent,
                     dataset,
                     creation,
+                    order,
                 });
             }
-            StagedOp::CreateGroup(group) => {
+            StagedOp::CreateGroup {
+                path,
+                creation,
+                link_phase_change,
+                link_creation_order,
+            } => {
+                let order = self.next_link_order();
                 self.creation_at
-                    .entry(group.path.clone())
+                    .entry(path.clone())
                     .or_insert(StagedIndex::Group(self.groups.len()));
-                self.groups.push(group);
+                self.groups.push(StagedGroupCreation {
+                    path,
+                    creation,
+                    link_phase_change,
+                    link_creation_order,
+                    order,
+                });
             }
-            StagedOp::CreateSymbolicLink(link) => {
+            StagedOp::CreateSymbolicLink {
+                parent,
+                name,
+                target,
+            } => {
+                let order = self.next_link_order();
                 self.creation_at
-                    .entry(link.parent.join(&link.name))
+                    .entry(parent.join(&name))
                     .or_insert(StagedIndex::SymbolicLink(self.symbolic_links.len()));
-                self.symbolic_links.push(link);
+                self.symbolic_links.push(StagedSymbolicLink {
+                    parent,
+                    name,
+                    target,
+                    order,
+                });
             }
             StagedOp::DeleteObject(path) => self.deletes.push(path),
             StagedOp::EditDatasetAttribute(path, operation) => {
@@ -825,8 +876,8 @@ impl StagedEdits {
         symbolic_links.retain(|link| !path.covers_child(&link.parent, &link.name));
         group_attrs.retain(|(p, _)| !p.starts_with(path));
         dataset_attrs.retain(|(p, _)| !p.starts_with(path));
-        copies.retain(|(_, dst)| !dst.starts_with(path));
-        cross_copies.retain(|(dst, _)| !dst.starts_with(path));
+        copies.retain(|entry| !entry.dst.starts_with(path));
+        cross_copies.retain(|entry| !entry.dst.starts_with(path));
         let _ = &deletes;
         self.reindex();
     }
@@ -1030,24 +1081,39 @@ impl StagedEdits {
     }
 }
 
+pub(super) struct StagedCopy {
+    pub(super) src: ObjectPathBuf,
+    pub(super) dst: ObjectPathBuf,
+    pub(super) order: u64,
+}
+
+pub(super) struct StagedCrossCopy {
+    pub(super) dst: ObjectPathBuf,
+    pub(super) tree: CopyTree,
+    pub(super) order: u64,
+}
+
 /// A prepared dataset creation with its parent group path and identity.
 pub(super) struct StagedDataset {
     pub(super) parent: ObjectPathBuf,
     pub(super) dataset: FlatDataset,
     creation: CreationId,
+    pub(super) order: u64,
 }
 
 pub(super) struct StagedGroupCreation {
     pub(super) path: ObjectPathBuf,
     creation: CreationId,
-    pub(super) link_phase_change: LinkPhaseChange,
-    pub(super) link_creation_order: CreationOrder,
+    pub(super) link_phase_change: Option<LinkPhaseChange>,
+    pub(super) link_creation_order: Option<CreationOrder>,
+    pub(super) order: u64,
 }
 
 pub(super) struct StagedSymbolicLink {
     pub(super) parent: ObjectPathBuf,
     pub(super) name: PathComponentBuf,
     pub(super) target: StagedSymbolicTarget,
+    pub(super) order: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1173,8 +1239,17 @@ pub(super) enum StagedOp {
     CopyObjectFrom(ObjectPathBuf, CopyTree),
     /// The parent group path and prepared dataset, whose name is its final path component.
     CreateDataset(ObjectPathBuf, FlatDataset, CreationId),
-    CreateGroup(StagedGroupCreation),
-    CreateSymbolicLink(StagedSymbolicLink),
+    CreateGroup {
+        path: ObjectPathBuf,
+        creation: CreationId,
+        link_phase_change: Option<LinkPhaseChange>,
+        link_creation_order: Option<CreationOrder>,
+    },
+    CreateSymbolicLink {
+        parent: ObjectPathBuf,
+        name: PathComponentBuf,
+        target: StagedSymbolicTarget,
+    },
     DeleteObject(ObjectPathBuf),
     EditDatasetAttribute(ObjectPathBuf, AttrOp),
     EditGroupAttribute(ObjectPathBuf, AttrOp),

@@ -502,6 +502,10 @@ impl LinkCreationOrder {
         })
     }
 
+    pub(super) const fn is_tracked(&self) -> bool {
+        !matches!(self.policy, LinkCreationPolicy::Untracked)
+    }
+
     /// Returns the next creation index, or `None` for an untracked group.
     ///
     /// Assigns indexes in insertion order and increments the counter after each assignment.

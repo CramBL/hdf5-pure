@@ -22,11 +22,20 @@ use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::ExtensibleArrayHeaderLocator;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSpaceManagerHeaderFrame;
+use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
+use hdf5_pure_metadata::__private::AddressMap;
+use hdf5_pure_metadata::__private::ImageFormat;
+use hdf5_pure_metadata::__private::ObjectPath;
+use hdf5_pure_metadata::__private::PhysicalBytes;
+use hdf5_pure_metadata::__private::PhysicalView;
+use hdf5_pure_metadata::__private::group;
+use hdf5_pure_metadata::__private::object_header as metadata_object_header;
+use hdf5_pure_metadata::__private::superblock;
 use test_util::bytes;
 use test_util::checksum;
 use test_util::object_header;
@@ -414,4 +423,45 @@ pub fn assert_no_managers(file: &File) {
         }
         Err(error) => panic!("free-space inspection failed: {error:?}"),
     }
+}
+
+/// Reads the link storage metadata for the group at `path` in `bytes`.
+///
+/// # Panics
+///
+/// Panics if `path` is not a valid object path, `path` cannot be resolved in `bytes`, an address
+/// cannot be represented, or the superblock, object header, or link storage metadata cannot be
+/// read.
+pub fn group_link_storage(bytes: &[u8], path: &str) -> GroupLinkStorage {
+    let sb = superblock::read(bytes).unwrap().superblock;
+    let widths = FormatWidths {
+        offsets: sb.offset_size(),
+        lengths: sb.length_size(),
+    };
+    let map = AddressMap::from_effective_base(sb.base_address());
+    let physical = PhysicalBytes::new(bytes, map);
+    let address = group::v2::resolve_path_any_from_bytes(
+        physical,
+        AccessMode::ReadOnly,
+        &sb,
+        widths,
+        &ObjectPath::parse(path).unwrap(),
+    )
+    .unwrap();
+    let header = metadata_object_header::parse(
+        bytes,
+        AccessMode::ReadOnly,
+        usize::try_from(address).unwrap(),
+        widths,
+    )
+    .unwrap();
+    group::v2::storage::inspect_group_links(
+        PhysicalView::with_format(bytes, ImageFormat::new(widths, map)),
+        AccessMode::ReadOnly,
+        &header,
+        None,
+        None,
+    )
+    .unwrap()
+    .storage
 }

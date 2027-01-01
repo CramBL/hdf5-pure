@@ -3710,14 +3710,16 @@ impl fmt::Debug for Attribute {
 // ---------------------------------------------------------------------------
 
 /// A group that exists only as a staged edit, passed to
-/// [`Group::create_group_with`]'s closure so a caller can stage attributes,
-/// nested groups, datasets, and symbolic links in one call.
+/// [`Group::create_group_with`]'s closure so a caller can configure group creation properties and
+/// stage attributes, nested groups, datasets, and symbolic links in one call.
 ///
-/// It is a convenience, not the only way in: [`Group::create_group`] and
-/// [`Group::create_group_with`] both return a live [`Group`] handle onto the
-/// staged group, and everything this offers can be staged through that handle
-/// instead. Reach for the closure when the shape of the subtree is known at the
-/// call, and for the handle when it is built up by code that takes a `&Group`.
+/// [`Group::create_group`] and [`Group::create_group_with`] both return a live [`Group`] handle
+/// onto the staged group that stages the same attributes, nested groups, datasets, and symbolic
+/// links, while a caller configures link policies only on [`StagedGroup`] through
+/// [`with_link_phase_change`](Self::with_link_phase_change) and
+/// [`with_link_creation_order`](Self::with_link_creation_order). Use the closure when configuring
+/// link policies or when the subtree's structure is known at the call, and use the handle when
+/// code builds the group through a `&Group`.
 ///
 /// Every method stages; nothing is written until [`File::commit`].
 ///
@@ -3731,6 +3733,99 @@ pub struct StagedGroup<'a> {
 }
 
 impl StagedGroup<'_> {
+    /// Sets this staged group's compact and dense link storage thresholds.
+    ///
+    /// The default is [`LinkPhaseChange::default`]. On [`File::commit`], the writer stores links
+    /// compactly through the policy's maximum and uses dense storage above it, keeping empty
+    /// groups in compact storage even under [`LinkPhaseChange::AlwaysDense`]. A later call on
+    /// the same uncommitted group replaces the previous threshold policy. libhdf5 configures these
+    /// thresholds with `H5Pset_link_phase_change`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_engine::{File, FileBuilder, LinkPhaseChange};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("staged-phase-change.h5");
+    /// # FileBuilder::new().write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// let policy = LinkPhaseChange::from_constants::<2, 1>();
+    /// file.root().create_group_with("records", |group| {
+    ///     group.with_link_phase_change(policy);
+    ///     for index in 0..3 {
+    ///         group.create_dataset(&format!("value_{index}"), |dataset| {
+    ///             dataset.with_data(&[index]);
+    ///         });
+    ///     }
+    /// })?;
+    /// file.commit()?;
+    /// file.close()?;
+    ///
+    /// let reopened = File::open(&path)?;
+    /// assert_eq!(reopened.group("records")?.link_phase_change()?, policy);
+    /// reopened.close()?;
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    #[doc(alias = "H5Pset_link_phase_change")]
+    pub fn with_link_phase_change(&mut self, policy: LinkPhaseChange) -> &mut Self {
+        self.ops.push(StagedOp::SetGroupLinkPhaseChange {
+            path: self.path.clone(),
+            policy,
+        });
+        self
+    }
+
+    /// Sets this staged group's link creation-order tracking and indexing policy.
+    ///
+    /// The default is [`CreationOrder::Untracked`]. When tracking is enabled, [`File::commit`]
+    /// assigns zero-based creation-order values in the order links are staged on this group
+    /// across [`Self::create_dataset`], [`Self::create_group`], [`Self::create_group_with`],
+    /// [`Self::create_soft_link`], [`Self::create_external_link`], and subsequent staged edits or
+    /// copies into the group. A later call on the same uncommitted group replaces the previous
+    /// creation-order policy. libhdf5 configures this property with `H5Pset_link_creation_order`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_core::{Link, LinkOrder};
+    /// # use hdf5_pure_engine::{CreationOrder, Error, File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("staged-creation-order.h5");
+    /// # FileBuilder::new().write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// file.root().create_group_with("ordered", |group| {
+    ///     group.with_link_creation_order(CreationOrder::Indexed);
+    ///     group.create_dataset("second", |dataset| {
+    ///         dataset.with_data(&[2]);
+    ///     });
+    ///     group.create_dataset("first", |dataset| {
+    ///         dataset.with_data(&[1]);
+    ///     });
+    /// })?;
+    /// file.commit()?;
+    /// file.close()?;
+    ///
+    /// let reopened = File::open(&path)?;
+    /// let ordered = reopened.group("ordered")?;
+    /// assert_eq!(ordered.link_creation_order()?, CreationOrder::Indexed);
+    /// let by_creation: Vec<Link> = ordered
+    ///     .links_in_order(LinkOrder::CreationOrder)?
+    ///     .collect::<Result<_, Error>>()?;
+    /// assert_eq!(by_creation[0].name().as_str(), Ok("second"));
+    /// assert_eq!(by_creation[1].name().as_str(), Ok("first"));
+    /// drop(ordered);
+    /// reopened.close()?;
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    #[doc(alias = "H5Pset_link_creation_order")]
+    pub fn with_link_creation_order(&mut self, order: CreationOrder) -> &mut Self {
+        self.ops.push(StagedOp::SetGroupLinkCreationOrder {
+            path: self.path.clone(),
+            order,
+        });
+        self
+    }
+
     /// Stage an attribute on this group, applied with its creation on
     /// [`File::commit`].
     pub fn set_attr(&mut self, name: &str, value: AttrValue) -> &mut Self {
@@ -3949,6 +4044,14 @@ enum StagedOp {
         name: String,
         value: AttrValue,
     },
+    SetGroupLinkCreationOrder {
+        path: ObjectPathBuf,
+        order: CreationOrder,
+    },
+    SetGroupLinkPhaseChange {
+        path: ObjectPathBuf,
+        policy: LinkPhaseChange,
+    },
 }
 
 impl StagedOp {
@@ -3971,6 +4074,14 @@ impl StagedOp {
             Self::CreateSoftLink { path, target } => session.create_soft_link(&path, target),
             Self::InvalidPath(error) => Err(error),
             Self::SetGroupAttr { path, name, value } => session.set_group_attr(&path, &name, value),
+            Self::SetGroupLinkCreationOrder { path, order } => {
+                session.create_group_with_properties(&path, None, Some(order))?;
+                Ok(())
+            }
+            Self::SetGroupLinkPhaseChange { path, policy } => {
+                session.create_group_with_properties(&path, Some(policy), None)?;
+                Ok(())
+            }
         }
     }
 }
@@ -5121,13 +5232,13 @@ impl Group {
     }
 
     /// Creates a subgroup at `path` within this group, configuring it through
-    /// `build` (attributes, nested groups, datasets, and symbolic links), staged until
-    /// [`File::commit`], and returns a handle to it.
+    /// `build` (group creation properties, attributes, nested groups, datasets, and symbolic
+    /// links), staged until [`File::commit`], and returns a handle to it.
     ///
-    /// The closure describes a whole subtree in one call, which is what makes it
-    /// worth having over [`create_group`](Self::create_group) plus calls on the
-    /// handle that returns; either way the new group is addressable by name
-    /// before the commit, and the handle this returns is the same one
+    /// The closure configures link policies through [`StagedGroup::with_link_phase_change`] and
+    /// [`StagedGroup::with_link_creation_order`] and describes a whole subtree in one call. Both
+    /// [`create_group`](Self::create_group) and this method make the new group addressable by name
+    /// before [`File::commit`], and the handle this returns is the same one
     /// [`group`](Self::group) would give back.
     ///
     /// The closure records into a buffer rather than into the file itself, and

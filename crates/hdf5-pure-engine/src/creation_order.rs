@@ -23,8 +23,9 @@ use hdf5_pure_format::__private::Narrow as _;
 /// Configure the root group with
 /// [`FileBuilder::with_root_group_link_creation_order`](crate::FileBuilder::with_root_group_link_creation_order)
 /// or [`FileCreateProperties::with_root_group_link_creation_order`][root], and each nested group
-/// with [`GroupBuilder::with_link_creation_order`][nested]. libhdf5 configures this property with
-/// `H5Pset_link_creation_order` and reads it with `H5Pget_link_creation_order`.
+/// with [`GroupBuilder::with_link_creation_order`][nested] when creating a file or
+/// [`StagedGroup::with_link_creation_order`][staged] when editing in place. libhdf5 configures this
+/// property with `H5Pset_link_creation_order` and reads it with `H5Pget_link_creation_order`.
 ///
 /// # Examples
 ///
@@ -50,6 +51,7 @@ use hdf5_pure_format::__private::Narrow as _;
 /// [link]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_link
 /// [root]: crate::FileCreateProperties::with_root_group_link_creation_order
 /// [nested]: crate::GroupBuilder::with_link_creation_order
+/// [staged]: crate::StagedGroup::with_link_creation_order
 /// [read]: crate::Group::link_creation_order
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum CreationOrder {

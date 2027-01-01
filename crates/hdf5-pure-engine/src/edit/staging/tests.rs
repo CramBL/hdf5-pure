@@ -17,8 +17,9 @@ use test_util::link_message::{HardLink, UserDefinedLink};
 use test_util::object_header::{Message, MessageType, v2};
 use test_util::superblock::v2::Superblock;
 use test_util::widths::Widths;
+use test_util_hdf5::storage;
 
-use super::{CreationState, StagedGroupCreation, StagedKind, StagedOp, StagedTarget};
+use super::{CreationState, StagedKind, StagedTarget};
 use crate::creation_order::CreationOrder;
 use crate::edit::{AppendBuilder, WriteEngine};
 use crate::error::{Error, FormatError};
@@ -358,15 +359,9 @@ fn staged_group_creation_properties_propagate_through_commit(
     let path = dir.path().join("group_props.h5");
     let mut engine = open_session(&path);
     let group_path = ObjectPathBuf::parse("configured").unwrap();
-    let creation = engine.creations.issue();
     engine
-        .staged
-        .push(StagedOp::CreateGroup(StagedGroupCreation {
-            path: group_path.clone(),
-            creation,
-            link_phase_change: phase_change,
-            link_creation_order: creation_order,
-        }));
+        .create_group_with_properties(&group_path, Some(phase_change), Some(creation_order))
+        .unwrap();
     engine
         .stage_created_dataset(
             &ObjectPathBuf::parse("configured/first").unwrap(),
@@ -381,6 +376,15 @@ fn staged_group_creation_properties_propagate_through_commit(
         .unwrap();
     engine.commit().unwrap();
     drop(engine);
+
+    let bytes = fs::read(&path).unwrap();
+    assert_eq!(
+        storage::group_link_storage(&bytes, "configured")
+            .info()
+            .fractal_heap_address()
+            .is_some(),
+        2 > usize::from(phase_change.max_compact())
+    );
 
     let file = File::open(&path).unwrap();
     let group = file.group("configured").unwrap();
@@ -1315,15 +1319,9 @@ fn newly_staged_group_with_only_symbolic_links_honors_phase_change_and_creation_
     let path = dir.path().join("new_sym_group.h5");
     let mut engine = open_session(&path);
     let group_path = ObjectPathBuf::parse("sym_only").unwrap();
-    let creation = engine.creations.issue();
     engine
-        .staged
-        .push(StagedOp::CreateGroup(StagedGroupCreation {
-            path: group_path.clone(),
-            creation,
-            link_phase_change: phase_change,
-            link_creation_order: creation_order,
-        }));
+        .create_group_with_properties(&group_path, Some(phase_change), Some(creation_order))
+        .unwrap();
     engine
         .create_soft_link(
             &ObjectPathBuf::parse("sym_only/first_soft").unwrap(),
@@ -1338,6 +1336,15 @@ fn newly_staged_group_with_only_symbolic_links_honors_phase_change_and_creation_
         .unwrap();
     engine.commit().unwrap();
     drop(engine);
+
+    let bytes = fs::read(&path).unwrap();
+    assert_eq!(
+        storage::group_link_storage(&bytes, "sym_only")
+            .info()
+            .fractal_heap_address()
+            .is_some(),
+        2 > usize::from(phase_change.max_compact())
+    );
 
     let file = File::open(&path).unwrap();
     let group = file.group("sym_only").unwrap();
@@ -1372,5 +1379,94 @@ fn newly_staged_group_with_only_symbolic_links_honors_phase_change_and_creation_
         assert_eq!(links[1].creation_order(), Some(1));
     }
     drop(file);
+    dir.close().unwrap();
+}
+
+#[test]
+fn create_group_with_properties_preserves_overrides_and_rolls_back_without_mutating_pre_mark() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("group_prop_merge.h5");
+    let mut engine = open_session(&path);
+    let group_path = ObjectPathBuf::parse("merged").unwrap();
+    let custom = LinkPhaseChange::from_constants::<3, 2>();
+
+    let err = engine
+        .create_group_with_properties(
+            &ObjectPathBuf::root(),
+            Some(LinkPhaseChange::AlwaysDense),
+            Some(CreationOrder::Indexed),
+        )
+        .unwrap_err();
+    let Error::EditUnsupported(reason) = err else {
+        panic!("expected EditUnsupported, got {err:?}");
+    };
+    assert_eq!(reason, "cannot create the root group");
+
+    let first_id = engine
+        .create_group_with_properties(
+            &group_path,
+            Some(LinkPhaseChange::AlwaysDense),
+            Some(CreationOrder::Indexed),
+        )
+        .unwrap();
+    let second_id = engine.create_group(&group_path).unwrap();
+    assert_eq!(second_id, first_id);
+
+    let batch_err = engine
+        .stage_atomically(|session| {
+            session.create_group_with_properties(
+                &group_path,
+                Some(LinkPhaseChange::default()),
+                Some(CreationOrder::Untracked),
+            )?;
+            Err::<(), _>(Error::EditUnsupported("forced rollback"))
+        })
+        .unwrap_err();
+    assert!(
+        matches!(batch_err, Error::EditUnsupported("forced rollback")),
+        "{batch_err:?}"
+    );
+
+    let third_id = engine
+        .create_group_with_properties(&group_path, Some(custom), None)
+        .unwrap();
+    assert_eq!(third_id, first_id);
+    engine.commit().unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    let group = file.group("merged").unwrap();
+    assert_eq!(group.link_phase_change().unwrap(), custom);
+    assert_eq!(group.link_creation_order().unwrap(), CreationOrder::Indexed);
+    file.close().unwrap();
+    dir.close().unwrap();
+}
+
+#[test]
+fn append_conflicts_with_pending_detects_staged_same_file_and_cross_file_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("copy_conflict.h5");
+    let source_path = dir.path().join("source.h5");
+    let mut engine = open_session(&path);
+    let source = source_file(&source_path);
+    let copied = ObjectPathBuf::parse("copied").unwrap();
+    let foreign = ObjectPathBuf::parse("foreign").unwrap();
+    let unrelated = ObjectPathBuf::parse("unrelated").unwrap();
+
+    engine
+        .copy(&ObjectPathBuf::parse("overwritten").unwrap(), &copied)
+        .unwrap();
+    assert!(engine.append_conflicts_with_pending(&copied));
+    assert!(!engine.append_conflicts_with_pending(&unrelated));
+
+    engine.discard_staged_edits();
+    engine
+        .copy_from(&source, &ObjectPathBuf::parse("source").unwrap(), &foreign)
+        .unwrap();
+    assert!(engine.append_conflicts_with_pending(&foreign));
+    assert!(!engine.append_conflicts_with_pending(&unrelated));
+
+    drop(engine);
+    source.close().unwrap();
     dir.close().unwrap();
 }
