@@ -32,6 +32,7 @@ use super::WriteEngine;
 use super::block::{BlockRequest, EncodingDependency};
 use super::group_links;
 use super::object_header::{OhRegion, V1_MESSAGE_ALIGNMENT};
+use crate::creation_order::CreationOrder;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
@@ -413,16 +414,24 @@ pub(super) const GROUP_INFO_BODY: [u8; 2] = GroupInfoMessage::DEFAULT_BODY;
 ///
 /// Propagates errors from [`OhRegion::push_message`].
 pub(super) fn fresh_group_region(widths: FormatWidths) -> Result<OhRegion, FormatError> {
+    fresh_group_region_with_properties(widths, LinkPhaseChange::default(), CreationOrder::Untracked)
+}
+
+pub(super) fn fresh_group_region_with_properties(
+    widths: FormatWidths,
+    phase_change: LinkPhaseChange,
+    creation_order: CreationOrder,
+) -> Result<OhRegion, FormatError> {
     let mut region = OhRegion::empty(
         widths,
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     );
     region.push_message(
-        crate::file_writer::compact_link_info(widths.offsets),
+        creation_order.compact_link_info(widths.offsets, 0),
         MessageFlags::NONE,
         0,
     )?;
-    region.push_message(GroupInfoMessage::DEFAULT, MessageFlags::NONE, 0)?;
+    region.push_message(phase_change.group_info(), MessageFlags::NONE, 0)?;
     Ok(region)
 }
 
@@ -658,29 +667,34 @@ impl OhRegion {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
+    use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::MessageType;
-    #[cfg(test)]
     use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::Encode as _;
+    use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_format::__private::MessageFlags;
     use hdf5_pure_format::__private::MessageRecordLayout;
     use hdf5_pure_format::__private::ObjectHeaderPrefix;
+    use hdf5_pure_metadata::__private::{AddressMap, ImageFormat};
     use rstest::rstest;
     use test_util::filter_pipeline;
     use test_util::object_header::v2::HeaderFlags;
 
     use super::OhRegion;
+    use crate::CreationOrder;
     use crate::Error;
     use crate::FileBuilder;
     use crate::LinkPhaseChange;
+    use crate::edit::group_links;
     use crate::edit::test_util as edit_test_util;
     use crate::file_writer;
     use crate::link_phase_change::LinkPhaseChangeExt as _;
     use crate::object_path::PathComponentBuf;
+    use crate::source::{BytesSource, OpenedSource};
 
     #[test]
     fn link_creation_order_rejects_reserved_link_info_flags() {
-        let widths = hdf5_pure_format::__private::FormatWidths::from_sizes(2, 8).unwrap();
+        let widths = FormatWidths::from_sizes(2, 8).unwrap();
         let mut region = OhRegion::empty(
             widths,
             ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
@@ -843,6 +857,161 @@ mod tests {
         } else {
             assert!(result.unwrap());
         }
+        drop(engine);
+        directory.close().unwrap();
+    }
+
+    #[rstest]
+    #[case::two(FormatWidths::from_sizes(2, 8).unwrap())]
+    #[case::four(FormatWidths::from_sizes(4, 8).unwrap())]
+    #[case::eight(file_writer::WIDTHS)]
+    fn fresh_group_region_matches_default_properties(#[case] widths: FormatWidths) {
+        let default_region = super::fresh_group_region(widths).unwrap();
+        let explicit_region = super::fresh_group_region_with_properties(
+            widths,
+            LinkPhaseChange::default(),
+            CreationOrder::Untracked,
+        )
+        .unwrap();
+        assert_eq!(*default_region, *explicit_region);
+        assert_eq!(default_region.v2_layout(), explicit_region.v2_layout());
+    }
+
+    #[rstest]
+    #[case::default_thresholds(LinkPhaseChange::default())]
+    #[case::always_dense(LinkPhaseChange::AlwaysDense)]
+    #[case::custom_thresholds(LinkPhaseChange::from_constants::<2, 1>())]
+    fn fresh_group_region_with_properties_encodes_link_info_and_group_info(
+        #[case] phase_change: LinkPhaseChange,
+        #[values(
+            CreationOrder::Untracked,
+            CreationOrder::Tracked,
+            CreationOrder::Indexed
+        )]
+        creation_order: CreationOrder,
+        #[values(
+            FormatWidths::from_sizes(2, 8).unwrap(),
+            FormatWidths::from_sizes(4, 8).unwrap(),
+            file_writer::WIDTHS
+        )]
+        widths: FormatWidths,
+    ) {
+        let mut region =
+            super::fresh_group_region_with_properties(widths, phase_change, creation_order)
+                .unwrap();
+        let mut msg_types = Vec::new();
+        let mut pos = 0;
+        let mut group_info_body = None;
+        while let Some(record) = region.next_record(pos).unwrap() {
+            msg_types.push(record.msg_type());
+            if record.msg_type() == MessageType::GROUP_INFO {
+                group_info_body = Some(record.body().to_vec());
+            }
+            pos = record.body_range().end;
+        }
+        assert_eq!(msg_types, [MessageType::LINK_INFO, MessageType::GROUP_INFO]);
+        assert_eq!(
+            group_links::phase_change_for_version(region.version(), &group_info_body.unwrap())
+                .unwrap(),
+            phase_change.group_phase_change()
+        );
+
+        let src = BytesSource::new(Vec::new());
+        let opened = OpenedSource::from_source(
+            &src,
+            ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
+        );
+        let inspected = group_links::inspect(&opened, widths, &region).unwrap();
+        assert!(inspected.links().is_empty());
+        assert_eq!(inspected.info().offset_width(), widths.offsets);
+        assert_eq!(
+            CreationOrder::from_link_info(&inspected.info()).unwrap(),
+            creation_order
+        );
+        assert_eq!(
+            inspected.info().max_creation_order(),
+            (!matches!(creation_order, CreationOrder::Untracked)).then_some(0)
+        );
+        assert_eq!(
+            inspected.info().indexes_creation_order(),
+            matches!(creation_order, CreationOrder::Indexed)
+        );
+
+        let mut order = super::LinkCreationOrder::for_region(&region).unwrap();
+        let first = order.take().unwrap();
+        let second = order.take().unwrap();
+        if matches!(creation_order, CreationOrder::Untracked) {
+            assert_eq!((first, second), (None, None));
+        } else {
+            assert_eq!((first, second), (Some(0), Some(1)));
+        }
+        region
+            .push_link("first", RelativeAddress::new(0x100), first)
+            .unwrap();
+        region
+            .push_link("second", RelativeAddress::new(0x200), second)
+            .unwrap();
+        order.record(&mut region).unwrap();
+
+        let after = group_links::inspect(&opened, widths, &region).unwrap();
+        assert_eq!(after.links().len(), 2);
+        assert_eq!(after.links()[0].creation_order(), first);
+        assert_eq!(after.links()[1].creation_order(), second);
+        assert_eq!(
+            after.info().max_creation_order(),
+            (!matches!(creation_order, CreationOrder::Untracked)).then_some(2)
+        );
+        assert_eq!(
+            after.info().indexes_creation_order(),
+            matches!(creation_order, CreationOrder::Indexed)
+        );
+    }
+
+    #[rstest]
+    #[case::default_empty(LinkPhaseChange::default(), 0, false, false)]
+    #[case::default_at_compact_max(LinkPhaseChange::default(), 8, false, false)]
+    #[case::default_above_compact_max(LinkPhaseChange::default(), 9, false, true)]
+    #[case::always_dense_empty(LinkPhaseChange::AlwaysDense, 0, false, false)]
+    #[case::always_dense_single(LinkPhaseChange::AlwaysDense, 1, false, true)]
+    #[case::custom_at_compact_max(LinkPhaseChange::from_constants::<2, 1>(), 2, false, false)]
+    #[case::custom_above_compact_max(LinkPhaseChange::from_constants::<2, 1>(), 3, false, true)]
+    #[case::custom_at_dense_min(LinkPhaseChange::from_constants::<2, 1>(), 1, true, true)]
+    #[case::custom_below_dense_min(LinkPhaseChange::from_constants::<2, 1>(), 0, true, false)]
+    fn plan_group_links_honors_fresh_group_region_properties(
+        #[case] phase_change: LinkPhaseChange,
+        #[case] link_count: usize,
+        #[case] was_dense: bool,
+        #[case] expected_dense: bool,
+        #[values(
+            CreationOrder::Untracked,
+            CreationOrder::Tracked,
+            CreationOrder::Indexed
+        )]
+        creation_order: CreationOrder,
+    ) {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("group_properties.h5");
+        FileBuilder::new().write(&path).unwrap();
+        let engine = edit_test_util::open_engine(&path);
+        let mut region = super::fresh_group_region_with_properties(
+            file_writer::WIDTHS,
+            phase_change,
+            creation_order,
+        )
+        .unwrap();
+        let mut order = super::LinkCreationOrder::for_region(&region).unwrap();
+        for index in 0..link_count {
+            let link_name = alloc::format!("child_{index}");
+            let address = RelativeAddress::new(0x100 + u64::try_from(index).unwrap() * 0x10);
+            region
+                .push_link(&link_name, address, order.take().unwrap())
+                .unwrap();
+        }
+        order.record(&mut region).unwrap();
+        assert_eq!(
+            engine.plan_group_links(&region, was_dense).unwrap(),
+            expected_dense
+        );
         drop(engine);
         directory.close().unwrap();
     }
