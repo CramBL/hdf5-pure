@@ -1,0 +1,45 @@
+# Clippy configuration for library-only fallible-allocation gating (`just portability::alloc-gate`).
+# Duplicates root `clippy.toml` because `CLIPPY_CONF_DIR` replaces the root configuration file.
+
+msrv = "1.89"
+
+# Reject panicking `vec!` allocations in migrated library crates.
+disallowed-macros = [
+    { path = "alloc::vec", reason = "Use hdf5_pure_core::__private fallible allocation helpers instead of vec!" },
+    { path = "std::vec", reason = "Use hdf5_pure_core::__private fallible allocation helpers instead of vec!" },
+]
+
+# Reject panicking buffer-allocation methods in migrated library crates, preserving root bans.
+disallowed-methods = [
+    { path = "std::env::current_exe", reason = "Use explicit CARGO_BIN_EXE helper binaries for test subprocesses" },
+    { path = "alloc::vec::Vec::with_capacity", reason = "Use hdf5_pure_core::__private::vec_with_capacity or vec_with_exact_capacity" },
+    { path = "alloc::vec::Vec::reserve", reason = "Use hdf5_pure_core::__private::reserve_vec" },
+    { path = "alloc::vec::Vec::reserve_exact", reason = "Use hdf5_pure_core::__private::reserve_vec_exact" },
+    { path = "alloc::vec::Vec::resize", reason = "Use hdf5_pure_core::__private::resize_vec or resize_vec_exact" },
+    { path = "alloc::vec::Vec::resize_with", reason = "Reserve capacity fallibly before growing a Vec" },
+    { path = "slice::to_vec", reason = "Use hdf5_pure_core::__private::copy_slice" },
+    { path = "alloc::string::String::with_capacity", reason = "Use hdf5_pure_core::__private::string_with_capacity or string_with_exact_capacity" },
+    { path = "alloc::string::String::reserve", reason = "Use hdf5_pure_core::__private::reserve_string" },
+    { path = "alloc::string::String::reserve_exact", reason = "Use hdf5_pure_core::__private::reserve_string_exact" },
+]
+
+# Proper names written without backticks, in addition to the default list.
+doc-valid-idents = ["..", "MacPorts", "MathWorks", "RustyStack"]
+
+allow-dbg-in-tests = true
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true
+
+# The format code has many fields per call site.
+too-many-arguments-threshold = 10
+
+# Pass Copy values larger than a cache line by reference to avoid stack copies.
+pass-by-value-size-limit = 64
+
+# Cap Result error size just above the 96-byte Error enum without boxing errors.
+large-error-threshold = 104
+
+# Reject local arrays larger than 4 KiB to preserve stack headroom.
+array-size-threshold = 4096

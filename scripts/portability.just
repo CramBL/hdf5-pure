@@ -10,13 +10,19 @@ FULL_PUBLIC_WITHOUT_ZLIB_NG := "--features deflate,fs,mat,ndarray,num-complex,pr
 NO_STD_PUBLIC := "--features " + replace_regex(NO_STD_PUBLIC_FEATURES, '[^,]+', 'hdf5-pure/$0')
 # The library-only panic, cast, and unsafe lints denied on both pointer widths by `cast-gate`.
 LIBRARY_LINT_FLAGS := "-D clippy::panic -D clippy::unwrap_in_result -D clippy::cast_possible_truncation -D clippy::cast_possible_wrap -D clippy::cast_sign_loss -D clippy::cast_precision_loss -D unsafe_code -D unfulfilled_lint_expectations"
+# The migrated crates checked by `alloc-gate` with their public features enabled.
+ALLOC_GATE_FULL := "-p hdf5-pure-core"
+# The migrated portable crates checked by `alloc-gate` without default features.
+ALLOC_GATE_PORTABLE := "-p hdf5-pure-core"
+# The library-only allocation lints denied by `alloc-gate`.
+ALLOC_LINT_FLAGS := "-D clippy::disallowed_methods -D clippy::disallowed_macros -D unfulfilled_lint_expectations"
 # The features the 32-bit and big-endian tests build the portable crates with, in place of their defaults.
 PORTABILITY_FEATURES := "fast-deflate,fs,mat,ndarray,num-complex,provenance,serde,zfp"
 # The package whose tests run the in-memory API on wasm32.
 WASM_TEST := "hdf5-pure-wasm-test"
 
 # The cross-target tests need `cross` and Docker, and the wasm32 tests a `wasm-bindgen-test-runner`, so they are not run here.
-default: check-no-std check-wasm check-bare-metal clippy-32bit cast-gate
+default: check-no-std check-wasm check-bare-metal clippy-32bit cast-gate alloc-gate
 
 # The portable crates on the host without defaults, the facade with `deflate` and its MAT features, `hdf5-pure-mat` with its `no_std` features, and Clippy over the `no_std` allocation tests.
 check-no-std:
@@ -67,6 +73,11 @@ cast-gate:
     cargo clippy --locked {{ PUBLISHED_FULL }} --lib -- {{ LIBRARY_LINT_FLAGS }}
     cargo clippy --locked {{ PORTABLE }} --lib --no-default-features {{ NO_STD_PUBLIC }} -- {{ LIBRARY_LINT_FLAGS }}
     cargo clippy --locked {{ PUBLISHED }} --target i686-unknown-linux-gnu --lib {{ FULL_PUBLIC_WITHOUT_ZLIB_NG }} -- {{ LIBRARY_LINT_FLAGS }}
+
+# The library-only fallible-allocation lints on migrated crates, with public features and without defaults.
+alloc-gate:
+    CLIPPY_CONF_DIR=.config/clippy-alloc cargo clippy --locked {{ ALLOC_GATE_FULL }} --lib -- {{ ALLOC_LINT_FLAGS }}
+    CLIPPY_CONF_DIR=.config/clippy-alloc cargo clippy --locked {{ ALLOC_GATE_PORTABLE }} --lib --no-default-features -- {{ ALLOC_LINT_FLAGS }}
 
 QEMU_PROFILE := env("QEMU_CARGO_PROFILE", "test-qemu")
 # The cargo profile of the i686 tests, which the x86_64 host executes natively.
