@@ -39,6 +39,16 @@ exclude_globs = [
 exclude_re = [
     '<impl (?:(?:core|std)::)?(?:fmt::)?(?:Display|Debug) for .+>::fmt\b',
 
+    # `hdf5-pure-io` verified equivalent and looping mutants.
+    # Pending runs are strictly non-adjacent, and a zero-length gap read/resize is a no-op.
+    '^crates/hdf5-pure-io/src/image/buffer\.rs:\d+:\d+: replace < with <= in BufferedWrites<S>::flush$',
+
+    # Returning `Ok(())` without popping the next pending run loops `BufferedWrites::flush` forever.
+    '^crates/hdf5-pure-io/src/image/buffer\.rs:\d+:\d+: replace PendingWrites::append_first -> Result<\(\), FormatError> with Ok\(\(\)\)$',
+
+    # Resizing `InMemoryBackend::bytes` to its current length is a no-op.
+    '^crates/hdf5-pure-io/src/image/in_memory\.rs:\d+:\d+: replace > with >= in <impl StorageBackend for InMemoryBackend>::write_all_at$',
+
     # Partitioning exact-threshold extents into pending still tracks them on the first merge pass.
     '^crates/hdf5-pure-space/src/admission/mod\.rs:\d+:\d+: replace < with <= in TrackedSpace::release_each$',
 

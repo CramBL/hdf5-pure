@@ -1,7 +1,6 @@
 //! Address-ordered output from sorted reservation iterators.
 
 use alloc::format;
-use core::convert::Infallible;
 use core::fmt;
 
 use hdf5_pure_core::__private::BaseAddressExt as _;
@@ -121,12 +120,11 @@ pub enum EmissionError<E> {
     Writer(E),
 }
 
-impl EmissionError<Infallible> {
-    /// Extracts the [`FormatError`] when the writer error type is [`Infallible`].
+impl EmissionError<FormatError> {
+    /// Extracts the [`FormatError`] when the writer error type is [`FormatError`].
     pub fn into_format(self) -> FormatError {
         match self {
-            Self::Format(error) => error,
-            Self::Writer(error) => match error {},
+            Self::Format(error) | Self::Writer(error) => error,
         }
     }
 }
@@ -479,6 +477,24 @@ mod tests {
                 FileRange::new(PhysicalAddress::new(576), 16).unwrap(),
                 b"payload"
             )
+        );
+    }
+
+    #[test]
+    fn emission_error_into_format_extracts_both_variants() {
+        let format_err = FormatError::Internal("format failure".into());
+        assert_eq!(
+            EmissionError::Format(format_err.clone()).into_format(),
+            format_err
+        );
+
+        let writer_err = FormatError::OffsetOverflow {
+            offset: 10,
+            length: 20,
+        };
+        assert_eq!(
+            EmissionError::Writer(writer_err.clone()).into_format(),
+            writer_err
         );
     }
 

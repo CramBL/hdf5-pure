@@ -2238,7 +2238,7 @@ mod tests {
     }
 
     impl ByteWriter for PositionedBytes {
-        type Error = core::convert::Infallible;
+        type Error = FormatError;
 
         fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
             let Self {

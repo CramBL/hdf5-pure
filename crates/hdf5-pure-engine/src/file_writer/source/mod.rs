@@ -780,7 +780,7 @@ impl<S: ObjectSource> Plan<S> {
         match self.finish_to_writer(&mut bytes) {
             Ok(()) => Ok(bytes),
             Err(SourceEmissionError::Source(error)) => Err(error),
-            Err(SourceEmissionError::Writer(infallible)) => match infallible {},
+            Err(SourceEmissionError::Writer(error)) => Err(Error::Format(error)),
         }
     }
 

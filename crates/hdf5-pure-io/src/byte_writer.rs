@@ -1,13 +1,13 @@
 //! Sequential byte writers for file assembly: the [`ByteWriter`] trait and its implementations.
 //!
-//! [`Vec<u8>`] implements a buffered writer with [`Infallible`] writes and padding, and
+//! [`Vec<u8>`] implements a buffered writer with [`FormatError`] writes and padding, and
 //! `IoWriter` adapts any `std::io::Write` implementation when the `std` feature is enabled.
 
 use alloc::vec::Vec;
-use core::convert::Infallible;
 #[cfg(feature = "std")]
 use std::io::Write;
 
+use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
@@ -16,7 +16,7 @@ use hdf5_pure_core::PhysicalAddress;
 ///
 /// Writes and padding return the writer's associated error. Capacity reservation returns a
 /// [`FormatError`] independently of the output error type. The buffered [`Vec<u8>`] implementation
-/// uses [`Infallible`] for writes and padding.
+/// uses [`FormatError`] for writes and padding.
 pub trait ByteWriter {
     /// The error from writing bytes or padding.
     type Error;
@@ -54,34 +54,31 @@ pub trait ByteWriter {
     /// # Errors
     ///
     /// Returns [`FormatError::ValueTooLargeForPlatform`] if a buffered writer cannot represent the
-    /// capacity as [`usize`].
-    ///
-    /// # Panics
-    ///
-    /// A buffered writer may panic if its capacity would exceed [`isize::MAX`].
+    /// capacity as [`usize`], or [`FormatError::AllocationFailed`] if reserving buffer capacity
+    /// fails.
     fn reserve(&mut self, _additional: ByteLength) -> Result<(), FormatError> {
         Ok(())
     }
 }
 
 impl ByteWriter for Vec<u8> {
-    type Error = Infallible;
+    type Error = FormatError;
 
     fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
-        self.extend_from_slice(bytes);
-        Ok(())
+        core_private::extend_vec_from_slice(self, bytes)
     }
     fn put_zeros(&mut self, n: usize) -> Result<(), Self::Error> {
-        self.resize(self.len() + n, 0u8);
-        Ok(())
+        match self.len().checked_add(n) {
+            Some(new_len) => core_private::resize_vec(self, new_len, 0u8),
+            None => core_private::reserve_vec(self, n),
+        }
     }
     #[inline]
     fn position(&self) -> PhysicalAddress {
         PhysicalAddress::new(self.len() as u64)
     }
     fn reserve(&mut self, additional: ByteLength) -> Result<(), FormatError> {
-        Self::reserve(self, additional.to_usize()?);
-        Ok(())
+        core_private::reserve_vec(self, additional.to_usize()?)
     }
 }
 
@@ -202,6 +199,34 @@ mod tests {
 
         assert!(writer.capacity() >= 1_026);
         assert_eq!(writer.position(), PhysicalAddress::new(2));
+        assert_eq!(writer, b"hi");
+    }
+
+    #[test]
+    fn vec_writer_rejects_unrepresentable_zero_padding_and_reservation() {
+        let mut writer = Vec::new();
+        writer.put(b"hi").unwrap();
+
+        let err = writer.put_zeros(usize::MAX).unwrap_err();
+        let FormatError::AllocationFailed { values, .. } = err else {
+            panic!("expected AllocationFailed, got {err:?}");
+        };
+        assert_eq!(values, usize::MAX);
+        assert_eq!(writer, b"hi");
+
+        let half = (usize::MAX / 2) + 1;
+        let err = writer.put_zeros(half).unwrap_err();
+        let FormatError::AllocationFailed { values, .. } = err else {
+            panic!("expected AllocationFailed, got {err:?}");
+        };
+        assert_eq!(values, 2 + half);
+        assert_eq!(writer, b"hi");
+
+        let err = ByteWriter::reserve(&mut writer, ByteLength::new(usize::MAX as u64)).unwrap_err();
+        let FormatError::AllocationFailed { values, .. } = err else {
+            panic!("expected AllocationFailed, got {err:?}");
+        };
+        assert_eq!(values, usize::MAX);
         assert_eq!(writer, b"hi");
     }
 

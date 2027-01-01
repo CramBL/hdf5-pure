@@ -249,7 +249,7 @@ fn rejects_invalid_placements_before_emission(
     let error = measure
         .write_at(&slots, &addresses, |_, _| {
             calls += 1;
-            Ok::<(), Infallible>(())
+            Ok::<(), FormatError>(())
         })
         .unwrap_err();
     assert_eq!(error.into_format(), expected);

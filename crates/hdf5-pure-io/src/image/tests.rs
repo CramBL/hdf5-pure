@@ -369,6 +369,24 @@ fn buffered_writes_reject_overflowing_offsets_and_clamp_overlay() {
     buffered.discard_pending_writes();
 }
 
+#[test]
+fn buffered_write_overlapping_later_run_preserves_trailing_bytes() {
+    let mut buffered = BufferedWrites::new(InMemoryBackend::from_vec(vec![0u8; 64]), 64);
+    buffered
+        .set_mode(WriteBuffering::Operation {
+            page_size: 4096,
+            max_bytes: 4096,
+        })
+        .unwrap();
+    buffered.write_at(10, &[0xAAu8; 20]).unwrap();
+    buffered.write_at(5, &[0xBBu8; 10]).unwrap();
+    assert_eq!(buffered.run_len(5), Some(25));
+    assert_eq!(buffered.pending_bytes(), 25);
+    buffered.flush().unwrap();
+    assert_eq!(&buffered.store().as_slice()[5..15], &[0xBBu8; 10]);
+    assert_eq!(&buffered.store().as_slice()[15..30], &[0xAAu8; 15]);
+}
+
 fn portable_image(initial: &[u8]) -> Box<dyn FileImage<Error = StoreFailure>> {
     let store = RecordingBackend::new(initial);
     Box::new(BufferedStorage::new(

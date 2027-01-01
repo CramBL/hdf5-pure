@@ -1,7 +1,6 @@
 //! Block planning and serialization for fixed and extensible chunk arrays.
 
 use alloc::vec::Vec;
-use core::convert::Infallible;
 
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
@@ -185,7 +184,7 @@ impl ArrayMeasure {
             })?;
         self.write_at(slots, &addresses, |_, block| {
             bytes.extend_from_slice(block);
-            Ok::<(), Infallible>(())
+            Ok::<(), FormatError>(())
         })
         .map_err(EmissionError::into_format)?;
         if bytes.len() != length {

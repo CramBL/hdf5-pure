@@ -2,7 +2,9 @@
 
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::{ByteLength, FileRange, MetadataBytesExt as _};
+use hdf5_pure_core::__private::{
+    self as core_private, ByteLength, FileRange, MetadataBytesExt as _,
+};
 use hdf5_pure_core::{FormatError, MetadataBytes, PhysicalAddress, Source};
 
 use crate::source;
@@ -64,14 +66,7 @@ impl StorageBackend for InMemoryBackend {
         let start = ByteLength::new(range.start().get()).to_usize()?;
         let end = ByteLength::new(range.end().get()).to_usize()?;
         if end > self.bytes.len() {
-            let additional = end - self.bytes.len();
-            self.bytes
-                .try_reserve(additional)
-                .map_err(|source| FormatError::AllocationFailed {
-                    values: additional,
-                    source,
-                })?;
-            self.bytes.resize(end, 0);
+            core_private::resize_vec(&mut self.bytes, end, 0)?;
         }
         self.bytes[start..end].copy_from_slice(bytes);
         Ok(())
@@ -79,17 +74,7 @@ impl StorageBackend for InMemoryBackend {
 
     fn set_len(&mut self, len: u64) -> Result<(), FormatError> {
         let new_len = ByteLength::new(len).to_usize()?;
-        if new_len > self.bytes.len() {
-            let additional = new_len - self.bytes.len();
-            self.bytes
-                .try_reserve(additional)
-                .map_err(|source| FormatError::AllocationFailed {
-                    values: additional,
-                    source,
-                })?;
-        }
-        self.bytes.resize(new_len, 0);
-        Ok(())
+        core_private::resize_vec(&mut self.bytes, new_len, 0)
     }
 
     fn sync_data(&mut self) -> Result<(), FormatError> {
@@ -208,13 +193,13 @@ mod tests {
         let FormatError::AllocationFailed { values, .. } = write_alloc else {
             panic!("expected AllocationFailed, got {write_alloc:?}");
         };
-        assert_eq!(values, usize::MAX - 4);
+        assert_eq!(values, usize::MAX);
 
         let resize_alloc = backend.set_len(usize::MAX as u64).unwrap_err();
         let FormatError::AllocationFailed { values, .. } = resize_alloc else {
             panic!("expected AllocationFailed, got {resize_alloc:?}");
         };
-        assert_eq!(values, usize::MAX - 4);
+        assert_eq!(values, usize::MAX);
 
         if let Some(above_usize) = (usize::MAX as u64).checked_add(1) {
             assert_eq!(

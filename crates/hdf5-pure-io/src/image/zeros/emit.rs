@@ -1,4 +1,3 @@
-use alloc::vec;
 use core::error::Error as CoreError;
 use core::fmt;
 
@@ -56,10 +55,11 @@ pub fn appends(range: FileRange, length: u64) -> Result<bool, FormatError> {
     Ok(false)
 }
 
-/// Writes consecutive zero batches through `write`, reusing at most 64 KiB of scratch.
+/// Writes consecutive zero batches of at most [`ZERO_BATCH_BYTES`] bytes through `write`
+/// without heap allocation.
 ///
-/// Calls `write` with each batch's physical offset and bytes. An empty range requires no
-/// allocation or callback. Offsets and the complete range length remain [`u64`] values.
+/// Calls `write` with each batch's physical offset and bytes, returning `Ok(())` without calling
+/// `write` when `range` is empty. Offsets and the complete range length remain [`u64`] values.
 ///
 /// # Errors
 ///
@@ -68,8 +68,7 @@ pub fn emit<E>(range: FileRange, write: impl FnMut(u64, &[u8]) -> Result<(), E>)
     if range.length() == 0 {
         return Ok(());
     }
-    let zeros = vec![0; scratch_length(range)];
-    emit_zeroed(range, &zeros, write)
+    emit_zeroed(range, &ZERO_BATCH, write)
 }
 
 /// Writes consecutive zero batches through `write`, reusing `scratch` without heap allocation.
@@ -122,15 +121,12 @@ fn emit_zeroed<E>(
     Ok(())
 }
 
-/// Returns the smaller of the range length and the zero batch limit.
-fn scratch_length(range: FileRange) -> usize {
-    bounded_length(range.length(), ZERO_BATCH_BYTES)
-}
-
 /// Returns the smaller of `remaining` and `limit` as a `usize`.
 fn bounded_length(remaining: u64, limit: usize) -> usize {
     usize::try_from(remaining).unwrap_or(limit).min(limit)
 }
 
-/// The maximum scratch buffer length allocated by [`emit`].
+/// The maximum batch length passed to the callback by [`emit`].
 pub const ZERO_BATCH_BYTES: usize = 64 * 1024;
+
+static ZERO_BATCH: [u8; ZERO_BATCH_BYTES] = [0; ZERO_BATCH_BYTES];

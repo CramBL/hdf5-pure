@@ -9,9 +9,9 @@ elements
          512  per chunk
 
 allocations
-         103  total
+         100  total
 
 bytes
-     465,406  total
+     464,958  total
      330,800  peak
      199,568  retained
