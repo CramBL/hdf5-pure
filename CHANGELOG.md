@@ -27,6 +27,9 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Added
 
+- `Group::commit_datatype` and the matching staged-group, committed-attribute, and dataset-creation
+  methods stage committed datatypes and reference them from attributes and new datasets when editing
+  HDF5 files ([#1836](https://github.com/hdf5-pure/hdf5-pure/pull/1836)).
 - `StagedGroup::with_link_phase_change` and the matching link creation-order method configure link
   policies for groups staged during in-place editing
   ([#1835](https://github.com/hdf5-pure/hdf5-pure/pull/1835)).
