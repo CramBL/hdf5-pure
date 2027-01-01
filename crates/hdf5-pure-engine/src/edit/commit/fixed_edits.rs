@@ -57,6 +57,7 @@ use crate::edit::{
 use crate::error::{Error, FormatError};
 use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::source::{OpenedSource, OriginalSource as _, Source as _};
+use crate::type_builders::StagedSymbolicTarget;
 
 #[cfg(test)]
 pub(in crate::edit) mod creations;
@@ -235,11 +236,12 @@ struct StagedGroupOps<'a> {
 }
 
 impl StagedGroupOps<'_> {
-    fn has_link_changes(&self) -> bool {
+    fn has_link_changes(&self, has_symbolic_links: bool) -> bool {
         !self.deleted_leaves.is_empty()
             || !self.added_copies.is_empty()
             || !self.added_datasets.is_empty()
             || !self.added_groups.is_empty()
+            || has_symbolic_links
             || !self.repoints.is_empty()
     }
 
@@ -662,6 +664,8 @@ struct GroupedStagedOps<'a> {
     add_targets: Vec<ObjectPathBuf>,
     write_targets: BTreeSet<ObjectPathBuf>,
     existing_groups: BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
+    existing_group_symbolic_links:
+        BTreeMap<PhysicalAddress, Vec<(&'a PathComponentBuf, &'a StagedSymbolicTarget)>>,
     existing_non_groups: BTreeMap<PhysicalAddress, StagedObjectOps<'a>>,
     path_addresses: BTreeMap<ObjectPathBuf, PhysicalAddress>,
 }
@@ -687,6 +691,7 @@ impl WriteEngine {
             add_targets,
             write_targets,
             mut existing_groups,
+            existing_group_symbolic_links,
             mut existing_non_groups,
             mut path_addresses,
         } = self.group_fixed_header_ops(&opened)?;
@@ -942,11 +947,15 @@ impl WriteEngine {
                     None => self.read_fixed_header_chunks(next_addr)?,
                 },
             };
+            let added_symbolic_links = existing_group_symbolic_links
+                .get(&next_addr)
+                .map_or(&[][..], Vec::as_slice);
             if let Some(planned_group) = self.plan_existing_group(
                 next_addr,
                 root_addr,
                 chunks,
                 group_ops,
+                added_symbolic_links,
                 &opened,
                 timestamp_update,
                 &mut existing_groups,
@@ -1002,6 +1011,7 @@ impl WriteEngine {
                 new_groups: &new_groups,
                 new_group_attrs: &new_group_attrs,
                 datasets: self.staged.datasets(),
+                symbolic_links: self.staged.symbolic_links(),
                 copies: &planned_copies,
                 modified_existing_paths: &modified_existing_paths,
                 relocating_existing_paths: &relocating_existing_paths,
@@ -1491,6 +1501,7 @@ impl WriteEngine {
         root_addr: PhysicalAddress,
         chunks: ObjectHeaderChunks,
         mut group_ops: StagedGroupOps<'a>,
+        added_symbolic_links: &[(&'a PathComponentBuf, &'a StagedSymbolicTarget)],
         opened: &OpenedSource<'_>,
         timestamp_update: TimestampUpdate,
         existing_groups: &mut BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
@@ -1501,7 +1512,7 @@ impl WriteEngine {
         relocated_and_dying_addresses: &mut Vec<PhysicalAddress>,
         edited_fixed_addresses: &mut Vec<PhysicalAddress>,
     ) -> Result<Option<PlannedExistingGroup>, Error> {
-        let has_link_changes = group_ops.has_link_changes();
+        let has_link_changes = group_ops.has_link_changes(!added_symbolic_links.is_empty());
         let converting_symbol_table = has_link_changes && chunks.has_symbol_table()?;
         if converting_symbol_table {
             require_single_link_for_symbol_table_conversion(
@@ -1709,7 +1720,7 @@ impl WriteEngine {
                 adding.push((path, leaf));
             }
 
-            if !adding.is_empty() {
+            if !adding.is_empty() || !added_symbolic_links.is_empty() {
                 let deleted: BTreeSet<&str> = group_ops
                     .deleted_leaves
                     .iter()
@@ -1727,20 +1738,32 @@ impl WriteEngine {
                         ));
                     }
                 }
+                for (leaf, _) in added_symbolic_links {
+                    if !names.insert(leaf.as_str()) {
+                        return Err(Error::EditUnsupported(
+                            "a link with this name already exists in the target group",
+                        ));
+                    }
+                }
             }
 
             let mut order = LinkCreationOrder::for_region(&base_region)?;
             let mut records = Vec::with_capacity(adding.len());
-            let mut dry_run_links = base_region.clone();
+            let record_format = base_region.record_format();
+            let offset_width = base_region.widths().offsets;
             for (child_path, leaf) in adding {
-                let record = PreparedLinkRecord::hard(
-                    dry_run_links.widths().offsets,
-                    dry_run_links.record_format(),
-                    &leaf,
-                    order.take()?,
-                )?;
-                dry_run_links.push_bytes(record.as_bytes());
+                let record =
+                    PreparedLinkRecord::hard(offset_width, record_format, &leaf, order.take()?)?;
                 records.push((child_path, record));
+            }
+            for (leaf, target) in added_symbolic_links {
+                let record =
+                    PreparedLinkRecord::symbolic(record_format, leaf, target, order.take()?)?;
+                base_region.push_bytes(record.as_bytes());
+            }
+            let mut dry_run_links = base_region.clone();
+            for (_, record) in &records {
+                dry_run_links.push_bytes(record.as_bytes());
             }
             if !group_ops.repoints.is_empty() {
                 let mut patches = LinkPatches::new(
@@ -2657,6 +2680,9 @@ impl WriteEngine {
         {
             add_targets.push(parent.join(&fd.name));
         }
+        for link in self.staged.symbolic_links() {
+            add_targets.push(link.parent.join(&link.name));
+        }
         for (_, dst) in self.staged.copies() {
             copy_destinations.insert(dst.clone());
             add_targets.push(dst.clone());
@@ -2673,6 +2699,10 @@ impl WriteEngine {
         let base = self.context.address_map();
         let mut path_addresses: BTreeMap<ObjectPathBuf, PhysicalAddress> = BTreeMap::new();
         let mut existing_groups: BTreeMap<PhysicalAddress, StagedGroupOps<'a>> = BTreeMap::new();
+        let mut existing_group_symbolic_links: BTreeMap<
+            PhysicalAddress,
+            Vec<(&'a PathComponentBuf, &'a StagedSymbolicTarget)>,
+        > = BTreeMap::new();
         let mut existing_non_groups: BTreeMap<PhysicalAddress, StagedObjectOps<'a>> =
             BTreeMap::new();
         let mut new_group_attrs: BTreeMap<ObjectPathBuf, Vec<&'a AttrOp>> = BTreeMap::new();
@@ -2793,6 +2823,25 @@ impl WriteEngine {
             ));
         }
 
+        for link in self.staged.symbolic_links() {
+            if new_groups.contains_key(&link.parent) {
+                continue;
+            }
+            let addr = resolve_cached_path(
+                &mut path_addresses,
+                &link.parent,
+                opened,
+                superblock,
+                widths,
+            )?;
+            let entry = existing_groups.entry(addr).or_default();
+            entry.paths.insert(link.parent.clone());
+            existing_group_symbolic_links
+                .entry(addr)
+                .or_default()
+                .push((&link.name, &link.target));
+        }
+
         for deleted in self.staged.deletes() {
             let Some((parent, leaf)) = deleted.split_leaf() else {
                 return Err(Error::EditUnsupported("cannot delete the root group"));
@@ -2803,6 +2852,7 @@ impl WriteEngine {
             entry.paths.insert(parent);
             if !new_groups.contains_key(deleted)
                 && self.staged.dataset_at(deleted).is_none()
+                && !self.staged.has_symbolic_link_at(deleted)
                 && !copy_destinations.contains(deleted)
             {
                 entry.has_unreplaced_deletes = true;
@@ -2878,6 +2928,7 @@ impl WriteEngine {
             add_targets,
             write_targets,
             existing_groups,
+            existing_group_symbolic_links,
             existing_non_groups,
             path_addresses,
         })

@@ -63,6 +63,8 @@ fn a_handle_returned_by_a_creation_reads_the_object_after_a_commit(
 #[case::attribute(|group: &Group| group.set_attr("value", AttrValue::I64(3)), 0)]
 #[case::attribute_removal(|group: &Group| group.remove_attr("value"), 0)]
 #[case::creation(|group: &Group| group.create_group("child").map(drop), 1)]
+#[case::soft_link(|group: &Group| group.create_soft_link("child", SoftLink::new("/dataset").unwrap()), 1)]
+#[case::external_link(|group: &Group| group.create_external_link("child", ExternalLink::new("other.h5", "/dataset").unwrap()), 1)]
 #[case::deletion(|group: &Group| group.delete("child"), 1)]
 fn an_edit_is_rejected_if_the_creation_is_discarded_just_before_the_staging_acquisition(
     #[case] edit: fn(&Group) -> Result<(), Error>,

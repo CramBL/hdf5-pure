@@ -2,11 +2,23 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::ExternalLink;
 use hdf5_pure_core::Link;
+use hdf5_pure_core::LinkOrder;
+use hdf5_pure_core::LinkTarget;
 use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::SoftLink;
 use rstest::rstest;
+use test_util::group_info::GroupInfo as WireGroupInfo;
+use test_util::image::Image;
+use test_util::legacy;
+use test_util::link_info::{Body as LinkInfoBody, CreationIndex, Width as LinkInfoWidth};
+use test_util::link_message::{HardLink, UserDefinedLink};
+use test_util::object_header::{Message, MessageType, v2};
+use test_util::superblock::v2::Superblock;
+use test_util::widths::Widths;
 
-use super::{CreationState, StagedGroupCreation, StagedKind, StagedOp};
+use super::{CreationState, StagedGroupCreation, StagedKind, StagedOp, StagedTarget};
 use crate::creation_order::CreationOrder;
 use crate::edit::{AppendBuilder, WriteEngine};
 use crate::error::{Error, FormatError};
@@ -14,7 +26,7 @@ use crate::file_lock::FileLocking;
 use crate::link_phase_change::LinkPhaseChange;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _, StagedSymbolicTarget};
 use crate::writer::FileBuilder;
 
 #[test]
@@ -40,13 +52,16 @@ fn failed_batch_restores_every_staged_operation() {
         "{err:?}"
     );
     assert_eq!(engine.staged.mark(), mark);
-    assert_eq!(
+    assert!(matches!(
         engine
             .staged_object(&ObjectPathBuf::parse("retained").unwrap())
             .unwrap()
-            .kind,
-        StagedKind::Dataset
-    );
+            .target,
+        StagedTarget::Creation {
+            kind: StagedKind::Dataset,
+            ..
+        }
+    ));
     assert!(
         engine
             .staged_object(&ObjectPathBuf::parse("created").unwrap())
@@ -57,13 +72,27 @@ fn failed_batch_restores_every_staged_operation() {
             .staged_object(&ObjectPathBuf::parse("group").unwrap())
             .is_none()
     );
+    assert!(
+        engine
+            .staged_object(&ObjectPathBuf::parse("soft").unwrap())
+            .is_none()
+    );
+    assert!(
+        engine
+            .staged_object(&ObjectPathBuf::parse("external").unwrap())
+            .is_none()
+    );
     assert_eq!(
         engine
             .staged_children(&ObjectPathBuf::root())
             .into_iter()
-            .map(|child| (child.name, child.kind, child.replaces_link))
+            .map(|child| (
+                child.name,
+                child.target.to_link_target(),
+                child.replaces_link
+            ))
             .collect::<Vec<_>>(),
-        vec![("retained".to_owned(), StagedKind::Dataset, false)]
+        vec![("retained".to_owned(), LinkTarget::Hard, false)]
     );
 
     engine.stage_operations(&source).unwrap();
@@ -171,10 +200,13 @@ fn nested_batches_restore_indexes_and_keep_the_outer_guard(#[case] retain_outer:
     });
     if retain_outer {
         result.unwrap();
-        assert_eq!(
-            engine.staged_object(&outer_path).unwrap().kind,
-            StagedKind::Group
-        );
+        assert!(matches!(
+            engine.staged_object(&outer_path).unwrap().target,
+            StagedTarget::Creation {
+                kind: StagedKind::Group,
+                ..
+            }
+        ));
         engine.delete(&outer_path).unwrap();
     } else {
         let err = result.unwrap_err();
@@ -222,8 +254,13 @@ fn create_group_defaults_properties_and_preserves_repeated_identity_across_rollb
 
     let alpha_id = engine.create_group(&alpha).unwrap();
     let staged_alpha = engine.staged_object(&alpha).unwrap();
-    assert_eq!(staged_alpha.kind, StagedKind::Group);
-    assert_eq!(staged_alpha.creation, alpha_id);
+    assert_eq!(
+        staged_alpha.target,
+        StagedTarget::Creation {
+            kind: StagedKind::Group,
+            creation: alpha_id,
+        }
+    );
 
     let err = engine
         .stage_atomically(|session| {
@@ -237,15 +274,27 @@ fn create_group_defaults_properties_and_preserves_repeated_identity_across_rollb
         matches!(err, Error::EditUnsupported("rollback groups")),
         "{err:?}"
     );
-    assert_eq!(engine.staged_object(&alpha).unwrap().creation, alpha_id);
+    assert_eq!(
+        engine.staged_object(&alpha).unwrap().target,
+        StagedTarget::Creation {
+            kind: StagedKind::Group,
+            creation: alpha_id,
+        }
+    );
     assert!(engine.staged_object(&beta).is_none());
     assert_eq!(
         engine
             .staged_children(&ObjectPathBuf::root())
             .into_iter()
-            .map(|entry| (entry.name, entry.creation))
+            .map(|entry| (entry.name, entry.target))
             .collect::<Vec<_>>(),
-        vec![("alpha".to_owned(), alpha_id)]
+        vec![(
+            "alpha".to_owned(),
+            StagedTarget::Creation {
+                kind: StagedKind::Group,
+                creation: alpha_id,
+            }
+        )]
     );
 
     let repeated = engine.create_group(&alpha).unwrap();
@@ -255,9 +304,15 @@ fn create_group_defaults_properties_and_preserves_repeated_identity_across_rollb
         engine
             .staged_children(&ObjectPathBuf::root())
             .into_iter()
-            .map(|entry| (entry.name, entry.creation))
+            .map(|entry| (entry.name, entry.target))
             .collect::<Vec<_>>(),
-        vec![("alpha".to_owned(), alpha_id)]
+        vec![(
+            "alpha".to_owned(),
+            StagedTarget::Creation {
+                kind: StagedKind::Group,
+                creation: alpha_id,
+            }
+        )]
     );
 
     engine.delete(&alpha).unwrap();
@@ -370,9 +425,16 @@ fn staged_children_under_matching_parents_resolves_group_parents() {
     assert_eq!(
         children
             .into_iter()
-            .map(|child| (child.name, child.path, child.kind, child.creation))
+            .map(|child| (child.name, child.path, child.target))
             .collect::<Vec<_>>(),
-        vec![("sub".to_owned(), sub, StagedKind::Group, sub_id)]
+        vec![(
+            "sub".to_owned(),
+            sub,
+            StagedTarget::Creation {
+                kind: StagedKind::Group,
+                creation: sub_id,
+            }
+        )]
     );
     drop(engine);
     dir.close().unwrap();
@@ -397,8 +459,13 @@ fn discarding_first_staged_group_preserves_unrelated_appends_and_reindexes_remai
     engine.delete(&first).unwrap();
     assert!(engine.staged_object(&first).is_none());
     let surviving = engine.staged_object(&second).unwrap();
-    assert_eq!(surviving.kind, StagedKind::Group);
-    assert_eq!(surviving.creation, second_id);
+    assert_eq!(
+        surviving.target,
+        StagedTarget::Creation {
+            kind: StagedKind::Group,
+            creation: second_id,
+        }
+    );
 
     engine.commit().unwrap();
     drop(engine);
@@ -415,6 +482,62 @@ fn discarding_first_staged_group_preserves_unrelated_appends_and_reindexes_remai
     };
     assert_eq!(missing, "first");
     drop(file);
+    dir.close().unwrap();
+}
+
+#[test]
+fn discarding_staged_group_preserves_unrelated_writes_attrs_and_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("discard_preserve.h5");
+    let source_path = dir.path().join("source.h5");
+    let mut engine = open_session(&path);
+    let source = source_file(&source_path);
+
+    engine
+        .stage_dataset_write(&ObjectPathBuf::parse("overwritten").unwrap(), dataset(&[2]))
+        .unwrap();
+    engine
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("attributed").unwrap(),
+            "label",
+            AttrValue::I32(6),
+        )
+        .unwrap();
+    engine
+        .copy(
+            &ObjectPathBuf::parse("overwritten").unwrap(),
+            &ObjectPathBuf::parse("copied").unwrap(),
+        )
+        .unwrap();
+    engine
+        .copy_from(
+            &source,
+            &ObjectPathBuf::parse("source").unwrap(),
+            &ObjectPathBuf::parse("foreign").unwrap(),
+        )
+        .unwrap();
+    let discarded = ObjectPathBuf::parse("discarded").unwrap();
+    engine.create_group(&discarded).unwrap();
+    engine.delete(&discarded).unwrap();
+    engine.commit().unwrap();
+    drop((source, engine));
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("overwritten").unwrap().read::<i32>().unwrap(),
+        [2]
+    );
+    assert_eq!(
+        file.dataset("attributed")
+            .unwrap()
+            .attrs()
+            .unwrap()
+            .get("label"),
+        Some(&AttrValue::I32(6))
+    );
+    assert_eq!(file.dataset("copied").unwrap().read::<i32>().unwrap(), [1]);
+    assert_eq!(file.dataset("foreign").unwrap().read::<i32>().unwrap(), [4]);
+    file.close().unwrap();
     dir.close().unwrap();
 }
 
@@ -447,6 +570,14 @@ impl WriteEngine {
         append.append::<i32>(&[3]);
         self.stage_dataset_append(&ObjectPathBuf::parse("appendable").unwrap(), append)?;
         self.create_group(&ObjectPathBuf::parse("group").unwrap())?;
+        self.create_soft_link(
+            &ObjectPathBuf::parse("soft").unwrap(),
+            SoftLink::new("/created").unwrap(),
+        )?;
+        self.create_external_link(
+            &ObjectPathBuf::parse("external").unwrap(),
+            ExternalLink::new("source.h5", "/source").unwrap(),
+        )?;
         self.set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I32(5))?;
         self.set_dataset_attr(
             &ObjectPathBuf::parse("attributed").unwrap(),
@@ -497,6 +628,18 @@ fn assert_contents(path: &Path) {
     );
     assert!(file.group("group").unwrap().datasets().unwrap().is_empty());
     assert_eq!(
+        file.root().link("soft").unwrap().unwrap().target(),
+        &LinkTarget::Soft(SoftLink::new("/created").unwrap())
+    );
+    assert_eq!(
+        file.root().link("external").unwrap().unwrap().target(),
+        &LinkTarget::External(ExternalLink::new("source.h5", "/source").unwrap())
+    );
+    assert_eq!(
+        file.dataset("soft").unwrap().read::<i32>().unwrap(),
+        vec![7]
+    );
+    assert_eq!(
         file.root().attrs().unwrap().get("label"),
         Some(&AttrValue::I32(5))
     );
@@ -513,4 +656,721 @@ fn assert_contents(path: &Path) {
         panic!("expected PathNotFound, got {err:?}");
     };
     assert_eq!(missing, "deleted");
+}
+
+#[rstest]
+#[case::empty("")]
+#[case::root("/")]
+#[case::dot(".")]
+fn symbolic_link_creation_rejects_root_paths(#[case] spelling: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = open_session(&dir.path().join("root_sym.h5"));
+    let root_path = ObjectPathBuf::parse(spelling).unwrap();
+
+    let soft_err = engine
+        .create_soft_link(&root_path, SoftLink::new("/created").unwrap())
+        .unwrap_err();
+    assert!(
+        matches!(
+            soft_err,
+            Error::EditUnsupported("cannot create a symbolic link at the root group")
+        ),
+        "{soft_err:?}"
+    );
+    let ext_err = engine
+        .create_external_link(&root_path, ExternalLink::new("f.h5", "/d").unwrap())
+        .unwrap_err();
+    assert!(
+        matches!(
+            ext_err,
+            Error::EditUnsupported("cannot create a symbolic link at the root group")
+        ),
+        "{ext_err:?}"
+    );
+    assert!(!engine.has_staged_edits());
+    assert!(!engine.has_staged_creations());
+    drop(engine);
+    dir.close().unwrap();
+}
+
+#[test]
+fn symbolic_link_staging_rejects_collisions_descendants_ancestors_and_active_appenders() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("collisions.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("appendable")
+        .with_data::<i32>(&[1])
+        .with_maxshape(&[MaxExtent::unlimited()])
+        .with_chunks(&[1]);
+    builder.create_dataset("hard_ds").with_data::<i32>(&[2]);
+    builder.create_soft_link("committed_soft", SoftLink::new("/hard_ds").unwrap());
+    builder.create_soft_link("committed_dangling", SoftLink::new("/missing").unwrap());
+    builder.create_external_link(
+        "committed_ext",
+        ExternalLink::new("other.h5", "/d").unwrap(),
+    );
+    builder.create_group_with("dense", |group| {
+        group.with_link_phase_change(LinkPhaseChange::AlwaysDense);
+        group.create_soft_link("dense_soft", SoftLink::new("/hard_ds").unwrap());
+    });
+    builder.write(&path).unwrap();
+
+    let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
+
+    for existing in [
+        "hard_ds",
+        "committed_soft",
+        "committed_dangling",
+        "committed_ext",
+        "dense/dense_soft",
+    ] {
+        let target_path = ObjectPathBuf::parse(existing).unwrap();
+        let err = engine
+            .create_soft_link(&target_path, SoftLink::new("/other").unwrap())
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::EditUnsupported("a link with this name already exists in the target group")
+            ),
+            "{existing}: {err:?}"
+        );
+    }
+
+    engine
+        .create_group(&ObjectPathBuf::parse("staged_group").unwrap())
+        .unwrap();
+    engine
+        .stage_created_dataset(&ObjectPathBuf::parse("staged_ds").unwrap(), dataset(&[5]))
+        .unwrap();
+    engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("staged_soft").unwrap(),
+            SoftLink::new("/hard_ds").unwrap(),
+        )
+        .unwrap();
+    engine
+        .create_external_link(
+            &ObjectPathBuf::parse("staged_ext").unwrap(),
+            ExternalLink::new("other.h5", "/d").unwrap(),
+        )
+        .unwrap();
+
+    for occupied in ["staged_group", "staged_ds", "staged_soft", "staged_ext"] {
+        let p = ObjectPathBuf::parse(occupied).unwrap();
+        let err = engine
+            .create_soft_link(&p, SoftLink::new("/x").unwrap())
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::EditUnsupported(
+                    "this session already stages an object with this name in the target group\n\
+                     HINT: delete it to discard that creation before staging another in its place"
+                )
+            ),
+            "{occupied}: {err:?}"
+        );
+    }
+
+    for sym in ["staged_soft", "staged_ext"] {
+        let p = ObjectPathBuf::parse(sym).unwrap();
+        let grp_err = engine.create_group(&p).unwrap_err();
+        assert!(
+            matches!(
+                grp_err,
+                Error::EditUnsupported(
+                    "this session already stages an object with this name in the target group\n\
+                     HINT: delete it to discard that creation before staging another in its place"
+                )
+            ),
+            "{grp_err:?}"
+        );
+        let ds_err = engine.stage_created_dataset(&p, dataset(&[1])).unwrap_err();
+        assert!(
+            matches!(
+                ds_err,
+                Error::EditUnsupported(
+                    "this session already stages an object with this name in the target group\n\
+                     HINT: delete it to discard that creation before staging another in its place"
+                )
+            ),
+            "{ds_err:?}"
+        );
+
+        let child = ObjectPathBuf::parse(&format!("{sym}/child")).unwrap();
+        for err in [
+            engine.create_group(&child).unwrap_err(),
+            engine
+                .stage_created_dataset(&child, dataset(&[1]))
+                .unwrap_err(),
+            engine
+                .create_soft_link(&child, SoftLink::new("/x").unwrap())
+                .unwrap_err(),
+        ] {
+            assert!(
+                matches!(
+                    err,
+                    Error::EditUnsupported("cannot stage a child under a staged symbolic link")
+                ),
+                "{err:?}"
+            );
+        }
+    }
+
+    engine
+        .create_group(&ObjectPathBuf::parse("parent_g/child_g").unwrap())
+        .unwrap();
+    engine
+        .stage_created_dataset(
+            &ObjectPathBuf::parse("parent_d/child_d").unwrap(),
+            dataset(&[1]),
+        )
+        .unwrap();
+    engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("parent_s/child_s").unwrap(),
+            SoftLink::new("/x").unwrap(),
+        )
+        .unwrap();
+    for ancestor in ["parent_g", "parent_d", "parent_s"] {
+        let err = engine
+            .create_soft_link(
+                &ObjectPathBuf::parse(ancestor).unwrap(),
+                SoftLink::new("/x").unwrap(),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::EditUnsupported(
+                    "cannot stage a symbolic link at a path that already has staged children"
+                )
+            ),
+            "{ancestor}: {err:?}"
+        );
+    }
+
+    engine.discard_staged_edits();
+    let claim = engine
+        .claim_for_appender(Some(&ObjectPathBuf::parse("appendable").unwrap()))
+        .unwrap();
+    let claim_err = engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("appendable").unwrap(),
+            SoftLink::new("/x").unwrap(),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(
+            claim_err,
+            Error::EditUnsupported(
+                "this dataset has a live buffered appender holding elements only its own flush \
+                 can write, and this edit would stop that flush\n\
+                 HINT: finish or discard the appender first"
+            )
+        ),
+        "{claim_err:?}"
+    );
+    engine.release_appender_claim(claim);
+    drop(engine);
+    dir.close().unwrap();
+}
+
+#[test]
+fn symbolic_link_collision_detects_committed_symbol_table_and_user_defined_links() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let v1_path = dir.path().join("legacy.h5");
+    fs::write(&v1_path, legacy::nested_groups()).unwrap();
+    let mut v1_engine = WriteEngine::open_with_locking(&v1_path, FileLocking::Enabled).unwrap();
+    let v1_err = v1_engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("a").unwrap(),
+            SoftLink::new("/other").unwrap(),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(
+            v1_err,
+            Error::EditUnsupported("a link with this name already exists in the target group")
+        ),
+        "{v1_err:?}"
+    );
+    drop(v1_engine);
+
+    let ud_path = dir.path().join("udl.h5");
+    let mut image = Image::starting_with(&[0; 48]);
+    let child_addr = image.append(&v2::Header::new().build()) as u64;
+    let ud_body = UserDefinedLink::new(b"ud", 187, b"opaque").unwrap().build();
+    let hard_body = HardLink::new("sub", child_addr).build(Widths::EIGHT);
+    let root_addr = image.append(
+        &v2::Header::new()
+            .message(Message::new(MessageType::LINK, &hard_body))
+            .message(Message::new(MessageType::LINK, &ud_body))
+            .build(),
+    ) as u64;
+    let eof = image.as_bytes().len() as u64;
+    let sb = Superblock::new(Widths::EIGHT)
+        .root_header_address(root_addr)
+        .eof_address(eof)
+        .build();
+    image.place(0, &sb);
+    fs::write(&ud_path, image.build()).unwrap();
+
+    let mut ud_engine = WriteEngine::open_with_locking(&ud_path, FileLocking::Enabled).unwrap();
+    let ud_err = ud_engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("ud").unwrap(),
+            SoftLink::new("/sub").unwrap(),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(
+            ud_err,
+            Error::EditUnsupported("a link with this name already exists in the target group")
+        ),
+        "{ud_err:?}"
+    );
+    drop(ud_engine);
+    dir.close().unwrap();
+}
+
+#[test]
+fn discarding_staged_symbolic_links_reindexes_siblings_and_preserves_committed_deletions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("discard_sym.h5");
+    let mut builder = FileBuilder::new();
+    builder.create_soft_link("committed_soft", SoftLink::new("/a").unwrap());
+    builder.create_group("existing");
+    builder.write(&path).unwrap();
+
+    let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
+    let first = ObjectPathBuf::parse("first_sym").unwrap();
+    let second = ObjectPathBuf::parse("second_sym").unwrap();
+    let committed = ObjectPathBuf::parse("committed_soft").unwrap();
+    let nested_group = ObjectPathBuf::parse("staged_grp").unwrap();
+    let nested_sym = ObjectPathBuf::parse("staged_grp/nested_sym").unwrap();
+
+    engine
+        .create_soft_link(&first, SoftLink::new("/one").unwrap())
+        .unwrap();
+    assert!(engine.has_staged_creations());
+    assert!(engine.has_staged_edits());
+    engine
+        .create_external_link(&second, ExternalLink::new("f.h5", "/two").unwrap())
+        .unwrap();
+    engine.create_group(&nested_group).unwrap();
+    engine
+        .create_soft_link(&nested_sym, SoftLink::new("/three").unwrap())
+        .unwrap();
+
+    let mid_batch_err = engine
+        .stage_atomically(|session| session.delete(&first))
+        .unwrap_err();
+    assert!(
+        matches!(
+            mid_batch_err,
+            Error::EditUnsupported(
+                "an edit that changes or discards an already-staged object cannot be made \
+                 inside an atomic staging batch, whose undo drops additions only"
+            )
+        ),
+        "{mid_batch_err:?}"
+    );
+
+    engine.delete(&first).unwrap();
+    assert!(engine.staged_object(&first).is_none());
+    assert_eq!(
+        engine.staged_object(&second).unwrap().target,
+        StagedTarget::SymbolicLink(StagedSymbolicTarget::External(
+            ExternalLink::new("f.h5", "/two").unwrap()
+        ))
+    );
+
+    engine.delete(&nested_group).unwrap();
+    assert!(engine.staged_object(&nested_sym).is_none());
+
+    engine.delete(&committed).unwrap();
+    engine
+        .create_soft_link(&committed, SoftLink::new("/replaced").unwrap())
+        .unwrap();
+    assert!(engine.staged_object(&committed).unwrap().replaces_link);
+    engine.delete(&committed).unwrap();
+    assert!(engine.staged_object(&committed).is_none());
+
+    let under_existing = ObjectPathBuf::parse("existing/child_sym").unwrap();
+    engine
+        .create_soft_link(&under_existing, SoftLink::new("/x").unwrap())
+        .unwrap();
+    let root_children = engine.staged_children(&ObjectPathBuf::root());
+    assert_eq!(root_children.len(), 1);
+    assert_eq!(root_children[0].name, "second_sym");
+    assert!(!root_children[0].replaces_link);
+
+    engine
+        .create_soft_link(&committed, SoftLink::new("/replaced_again").unwrap())
+        .unwrap();
+    let replaced_root_children = engine.staged_children(&ObjectPathBuf::root());
+    assert_eq!(replaced_root_children.len(), 2);
+    let replaced_entry = replaced_root_children
+        .iter()
+        .find(|child| child.name == "committed_soft")
+        .unwrap();
+    assert!(replaced_entry.replaces_link);
+    engine.delete(&committed).unwrap();
+
+    let matching = engine.staged_children_under_matching_parents(|parent| {
+        parent == &ObjectPathBuf::parse("existing").unwrap()
+    });
+    assert_eq!(matching.len(), 1);
+    assert_eq!(matching[0].name, "child_sym");
+    assert_eq!(
+        matching[0].target,
+        StagedTarget::SymbolicLink(StagedSymbolicTarget::Soft(SoftLink::new("/x").unwrap()))
+    );
+
+    let batch_sym = ObjectPathBuf::parse("batch_sym").unwrap();
+    let other_sym = ObjectPathBuf::parse("other_sym").unwrap();
+    let rollback_err = engine
+        .stage_atomically(|session| {
+            session.create_soft_link(&batch_sym, SoftLink::new("/rolled_back").unwrap())?;
+            Err::<(), Error>(Error::EditUnsupported("undo symbolic link"))
+        })
+        .unwrap_err();
+    assert!(
+        matches!(rollback_err, Error::EditUnsupported("undo symbolic link")),
+        "{rollback_err:?}"
+    );
+    engine
+        .create_soft_link(&other_sym, SoftLink::new("/other").unwrap())
+        .unwrap();
+    engine
+        .create_soft_link(&batch_sym, SoftLink::new("/restaged").unwrap())
+        .unwrap();
+    assert_eq!(
+        engine.staged_object(&batch_sym).unwrap().target,
+        StagedTarget::SymbolicLink(StagedSymbolicTarget::Soft(
+            SoftLink::new("/restaged").unwrap()
+        ))
+    );
+    engine.delete(&other_sym).unwrap();
+    engine.delete(&batch_sym).unwrap();
+
+    assert_eq!(
+        engine.staged_symbolic_link_ancestor(&ObjectPathBuf::parse("second_sym/sub").unwrap()),
+        Some(second.clone())
+    );
+    assert_eq!(engine.staged_symbolic_link_ancestor(&second), None);
+
+    engine.commit().unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    assert!(file.root().link("first_sym").unwrap().is_none());
+    assert!(file.root().link("committed_soft").unwrap().is_none());
+    assert_eq!(
+        file.root().link("second_sym").unwrap().unwrap().target(),
+        &LinkTarget::External(ExternalLink::new("f.h5", "/two").unwrap())
+    );
+    assert_eq!(
+        file.group("existing")
+            .unwrap()
+            .link("child_sym")
+            .unwrap()
+            .unwrap()
+            .target(),
+        &LinkTarget::Soft(SoftLink::new("/x").unwrap())
+    );
+    drop(file);
+    dir.close().unwrap();
+}
+
+#[test]
+fn replacement_and_copy_collisions_with_staged_symbolic_links_are_rejected_at_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("replace_conflicts.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_group("g")
+        .create_group("sub")
+        .create_dataset("d")
+        .with_data::<i32>(&[1]);
+    builder.create_group("unrelated");
+    builder.create_dataset("src").with_data::<i32>(&[9]);
+    builder.write(&path).unwrap();
+
+    let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
+    engine.delete(&ObjectPathBuf::parse("g").unwrap()).unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("g").unwrap())
+        .unwrap();
+    engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("g/sub/alias").unwrap(),
+            SoftLink::new("/src").unwrap(),
+        )
+        .unwrap();
+    let err = engine.commit().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported(
+                "a staged edit names a group at or under a replaced path that this \
+                 commit does not itself create\n\
+                 HINT: create it in the same commit, or use separate commits"
+            )
+        ),
+        "{err:?}"
+    );
+
+    engine.delete(&ObjectPathBuf::parse("g").unwrap()).unwrap();
+    engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("g/alias").unwrap(),
+            SoftLink::new("/src").unwrap(),
+        )
+        .unwrap();
+    let err = engine.commit().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported(
+                "a deletion overlaps an addition in the same commit\n\
+                 HINT: replace the path instead, or use separate commits"
+            )
+        ),
+        "{err:?}"
+    );
+
+    engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("dup_existing").unwrap(),
+            SoftLink::new("/src").unwrap(),
+        )
+        .unwrap();
+    engine
+        .copy(
+            &ObjectPathBuf::parse("src").unwrap(),
+            &ObjectPathBuf::parse("dup_existing").unwrap(),
+        )
+        .unwrap();
+    let err = engine.commit().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported("a link with this name already exists in the target group")
+        ),
+        "{err:?}"
+    );
+
+    engine
+        .create_group(&ObjectPathBuf::parse("fresh").unwrap())
+        .unwrap();
+    engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("fresh/dup_new").unwrap(),
+            SoftLink::new("/src").unwrap(),
+        )
+        .unwrap();
+    engine
+        .copy(
+            &ObjectPathBuf::parse("src").unwrap(),
+            &ObjectPathBuf::parse("fresh/dup_new").unwrap(),
+        )
+        .unwrap();
+    let err = engine.commit().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported("a link with this name already exists in the target group")
+        ),
+        "{err:?}"
+    );
+
+    let aliased_path = dir.path().join("aliased_group.h5");
+    let link_info = LinkInfoBody::new(
+        LinkInfoWidth::Eight,
+        None,
+        None,
+        None,
+        CreationIndex::Absent,
+    )
+    .unwrap()
+    .build();
+    let group_info = WireGroupInfo {
+        phase_change: None,
+        estimates: None,
+    }
+    .build();
+    let mut image = Image::starting_with(&[0; 48]);
+    let shared_addr = image.append(
+        &v2::Header::new()
+            .message(Message::new(MessageType::LINK_INFO, &link_info))
+            .message(Message::new(MessageType::GROUP_INFO, &group_info))
+            .build(),
+    ) as u64;
+    let alias_a = HardLink::new("alias_a", shared_addr).build(Widths::EIGHT);
+    let alias_b = HardLink::new("alias_b", shared_addr).build(Widths::EIGHT);
+    let root_addr = image.append(
+        &v2::Header::new()
+            .message(Message::new(MessageType::LINK_INFO, &link_info))
+            .message(Message::new(MessageType::GROUP_INFO, &group_info))
+            .message(Message::new(MessageType::LINK, &alias_a))
+            .message(Message::new(MessageType::LINK, &alias_b))
+            .build(),
+    ) as u64;
+    let eof = image.as_bytes().len() as u64;
+    let sb = Superblock::new(Widths::EIGHT)
+        .root_header_address(root_addr)
+        .eof_address(eof)
+        .build();
+    image.place(0, &sb);
+    fs::write(&aliased_path, image.build()).unwrap();
+
+    let mut aliased_engine =
+        WriteEngine::open_with_locking(&aliased_path, FileLocking::Enabled).unwrap();
+    aliased_engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("alias_a/dup").unwrap(),
+            SoftLink::new("/alias_a").unwrap(),
+        )
+        .unwrap();
+    aliased_engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("alias_b/dup").unwrap(),
+            SoftLink::new("/alias_b").unwrap(),
+        )
+        .unwrap();
+    let err = aliased_engine.commit().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported("a link with this name already exists in the target group")
+        ),
+        "{err:?}"
+    );
+    drop(aliased_engine);
+
+    let g_path = ObjectPathBuf::parse("g").unwrap();
+    engine.delete(&g_path).unwrap();
+    engine.create_group(&g_path).unwrap();
+    engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("g/rebuilt_sym").unwrap(),
+            SoftLink::new("/src").unwrap(),
+        )
+        .unwrap();
+    let rebuilt_children = engine.staged_children(&g_path);
+    assert_eq!(rebuilt_children.len(), 1);
+    assert_eq!(rebuilt_children[0].name, "rebuilt_sym");
+    assert!(rebuilt_children[0].replaces_link);
+    assert!(
+        engine
+            .staged_children_under_matching_parents(|parent| parent == &g_path)
+            .is_empty()
+    );
+    engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("unrelated/side_sym").unwrap(),
+            SoftLink::new("/src").unwrap(),
+        )
+        .unwrap();
+    engine.commit().unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("g/rebuilt_sym")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        [9]
+    );
+    assert_eq!(
+        file.dataset("unrelated/side_sym")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        [9]
+    );
+    file.close().unwrap();
+    dir.close().unwrap();
+}
+
+#[rstest]
+#[case::always_dense(LinkPhaseChange::AlwaysDense)]
+#[case::compact(LinkPhaseChange::default())]
+fn newly_staged_group_with_only_symbolic_links_honors_phase_change_and_creation_order(
+    #[case] phase_change: LinkPhaseChange,
+    #[values(
+        CreationOrder::Untracked,
+        CreationOrder::Tracked,
+        CreationOrder::Indexed
+    )]
+    creation_order: CreationOrder,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("new_sym_group.h5");
+    let mut engine = open_session(&path);
+    let group_path = ObjectPathBuf::parse("sym_only").unwrap();
+    let creation = engine.creations.issue();
+    engine
+        .staged
+        .push(StagedOp::CreateGroup(StagedGroupCreation {
+            path: group_path.clone(),
+            creation,
+            link_phase_change: phase_change,
+            link_creation_order: creation_order,
+        }));
+    engine
+        .create_soft_link(
+            &ObjectPathBuf::parse("sym_only/first_soft").unwrap(),
+            SoftLink::new("/overwritten").unwrap(),
+        )
+        .unwrap();
+    engine
+        .create_external_link(
+            &ObjectPathBuf::parse("sym_only/second_ext").unwrap(),
+            ExternalLink::new("other.h5", "/data").unwrap(),
+        )
+        .unwrap();
+    engine.commit().unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    let group = file.group("sym_only").unwrap();
+    assert_eq!(group.link_phase_change().unwrap(), phase_change);
+    assert_eq!(group.link_creation_order().unwrap(), creation_order);
+    let order = if matches!(creation_order, CreationOrder::Untracked) {
+        LinkOrder::Name
+    } else {
+        LinkOrder::CreationOrder
+    };
+    let links: Vec<Link> = group
+        .links_in_order(order)
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(links.len(), 2);
+    assert_eq!(links[0].name().as_str(), Ok("first_soft"));
+    assert_eq!(
+        links[0].target(),
+        &LinkTarget::Soft(SoftLink::new("/overwritten").unwrap())
+    );
+    assert_eq!(links[1].name().as_str(), Ok("second_ext"));
+    assert_eq!(
+        links[1].target(),
+        &LinkTarget::External(ExternalLink::new("other.h5", "/data").unwrap())
+    );
+    if matches!(creation_order, CreationOrder::Untracked) {
+        assert_eq!(links[0].creation_order(), None);
+        assert_eq!(links[1].creation_order(), None);
+    } else {
+        assert_eq!(links[0].creation_order(), Some(0));
+        assert_eq!(links[1].creation_order(), Some(1));
+    }
+    drop(file);
+    dir.close().unwrap();
 }

@@ -352,8 +352,8 @@ impl LinkEpoch {
     }
 }
 
-pub(super) fn staged_hard_link(name: LinkName) -> Link {
-    core_private::link_from_parts(name, LinkTarget::Hard, None, CharacterSet::Ascii)
+pub(super) fn staged_link(name: LinkName, target: LinkTarget) -> Link {
+    core_private::link_from_parts(name, target, None, CharacterSet::Ascii)
 }
 
 enum LinksState {
@@ -394,7 +394,10 @@ fn build_uncommitted_state(
     }
     let mut links = Vec::with_capacity(raw_staged.len());
     for child in raw_staged {
-        links.push(staged_hard_link(LinkName::new(&child.name)?));
+        links.push(staged_link(
+            LinkName::new(&child.name)?,
+            child.target.to_link_target(),
+        ));
     }
     if order == LinkOrder::Name {
         links.sort_by(|left, right| left.name().as_bytes().cmp(right.name().as_bytes()));
@@ -666,14 +669,15 @@ fn collect_staged_overlay(
     let mut staged_links = Vec::with_capacity(raw_staged.len());
     for child in raw_staged {
         let link_name = LinkName::new(&child.name)?;
+        let target = child.target.to_link_target();
         if child.replaces_link {
             suppressed.insert(link_name.clone());
-            staged_links.push(staged_hard_link(link_name));
+            staged_links.push(staged_link(link_name, target));
         } else if section
             .find_group_link(header, link_name.as_bytes())?
             .is_none()
         {
-            staged_links.push(staged_hard_link(link_name));
+            staged_links.push(staged_link(link_name, target));
         }
     }
     Ok((suppressed, staged_links))

@@ -2,7 +2,7 @@ use alloc::collections::BTreeMap;
 
 use crate::edit::object_header::ObjectHeaderChunks;
 use crate::edit::object_header::fixed_v2_counts::V2ReferenceCountError;
-use crate::edit::staging::{StagedDataset, StagedEdits, StagedGroupCreation};
+use crate::edit::staging::{StagedDataset, StagedEdits, StagedGroupCreation, StagedSymbolicLink};
 use crate::error::Error;
 use crate::object_path::ObjectPathBuf;
 
@@ -42,6 +42,18 @@ pub(super) fn validate_replacement_conflicts(
                 }
             }
             for StagedDataset { parent, .. } in staged.datasets() {
+                for len in 1..=parent.len() {
+                    let ancestor = parent.prefix(len);
+                    if ancestor.starts_with(deleted) && !new_groups.contains_key(&ancestor) {
+                        return Err(Error::EditUnsupported(
+                            "a staged edit names a group at or under a replaced path that this \
+                             commit does not itself create\n\
+                             HINT: create it in the same commit, or use separate commits",
+                        ));
+                    }
+                }
+            }
+            for StagedSymbolicLink { parent, .. } in staged.symbolic_links() {
                 for len in 1..=parent.len() {
                     let ancestor = parent.prefix(len);
                     if ancestor.starts_with(deleted) && !new_groups.contains_key(&ancestor) {

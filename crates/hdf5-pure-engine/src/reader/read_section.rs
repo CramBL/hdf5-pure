@@ -51,6 +51,7 @@ use crate::edit::CreationId;
 use crate::edit::CreationState;
 use crate::edit::StagedMeta;
 use crate::edit::StagedObject;
+use crate::edit::StagedTarget;
 use crate::edit::WriteEngine;
 use crate::error::{Error, FormatError};
 use crate::file_writer::source::AttributeReconstruction;
@@ -640,14 +641,22 @@ impl<'a> ReadSection<'a> {
         path: Option<&ObjectPathBuf>,
         resolve: impl FnOnce() -> Result<u64, Error>,
     ) -> Result<FoundObject, Error> {
-        if let Some(path) = path
-            && let Some(staged) = self.staged_object(path)
-        {
-            return Ok(FoundObject::Staged {
-                kind: staged.kind,
-                creation: staged.creation,
-                path: path.clone(),
-            });
+        if let Some(path) = path {
+            if let Some(staged) = self.staged_object(path) {
+                return Ok(match staged.target {
+                    StagedTarget::Creation { kind, creation } => FoundObject::Staged {
+                        kind,
+                        creation,
+                        path: path.clone(),
+                    },
+                    StagedTarget::SymbolicLink(_) => {
+                        FoundObject::StagedSymbolicLink { path: path.clone() }
+                    }
+                });
+            }
+            if let Some(ancestor) = self.staged_symbolic_link_ancestor(path) {
+                return Ok(FoundObject::StagedSymbolicLink { path: ancestor });
+            }
         }
         let address = resolve()?;
         Ok(FoundObject::Stored {
@@ -668,6 +677,10 @@ impl<'a> ReadSection<'a> {
     /// [`WriteEngine::staged_object`] for the rule.
     pub(super) fn staged_object(&self, path: &ObjectPathBuf) -> Option<StagedObject> {
         self.engine()?.staged_object(path)
+    }
+
+    fn staged_symbolic_link_ancestor(&self, path: &ObjectPathBuf) -> Option<ObjectPathBuf> {
+        self.engine()?.staged_symbolic_link_ancestor(path)
     }
 
     /// Returns the metadata of the dataset staged at `path` as `creation`, and `Ok(None)` once a

@@ -19,6 +19,7 @@ use crate::edit::object_header::HeaderRecordFormat;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::object_path::PathComponentBuf;
+use crate::type_builders::StagedSymbolicTarget;
 
 /// An encoded Link record whose body fits the object-header message limit.
 ///
@@ -67,10 +68,20 @@ impl PreparedLinkRecord {
         )
     }
 
-    #[cfg_attr(
-        not(all(test, feature = "std")),
-        expect(dead_code, reason = "exercised by unit tests in this crate")
-    )]
+    pub(in crate::edit) fn symbolic(
+        format: HeaderRecordFormat,
+        name: &PathComponentBuf,
+        target: &StagedSymbolicTarget,
+        creation_order: Option<u64>,
+    ) -> Result<Self, Error> {
+        match target {
+            StagedSymbolicTarget::External(target) => {
+                Self::external(format, name, target, creation_order)
+            }
+            StagedSymbolicTarget::Soft(target) => Self::soft(format, name, target, creation_order),
+        }
+    }
+
     pub(in crate::edit) fn soft(
         format: HeaderRecordFormat,
         name: &PathComponentBuf,
@@ -91,10 +102,6 @@ impl PreparedLinkRecord {
         )
     }
 
-    #[cfg_attr(
-        not(all(test, feature = "std")),
-        expect(dead_code, reason = "exercised by unit tests in this crate")
-    )]
     pub(in crate::edit) fn external(
         format: HeaderRecordFormat,
         name: &PathComponentBuf,
