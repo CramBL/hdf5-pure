@@ -1,20 +1,30 @@
 use std::fs;
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::FileSpaceSettings;
+use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
+use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::AttributeInfoMessage;
+use hdf5_pure_format::__private::AttributeMessage;
+use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::write;
+use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageType;
 use rstest::rstest;
 use test_util::datatype;
 use test_util::object_header::Message;
+use test_util::object_header::MessageFlags;
 use test_util::object_header::MessageType;
 use test_util::object_header::v1 as v1_header;
 use test_util::object_header::v2 as v2_header;
@@ -26,9 +36,7 @@ use test_util_hdf5::userblock;
 
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::Chunk;
-#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::File;
-#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::FileBuilder;
 use crate::LibVer;
 use crate::edit::WriteEngine;
@@ -36,8 +44,10 @@ use crate::edit::group;
 use crate::edit::object_header;
 use crate::edit::reclaim::DyingObject;
 use crate::edit::test_util as edit_test_util;
-use crate::error::Error;
+use crate::error::{Error, FormatError};
 use crate::file_writer;
+use crate::object_path::ObjectPath;
+use crate::source::OriginalSource as _;
 
 #[rstest]
 #[case::zero(0)]
@@ -276,19 +286,291 @@ fn empty_v2_group_without_link_info_or_link_reclaims_header_chunks(
 }
 
 #[test]
-fn committed_datatype_without_data_layout_returns_no_reclaimed_storage() {
+fn committed_datatype_without_data_layout_reclaims_header_storage() {
     let path = test_util::temp::temp_path("committed-datatype-storage.h5");
     let mut fixture = Fixture::new();
     let address = fixture.append_header(vec![Message::new(
         MessageType::DATATYPE,
         &datatype::f64_le(),
     )]);
+    let header_len = u64::try_from(fixture.image.as_bytes().len()).unwrap() - address;
+    fixture.link("named_type", address);
+    fixture.write(&path);
+    let engine = edit_test_util::open_engine(&path);
+    let dying = collect_dying(&engine, address).unwrap();
+    assert_eq!(
+        dying.spans,
+        [(range(address, header_len), FreeClass::Page(PageType::Meta))]
+    );
+    assert!(dying.child_hard_links.is_empty());
+    assert!(dying.committed_datatype_refs.is_empty());
+}
+
+#[test]
+fn committed_datatype_with_unknown_message_returns_no_reclaimed_storage() {
+    let path = test_util::temp::temp_path("committed-datatype-unknown-msg.h5");
+    let mut fixture = Fixture::new();
+    let address = fixture.append_header(vec![
+        Message::new(MessageType::DATATYPE, &datatype::f64_le()),
+        Message::new(MessageType(0x7F), &[]),
+    ]);
     fixture.link("named_type", address);
     fixture.write(&path);
     let engine = edit_test_util::open_engine(&path);
     let dying = collect_dying(&engine, address).unwrap();
     assert!(dying.spans.is_empty());
     assert!(dying.child_hard_links.is_empty());
+    assert!(dying.committed_datatype_refs.is_empty());
+}
+
+#[test]
+fn v1_committed_datatype_reclaims_header_storage() {
+    let path = test_util::temp::temp_path("v1-committed-datatype-storage.h5");
+    let mut fixture = Fixture::new();
+    let mut dt = datatype::f64_le();
+    dt.resize(dt.len().next_multiple_of(8), 0);
+    let header = v1_header::Header::new()
+        .message(Message::new(MessageType::DATATYPE, &dt))
+        .build();
+    let address = u64::try_from(fixture.image.append(&header)).unwrap();
+    let header_len = u64::try_from(header.len()).unwrap();
+    fixture.link("named_v1", address);
+    fixture.write(&path);
+    let engine = edit_test_util::open_engine(&path);
+    let dying = collect_dying(&engine, address).unwrap();
+    assert_eq!(
+        dying.spans,
+        [(range(address, header_len), FreeClass::Page(PageType::Meta))]
+    );
+    assert!(dying.child_hard_links.is_empty());
+    assert!(dying.committed_datatype_refs.is_empty());
+}
+
+#[test]
+fn dying_external_dataset_still_collects_shared_datatype_and_attribute_refs() {
+    let path = test_util::temp::temp_path("external-committed-refs.h5");
+    let mut fixture = Fixture::new();
+    let dt_addr = fixture.append_header(vec![Message::new(
+        MessageType::DATATYPE,
+        &datatype::f64_le(),
+    )]);
+    fixture.link("t", dt_addr);
+
+    let shared_ref =
+        write::SharedReference::object_header(OffsetWidth::Eight, RelativeAddress::new(dt_addr))
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+    let attr = AttributeMessage {
+        name: "a".into(),
+        datatype: Datatype::f64(),
+        dataspace: Dataspace::scalar(),
+        raw_data: 7.0_f64.to_le_bytes().to_vec(),
+        datatype_location: DatatypeLocation::Committed(RelativeAddress::new(dt_addr)),
+    };
+    let attr_body = write::AttributeBody::new(&attr, FormatWidths::EIGHT)
+        .unwrap()
+        .to_bytes()
+        .unwrap();
+    let ds_addr = fixture.append_header(vec![
+        Message::new(MessageType::DATATYPE, &shared_ref).with_flags(MessageFlags::SHARED),
+        Message::new(MessageType::ATTRIBUTE, &attr_body),
+        Message::new(MessageType::EXTERNAL_DATA_FILES, &[0; 2]),
+    ]);
+    fixture.link("ext", ds_addr);
+    fixture.write(&path);
+
+    let engine = edit_test_util::open_engine(&path);
+    let dying = collect_dying(&engine, ds_addr).unwrap();
+    assert!(dying.spans.is_empty());
+    assert!(dying.child_hard_links.is_empty());
+    assert_eq!(
+        dying.committed_datatype_refs,
+        [PhysicalAddress::new(dt_addr), PhysicalAddress::new(dt_addr)]
+    );
+}
+
+#[test]
+fn dying_object_with_dense_committed_attribute_collects_refs() {
+    let path = test_util::temp::temp_path("dense-attr-committed-refs.h5");
+    let mut builder = FileBuilder::new();
+    builder.commit_datatype("t", Datatype::i32());
+    builder.create_group_with("g", |group| {
+        for i in 0..9_i32 {
+            group.set_attr(&format!("a{i}"), AttrValue::I32(i));
+        }
+        group.set_attr_committed("shared", AttrValue::I32(42), "t");
+    });
+    builder.write(&path).unwrap();
+
+    let file = File::open(&path).unwrap();
+    let group_addr = file.group("g").unwrap().header_address().unwrap();
+    drop(file);
+
+    let engine = edit_test_util::open_engine(&path);
+    let dt_addr = group_v2::resolve_path_any(
+        engine.opened_source().physical_view(),
+        AccessMode::ReadOnly,
+        engine.superblock(),
+        &ObjectPath::parse("t").unwrap(),
+    )
+    .unwrap();
+    let dying = collect_dying(&engine, group_addr).unwrap();
+    assert!(!dying.spans.is_empty());
+    assert!(dying.child_hard_links.is_empty());
+    assert_eq!(
+        dying.committed_datatype_refs,
+        [PhysicalAddress::new(dt_addr)]
+    );
+}
+
+#[test]
+fn dying_object_with_shared_attribute_record_fails_closed() {
+    let path = test_util::temp::temp_path("shared-attr-record.h5");
+    let mut fixture = Fixture::new();
+    let shared_ref =
+        write::SharedReference::object_header(OffsetWidth::Eight, RelativeAddress::new(0x1000))
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+    let addr = fixture.append_header(vec![
+        Message::new(MessageType::ATTRIBUTE, &shared_ref).with_flags(MessageFlags::SHARED),
+    ]);
+    fixture.link("obj", addr);
+    fixture.write(&path);
+
+    let engine = edit_test_util::open_engine(&path);
+    let err = collect_dying(&engine, addr).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported(
+                "a dying object has a shared header message whose committed-datatype references \
+                 cannot be verified"
+            )
+        ),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn dying_object_with_undefined_committed_datatype_target_fails_closed() {
+    let path = test_util::temp::temp_path("undefined-committed-target.h5");
+    let mut fixture = Fixture::new();
+    let mut shared_ref = vec![3_u8, 2_u8];
+    shared_ref.extend_from_slice(&u64::MAX.to_le_bytes());
+    let addr = fixture.append_header(vec![
+        Message::new(MessageType::DATATYPE, &shared_ref).with_flags(MessageFlags::SHARED),
+    ]);
+    fixture.link("obj", addr);
+    fixture.write(&path);
+
+    let engine = edit_test_util::open_engine(&path);
+    let err = collect_dying(&engine, addr).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::Format(FormatError::DefinedAddressIsUndefined {
+                address: u64::MAX,
+                offset_size: 8,
+            })
+        ),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn dying_object_with_repeated_attribute_info_omits_dense_refs() {
+    let path = test_util::temp::temp_path("repeated-attr-info.h5");
+    let mut fixture = Fixture::new();
+    let info = AttributeInfoMessage::compact(OffsetWidth::Eight, None, false)
+        .to_bytes()
+        .unwrap();
+    let addr = fixture.append_header(vec![
+        Message::new(MessageType::ATTRIBUTE_INFO, &info),
+        Message::new(MessageType::ATTRIBUTE_INFO, &info),
+    ]);
+    fixture.link("obj", addr);
+    fixture.write(&path);
+
+    let engine = edit_test_util::open_engine(&path);
+    let dying = collect_dying(&engine, addr).unwrap();
+    assert!(dying.committed_datatype_refs.is_empty());
+}
+
+#[test]
+fn dying_object_with_shared_non_datatype_message_contributes_no_committed_refs() {
+    let path = test_util::temp::temp_path("shared-dataspace-record.h5");
+    let mut fixture = Fixture::new();
+    let shared_ref =
+        write::SharedReference::object_header(OffsetWidth::Eight, RelativeAddress::new(0x1000))
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+    let addr = fixture.append_header(vec![
+        Message::new(MessageType::DATASPACE, &shared_ref).with_flags(MessageFlags::SHARED),
+    ]);
+    fixture.link("obj", addr);
+    fixture.write(&path);
+
+    let engine = edit_test_util::open_engine(&path);
+    let dying = collect_dying(&engine, addr).unwrap();
+    assert!(dying.committed_datatype_refs.is_empty());
+}
+
+#[test]
+fn dying_object_with_shared_non_datatype_undefined_target_fails_closed() {
+    let path = test_util::temp::temp_path("shared-dataspace-undefined.h5");
+    let mut fixture = Fixture::new();
+    let mut shared_ref = vec![3_u8, 2_u8];
+    shared_ref.extend_from_slice(&u64::MAX.to_le_bytes());
+    let addr = fixture.append_header(vec![
+        Message::new(MessageType::DATASPACE, &shared_ref).with_flags(MessageFlags::SHARED),
+    ]);
+    fixture.link("obj", addr);
+    fixture.write(&path);
+
+    let engine = edit_test_util::open_engine(&path);
+    let err = collect_dying(&engine, addr).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::Format(FormatError::DefinedAddressIsUndefined {
+                address: u64::MAX,
+                offset_size: 8,
+            })
+        ),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn dying_object_with_shared_unknown_message_fails_closed() {
+    let path = test_util::temp::temp_path("shared-unknown-record.h5");
+    let mut fixture = Fixture::new();
+    let shared_ref =
+        write::SharedReference::object_header(OffsetWidth::Eight, RelativeAddress::new(0x1000))
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+    let addr = fixture.append_header(vec![
+        Message::new(MessageType(0x7F), &shared_ref).with_flags(MessageFlags::SHARED),
+    ]);
+    fixture.link("obj", addr);
+    fixture.write(&path);
+
+    let engine = edit_test_util::open_engine(&path);
+    let err = collect_dying(&engine, addr).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::EditUnsupported(
+                "a dying object has a shared header message whose committed-datatype references \
+                 cannot be verified"
+            )
+        ),
+        "{err:?}"
+    );
 }
 
 #[test]

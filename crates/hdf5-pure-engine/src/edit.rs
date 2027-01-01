@@ -383,6 +383,7 @@ mod array;
 pub(crate) mod attributes;
 mod block;
 mod commit;
+mod committed_datatypes;
 mod context;
 mod copy;
 mod dataset;
