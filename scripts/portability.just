@@ -11,9 +11,9 @@ NO_STD_PUBLIC := "--features " + replace_regex(NO_STD_PUBLIC_FEATURES, '[^,]+', 
 # The library-only panic, cast, and unsafe lints denied on both pointer widths by `cast-gate`.
 LIBRARY_LINT_FLAGS := "-D clippy::panic -D clippy::unwrap_in_result -D clippy::cast_possible_truncation -D clippy::cast_possible_wrap -D clippy::cast_sign_loss -D clippy::cast_precision_loss -D unsafe_code -D unfulfilled_lint_expectations"
 # The migrated crates checked by `alloc-gate` with their public features enabled.
-ALLOC_GATE_FULL := "-p hdf5-pure-core"
+ALLOC_GATE_FULL := "-p hdf5-pure-core -p hdf5-pure-io -p hdf5-pure-fs -p hdf5-pure-space --features hdf5-pure-io/std"
 # The migrated portable crates checked by `alloc-gate` without default features.
-ALLOC_GATE_PORTABLE := "-p hdf5-pure-core"
+ALLOC_GATE_PORTABLE := "-p hdf5-pure-core -p hdf5-pure-io -p hdf5-pure-space"
 # The library-only allocation lints denied by `alloc-gate`.
 ALLOC_LINT_FLAGS := "-D clippy::disallowed_methods -D clippy::disallowed_macros -D unfulfilled_lint_expectations"
 # The features the 32-bit and big-endian tests build the portable crates with, in place of their defaults.
