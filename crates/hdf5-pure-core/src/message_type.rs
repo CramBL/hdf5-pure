@@ -148,8 +148,16 @@ message_types! {
     ATTRIBUTE = 0x000C => "attribute";
 
     // "Data Object Header Messages" of the format specification, version 4.0, defines 0x000D as
-    // Object Comment and 0x000E as Object Modification Time (Old). This crate does not interpret
-    // either message.
+    // Object Comment. This crate does not interpret it.
+
+    /// Identifies the last modification time of an object in the legacy ASCII UTC format.
+    ///
+    /// HDF5 versions after 1.6.0 write [`Self::OBJECT_MODIFICATION_TIME`] instead. The message is
+    /// defined in "The Object Modification Time (Old) Message" of the
+    /// [format specification, version 4.0][spec].
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_omodified
+    OBJECT_MODIFICATION_TIME_OLD = 0x000E => "object modification time (old)";
 
     /// Identifies the table used to locate shared object header messages.
     SHARED_MESSAGE_TABLE = 0x000F => "shared message table";
@@ -286,13 +294,25 @@ mod tests {
 
     #[test]
     fn defined_but_unsupported_types_are_not_recognized() {
-        for raw in [0x000D, 0x000E, 0x0014] {
+        for raw in [0x000D, 0x0014] {
             let message = MessageType::from_u16(raw);
 
             assert!(message.is_unknown(), "{raw:#06x}");
             assert_eq!(message.unknown_id(), Some(raw));
             assert_eq!(message.to_u16(), raw);
         }
+    }
+
+    #[test]
+    fn object_modification_time_old_is_recognized() {
+        let message = MessageType::from_u16(0x000E);
+
+        assert_eq!(message, MessageType::OBJECT_MODIFICATION_TIME_OLD);
+        assert_eq!(message.to_u16(), 0x000E);
+        assert_eq!(
+            message.display_name(),
+            Some("object modification time (old)")
+        );
     }
 
     #[test]
