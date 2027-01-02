@@ -496,43 +496,57 @@ fn build_compact_state(
                 )));
             }
             let (suppressed, staged_links) = collect_staged_overlay(section, &header, raw_staged)?;
-            let bodies = extract_compact_link_bodies(header);
-            let mut stored_links = Vec::with_capacity(bodies.len());
-            for body in bodies {
-                let link = LinkMessageView::parse_prefix(&body, offset_width)?.to_link();
-                let creation_order = link
-                    .creation_order()
+            let link_count = header
+                .messages
+                .iter()
+                .filter(|msg| msg.msg_type == MessageType::LINK)
+                .count();
+            let mut links = Vec::with_capacity(link_count.saturating_add(staged_links.len()));
+            for msg in header.messages {
+                if msg.msg_type != MessageType::LINK {
+                    continue;
+                }
+                let link = LinkMessageView::parse_prefix(&msg.data, offset_width)?.to_link();
+                link.creation_order()
                     .ok_or(FormatError::MissingLinkCreationOrder)?;
                 if !suppressed.contains(link.name()) {
-                    stored_links.push((creation_order, link));
+                    links.push(link);
                 }
             }
-            stored_links.sort_by_key(|(creation_order, _)| *creation_order);
-            let mut links: Vec<Link> = stored_links.into_iter().map(|(_, link)| link).collect();
+            links.sort_by_key(Link::creation_order);
             links.extend(staged_links);
             Ok(LinksState::Ready(links.into_iter()))
         }
         LinkOrder::Name => {
             let (suppressed, staged_links) = collect_staged_overlay(section, &header, raw_staged)?;
-            let bodies = extract_compact_link_bodies(header);
             if staged_links.is_empty() && suppressed.is_empty() {
-                let mut keyed: Vec<(Box<[u8]>, Vec<u8>)> = Vec::with_capacity(bodies.len());
-                for body in bodies {
-                    let name: Box<[u8]> = LinkMessage::name_bytes(&body)?.into();
-                    keyed.push((name, body));
+                let mut bodies = extract_compact_link_bodies(header);
+                for body in &bodies {
+                    LinkMessage::name_bytes(body)?;
                 }
-                keyed.sort_by(|(left, _), (right, _)| left.cmp(right));
-                let sorted_bodies: Vec<Vec<u8>> = keyed.into_iter().map(|(_, body)| body).collect();
+                bodies.sort_by(|left, right| {
+                    LinkMessage::name_bytes(left)
+                        .ok()
+                        .cmp(&LinkMessage::name_bytes(right).ok())
+                });
                 Ok(LinksState::Compact {
-                    bodies: sorted_bodies.into_iter(),
+                    bodies: bodies.into_iter(),
                     staged: Vec::new().into_iter(),
                     suppressed,
                     offset_width,
                 })
             } else {
-                let mut links = Vec::with_capacity(bodies.len() + staged_links.len());
-                for body in bodies {
-                    let link = LinkMessageView::parse_prefix(&body, offset_width)?.to_link();
+                let link_count = header
+                    .messages
+                    .iter()
+                    .filter(|msg| msg.msg_type == MessageType::LINK)
+                    .count();
+                let mut links = Vec::with_capacity(link_count.saturating_add(staged_links.len()));
+                for msg in header.messages {
+                    if msg.msg_type != MessageType::LINK {
+                        continue;
+                    }
+                    let link = LinkMessageView::parse_prefix(&msg.data, offset_width)?.to_link();
                     if !suppressed.contains(link.name()) {
                         links.push(link);
                     }
@@ -602,18 +616,15 @@ fn build_dense_state(
                         btree_address,
                         DenseLinkIndexKind::Name,
                     )?;
-                    let mut stored_links = Vec::new();
+                    let mut links = Vec::new();
                     while let Some(link) = section.next_dense_link(&mut cursor)? {
-                        let creation_order = link
-                            .creation_order()
+                        link.creation_order()
                             .ok_or(FormatError::MissingLinkCreationOrder)?;
                         if !suppressed.contains(link.name()) {
-                            stored_links.push((creation_order, link));
+                            links.push(link);
                         }
                     }
-                    stored_links.sort_by_key(|(creation_order, _)| *creation_order);
-                    let mut links: Vec<Link> =
-                        stored_links.into_iter().map(|(_, link)| link).collect();
+                    links.sort_by_key(Link::creation_order);
                     links.extend(staged_links);
                     Ok(LinksState::Ready(links.into_iter()))
                 }
