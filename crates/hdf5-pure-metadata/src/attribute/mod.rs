@@ -7,8 +7,11 @@
 //!
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
 
+mod cursor;
 mod read;
 
+pub use self::cursor::DenseAttributeCursor;
+pub use self::cursor::DenseAttributeOrder;
 pub use self::read::AttributeCollectionError;
 pub use self::read::InspectedAttributeCollection;
 pub use self::read::StoredAttribute;
