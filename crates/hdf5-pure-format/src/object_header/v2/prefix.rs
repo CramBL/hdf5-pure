@@ -1,6 +1,8 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+pub use hdf5_pure_core::ObjectTimes;
+
 use super::{CHECKSUM_LEN, MessageRecordLayout, ObjectHeaderChunkEncoding};
 use crate::bytes::{self, ByteCursor};
 use crate::codec::{DecodePrefix, Encode as _, Parsed, Sealed};
@@ -189,89 +191,6 @@ const OH_FLAG_ATTRIBUTE_PHASE_CHANGE: u8 = 0x10;
 /// [`MessageRecordLayout`]. libhdf5 calls it `H5O_HDR_STORE_TIMES`.
 const OH_FLAG_STORE_TIMES: u8 = 0x20;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct ObjectTimes {
-    access: u32,
-    modification: u32,
-    change: u32,
-    birth: u32,
-}
-
-impl ObjectTimes {
-    #[must_use]
-    pub const fn at(unix_seconds: u32) -> Self {
-        Self {
-            access: unix_seconds,
-            modification: unix_seconds,
-            change: unix_seconds,
-            birth: unix_seconds,
-        }
-    }
-
-    #[must_use]
-    pub const fn with_access(self, access: u32) -> Self {
-        Self { access, ..self }
-    }
-
-    #[must_use]
-    pub const fn with_modification(self, modification: u32) -> Self {
-        Self {
-            modification,
-            ..self
-        }
-    }
-
-    #[must_use]
-    pub const fn with_change(self, change: u32) -> Self {
-        Self { change, ..self }
-    }
-
-    #[must_use]
-    pub const fn with_birth(self, birth: u32) -> Self {
-        Self { birth, ..self }
-    }
-
-    #[must_use]
-    pub const fn access(self) -> u32 {
-        self.access
-    }
-
-    #[must_use]
-    pub const fn modification(self) -> u32 {
-        self.modification
-    }
-
-    #[must_use]
-    pub const fn change(self) -> u32 {
-        self.change
-    }
-
-    #[must_use]
-    pub const fn birth(self) -> u32 {
-        self.birth
-    }
-}
-
-fn parse_object_times(block: [u8; OBJECT_TIMES_LEN]) -> ObjectTimes {
-    let [access, modification, change, birth] = [0, 1, 2, 3].map(|field| {
-        let at = 4 * field;
-        u32::from_le_bytes([block[at], block[at + 1], block[at + 2], block[at + 3]])
-    });
-    ObjectTimes::at(access)
-        .with_modification(modification)
-        .with_change(change)
-        .with_birth(birth)
-}
-
-pub(super) fn encode_object_times(times: ObjectTimes) -> [u8; OBJECT_TIMES_LEN] {
-    let mut out = [0u8; OBJECT_TIMES_LEN];
-    out[0..4].copy_from_slice(&times.access().to_le_bytes());
-    out[4..8].copy_from_slice(&times.modification().to_le_bytes());
-    out[8..12].copy_from_slice(&times.change().to_le_bytes());
-    out[12..16].copy_from_slice(&times.birth().to_le_bytes());
-    out
-}
-
 /// The attribute phase change values a version 2 object header prefix stores, which
 /// `H5Pset_attr_phase_change` sets.
 ///
@@ -420,6 +339,26 @@ impl ObjectHeaderPrefix {
         };
         times + phase
     }
+}
+
+fn parse_object_times(block: [u8; OBJECT_TIMES_LEN]) -> ObjectTimes {
+    let [access, modification, change, birth] = [0, 1, 2, 3].map(|field| {
+        let at = 4 * field;
+        u32::from_le_bytes([block[at], block[at + 1], block[at + 2], block[at + 3]])
+    });
+    ObjectTimes::at(access)
+        .with_modification(modification)
+        .with_change(change)
+        .with_birth(birth)
+}
+
+pub(super) fn encode_object_times(times: ObjectTimes) -> [u8; OBJECT_TIMES_LEN] {
+    let mut out = [0u8; OBJECT_TIMES_LEN];
+    out[0..4].copy_from_slice(&times.access().to_le_bytes());
+    out[4..8].copy_from_slice(&times.modification().to_le_bytes());
+    out[8..12].copy_from_slice(&times.change().to_le_bytes());
+    out[12..16].copy_from_slice(&times.birth().to_le_bytes());
+    out
 }
 
 /// The version of a version 2 object header, from the same section as

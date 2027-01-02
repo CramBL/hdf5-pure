@@ -730,6 +730,8 @@ pub use hdf5_pure_core::FileSpaceStrategy;
 #[doc(inline)]
 pub use hdf5_pure_core::ManagedFileSpaceSettings;
 #[doc(inline)]
+pub use hdf5_pure_core::ObjectTimes;
+#[doc(inline)]
 pub use hdf5_pure_core::UserblockSize;
 #[doc(inline)]
 pub use hdf5_pure_core::ZfpRate;
