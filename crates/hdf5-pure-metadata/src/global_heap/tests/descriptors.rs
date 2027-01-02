@@ -12,8 +12,11 @@ use test_util::bytes;
 use test_util::global_heap;
 use test_util::variable_length_descriptor::Address;
 use test_util::widths::Widths;
+use test_util_io::{NonResidentBytes, ObservedReadAt};
 
-use super::super::{GlobalHeapId, GlobalHeapPayload, GlobalHeapReference};
+use super::super::{
+    CachedGlobalHeapCollection, GlobalHeapId, GlobalHeapPayload, GlobalHeapReference,
+};
 use crate::address::{AddressMap, ImageFormat};
 use crate::global_heap as crate_global_heap;
 
@@ -477,6 +480,271 @@ fn payload_resolution_reads_collection_above_four_gib_through_portable_reader() 
     );
 }
 
+#[test]
+fn cached_payload_resolution_reuses_single_collection_without_rewalking_and_falls_back_for_multiple()
+ {
+    let first_addr = RelativeAddress::new(512);
+    let first_collection = global_heap::collection(
+        &[
+            global_heap::Object::new(1, b"alpha"),
+            global_heap::Object::new(2, b"bravo"),
+        ],
+        WIDTHS,
+    );
+    let second_addr = RelativeAddress::new(512 + first_collection.len() as u64);
+    let second_collection = global_heap::collection(
+        &[
+            global_heap::Object::new(1, b"charlie"),
+            global_heap::Object::new(2, b"delta"),
+        ],
+        WIDTHS,
+    );
+    let mut file = vec![0u8; 512];
+    file.extend_from_slice(&first_collection);
+    file.extend_from_slice(&second_collection);
+
+    let source = ObservedReadAt::new(NonResidentBytes::new(&file).with_owned_metadata());
+    let format = image_format(LengthWidth::Eight, BaseAddress::ZERO);
+    let mut cache: Option<CachedGlobalHeapCollection> = None;
+
+    let first = collect_payloads_cached(
+        &source,
+        format,
+        &[descriptor_at(5, first_addr, 1)],
+        1,
+        &mut cache,
+    )
+    .unwrap();
+    assert_eq!(first, vec![payload(b"alpha")]);
+    assert_eq!(source.reads_at(first_addr.get()), 1);
+    let reads_after_first = source.read_count();
+    assert_eq!(
+        cache.as_ref().map(CachedGlobalHeapCollection::address),
+        Some(PhysicalAddress::new(first_addr.get()))
+    );
+
+    let second = collect_payloads_cached(
+        &source,
+        format,
+        &[
+            descriptor_at(0, RelativeAddress::new(0), 0),
+            descriptor_at(5, first_addr, 2),
+        ],
+        1,
+        &mut cache,
+    )
+    .unwrap();
+    assert_eq!(second, vec![GlobalHeapPayload::Null, payload(b"bravo")]);
+    assert_eq!(source.reads_at(first_addr.get()), 1);
+    assert_eq!(source.read_count(), reads_after_first + 1);
+
+    let multi = collect_payloads_cached(
+        &source,
+        format,
+        &[
+            descriptor_at(5, first_addr, 1),
+            descriptor_at(7, second_addr, 1),
+            descriptor_at(5, first_addr, 2),
+            descriptor_at(5, second_addr, 2),
+        ],
+        1,
+        &mut cache,
+    )
+    .unwrap();
+    assert_eq!(
+        multi,
+        vec![
+            payload(b"alpha"),
+            payload(b"charlie"),
+            payload(b"bravo"),
+            payload(b"delta"),
+        ]
+    );
+    assert_eq!(source.reads_at(first_addr.get()), 2);
+    assert_eq!(source.reads_at(second_addr.get()), 1);
+    assert_eq!(
+        cache.as_ref().map(CachedGlobalHeapCollection::address),
+        Some(PhysicalAddress::new(first_addr.get()))
+    );
+
+    let reads_before_third = source.read_count();
+    let third = collect_payloads_cached(
+        &source,
+        format,
+        &[descriptor_at(5, first_addr, 1)],
+        1,
+        &mut cache,
+    )
+    .unwrap();
+    assert_eq!(third, vec![payload(b"alpha")]);
+    assert_eq!(source.reads_at(first_addr.get()), 2);
+    assert_eq!(source.read_count(), reads_before_third + 1);
+
+    let replaced = collect_payloads_cached(
+        &source,
+        format,
+        &[descriptor_at(7, second_addr, 1)],
+        1,
+        &mut cache,
+    )
+    .unwrap();
+    assert_eq!(replaced, vec![payload(b"charlie")]);
+    assert_eq!(source.reads_at(second_addr.get()), 2);
+    assert_eq!(
+        cache.as_ref().map(CachedGlobalHeapCollection::address),
+        Some(PhysicalAddress::new(second_addr.get()))
+    );
+    let reads_after_replace = source.read_count();
+
+    let second_hit = collect_payloads_cached(
+        &source,
+        format,
+        &[descriptor_at(5, second_addr, 2)],
+        1,
+        &mut cache,
+    )
+    .unwrap();
+    assert_eq!(second_hit, vec![payload(b"delta")]);
+    assert_eq!(source.reads_at(second_addr.get()), 2);
+    assert_eq!(source.read_count(), reads_after_replace + 1);
+}
+
+#[test]
+fn cached_payload_resolution_caches_multiple_descriptors_in_one_collection() {
+    let collection_addr = RelativeAddress::new(COLLECTION as u64);
+    let file = collection_file(8, None, &[(1, b"alpha"), (2, b"bravo")], Patch::None);
+    let source = ObservedReadAt::new(NonResidentBytes::new(&file).with_owned_metadata());
+    let format = image_format(LengthWidth::Eight, BaseAddress::ZERO);
+    let mut cache: Option<CachedGlobalHeapCollection> = None;
+
+    let first = collect_payloads_cached(
+        &source,
+        format,
+        &[
+            descriptor_at(5, collection_addr, 1),
+            descriptor_at(5, collection_addr, 2),
+        ],
+        1,
+        &mut cache,
+    )
+    .unwrap();
+    assert_eq!(first, vec![payload(b"alpha"), payload(b"bravo")]);
+    assert_eq!(source.reads_at(collection_addr.get()), 1);
+    assert_eq!(
+        cache.as_ref().map(CachedGlobalHeapCollection::address),
+        Some(PhysicalAddress::new(collection_addr.get()))
+    );
+    let reads_after_first = source.read_count();
+
+    let second = collect_payloads_cached(
+        &source,
+        format,
+        &[
+            descriptor_at(5, collection_addr, 2),
+            descriptor_at(5, collection_addr, 1),
+        ],
+        1,
+        &mut cache,
+    )
+    .unwrap();
+    assert_eq!(second, vec![payload(b"bravo"), payload(b"alpha")]);
+    assert_eq!(source.reads_at(collection_addr.get()), 1);
+    assert_eq!(source.read_count(), reads_after_first + 2);
+}
+
+#[test]
+fn cached_payload_resolution_falls_back_on_two_distinct_collections() {
+    let first_addr = RelativeAddress::new(COLLECTION as u64);
+    let first_collection =
+        global_heap::collection(&[global_heap::Object::new(1, b"alpha")], WIDTHS);
+    let second_addr = RelativeAddress::new(COLLECTION as u64 + first_collection.len() as u64);
+    let second_collection =
+        global_heap::collection(&[global_heap::Object::new(1, b"charlie")], WIDTHS);
+    let mut file = vec![0u8; COLLECTION];
+    file.extend_from_slice(&first_collection);
+    file.extend_from_slice(&second_collection);
+
+    let format = image_format(LengthWidth::Eight, BaseAddress::ZERO);
+    let mut cache: Option<CachedGlobalHeapCollection> = None;
+
+    let payloads = collect_payloads_cached(
+        &file.as_slice(),
+        format,
+        &[
+            descriptor_at(5, first_addr, 1),
+            descriptor_at(7, second_addr, 1),
+        ],
+        1,
+        &mut cache,
+    )
+    .unwrap();
+    assert_eq!(payloads, vec![payload(b"alpha"), payload(b"charlie")]);
+    assert!(cache.is_none());
+}
+
+#[test]
+fn cached_payload_resolution_preserves_error_precedence_and_existing_cache_slot() {
+    let valid_addr = RelativeAddress::new(COLLECTION as u64);
+    let file = collection_file(8, None, &[(1, b"ok")], Patch::None);
+    let format = image_format(LengthWidth::Eight, BaseAddress::ZERO);
+    let mut cache: Option<CachedGlobalHeapCollection> = None;
+
+    let invalid_first = [
+        descriptor_at(1, RelativeAddress::undefined(OffsetWidth::Eight), 1),
+        descriptor_at(2, valid_addr, 1),
+    ];
+    assert_eq!(
+        collect_payloads_cached(&file.as_slice(), format, &invalid_first, 1, &mut cache)
+            .unwrap_err(),
+        FormatError::VlDataError("non-empty VL element has an undefined heap address".into())
+    );
+    assert!(cache.is_none());
+
+    assert_eq!(
+        collect_payloads_cached(
+            &file.as_slice(),
+            format,
+            &[descriptor_at(2, valid_addr, 1)],
+            1,
+            &mut cache,
+        )
+        .unwrap(),
+        vec![payload(b"ok")]
+    );
+    assert_eq!(
+        cache.as_ref().map(CachedGlobalHeapCollection::address),
+        Some(PhysicalAddress::new(valid_addr.get()))
+    );
+
+    assert_eq!(
+        collect_payloads_cached(
+            &file.as_slice(),
+            format,
+            &[descriptor_at(3, valid_addr, 1)],
+            1,
+            &mut cache,
+        )
+        .unwrap_err(),
+        FormatError::VlDataError("a 3-byte read exceeds global heap object size 2".into())
+    );
+
+    assert_eq!(
+        collect_payloads_cached(
+            &file.as_slice(),
+            format,
+            &[descriptor_at(1, RelativeAddress::new(0), 1)],
+            1,
+            &mut cache,
+        )
+        .unwrap_err(),
+        FormatError::InvalidGlobalHeapSignature
+    );
+    assert_eq!(
+        cache.as_ref().map(CachedGlobalHeapCollection::address),
+        Some(PhysicalAddress::new(valid_addr.get()))
+    );
+}
+
 fn address_map(base: u64) -> AddressMap {
     AddressMap::from_effective_base(BaseAddress::new(base))
 }
@@ -529,6 +797,27 @@ fn collect_payloads(
         format,
         descriptors,
         element_size,
+        |payload| {
+            payloads.push(payload);
+        },
+    )?;
+    Ok(payloads)
+}
+
+fn collect_payloads_cached(
+    source: &(impl ReadAt<PhysicalAddress> + ?Sized),
+    format: ImageFormat,
+    descriptors: &[VariableLengthDescriptor],
+    element_size: usize,
+    cache: &mut Option<CachedGlobalHeapCollection>,
+) -> Result<Vec<GlobalHeapPayload>, FormatError> {
+    let mut payloads = Vec::with_capacity(descriptors.len());
+    crate_global_heap::visit_descriptor_payloads_cached(
+        source,
+        format,
+        descriptors,
+        element_size,
+        cache,
         |payload| {
             payloads.push(payload);
         },

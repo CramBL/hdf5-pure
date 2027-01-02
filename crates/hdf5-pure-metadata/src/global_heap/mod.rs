@@ -8,13 +8,16 @@
 mod collection;
 mod resolve;
 
+pub use self::collection::CachedGlobalHeapCollection;
 pub use self::collection::GlobalHeapId;
 pub use self::collection::GlobalHeapReader;
 pub use self::collection::walk_collection;
+pub use self::resolve::GlobalHeapCollectionCache;
 pub use self::resolve::GlobalHeapObjectRef;
 pub use self::resolve::GlobalHeapPayload;
 pub use self::resolve::GlobalHeapReference;
 pub use self::resolve::visit_descriptor_payloads;
+pub use self::resolve::visit_descriptor_payloads_cached;
 
 #[cfg(test)]
 mod tests;

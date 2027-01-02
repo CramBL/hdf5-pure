@@ -282,6 +282,7 @@ impl FileInner {
                     self.sohm_table = sohm_table;
                     self.content_revision.increment_mut();
                     self.address_revision.increment_mut();
+                    self.committed_revision.increment_mut();
                     return Ok(());
                 }
                 Err(error) => {

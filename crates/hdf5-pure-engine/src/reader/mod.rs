@@ -77,7 +77,9 @@ use hdf5_pure_metadata::__private::ImageBounds;
 use hdf5_pure_metadata::__private::ImageFormat;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::OpeningMetadata;
+use hdf5_pure_metadata::__private::attribute::StoredAttribute;
 use hdf5_pure_metadata::__private::chunk_index::ChunkFiltering;
+use hdf5_pure_metadata::__private::global_heap::CachedGlobalHeapCollection;
 use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use hdf5_pure_metadata::__private::group::v1::GroupEntry;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
@@ -470,6 +472,12 @@ enum Change {
     Nothing,
 }
 
+#[derive(Clone, Copy)]
+enum LayoutMutation {
+    Committed,
+    Uncommitted,
+}
+
 /// Where an object handle's header sits, and what that answer holds as of.
 ///
 /// A handle names its object — by path, or by the address a reference gave it —
@@ -493,6 +501,7 @@ struct Resolution {
 struct Revisions {
     content: u64,
     address: u64,
+    committed: u64,
 }
 
 impl Revisions {
@@ -1121,6 +1130,8 @@ struct FileInner {
     /// one kind with no name to look itself up by — go on appending, while a
     /// commit ends it.
     address_revision: RevisionCounter,
+    /// Counts committed layout changes, closes, and SWMR refreshes.
+    committed_revision: RevisionCounter,
     /// True for a file opened with `File::open_swmr_writer`: no OS lock is held,
     /// the superblock's SWMR-write flag is raised, only immediate
     /// [`Dataset::append`] is permitted (the staged surface is refused), and the
@@ -1349,6 +1360,15 @@ impl FileInner {
         change: Change,
         f: impl FnOnce(&mut WriteEngine) -> Result<R, Error>,
     ) -> Result<R, Error> {
+        self.with_engine_mut_with_layout(change, LayoutMutation::Uncommitted, f)
+    }
+
+    fn with_engine_mut_with_layout<R>(
+        &self,
+        change: Change,
+        layout: LayoutMutation,
+        f: impl FnOnce(&mut WriteEngine) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         if self.backend_kind != BackendKind::Edit {
             return Err(Error::ReadOnly);
         }
@@ -1361,16 +1381,23 @@ impl FileInner {
             };
             let root = engine.superblock().root_group_address();
             let out = f(engine);
-            self.note(if root == engine.superblock().root_group_address() {
-                change
-            } else {
+            let root_moved = root != engine.superblock().root_group_address();
+            if matches!(layout, LayoutMutation::Committed) || root_moved {
+                self.committed_revision.increment();
+            }
+            self.note(if root_moved {
                 Change::Relocating
+            } else {
+                change
             });
             out
         })
     }
 
-    fn finalize_edit_session(&self, session: &mut WriteEngine) -> (Result<(), Error>, Change) {
+    fn finalize_edit_session(
+        &self,
+        session: &mut WriteEngine,
+    ) -> (Result<(), Error>, Change, LayoutMutation) {
         let swmr = self.swmr_write;
         let change = if swmr {
             Change::InPlace
@@ -1384,12 +1411,18 @@ impl FileInner {
             }
             session.close_session(swmr)
         })();
-        let actual_change = if root == session.superblock().root_group_address() {
-            change
-        } else {
+        let root_moved = root != session.superblock().root_group_address();
+        let actual_change = if root_moved {
             Change::Relocating
+        } else {
+            change
         };
-        (result, actual_change)
+        let layout = if !swmr || root_moved {
+            LayoutMutation::Committed
+        } else {
+            LayoutMutation::Uncommitted
+        };
+        (result, actual_change, layout)
     }
 
     fn close_strong(&self) -> Result<(), Error> {
@@ -1401,8 +1434,11 @@ impl FileInner {
             match self.close_state.status() {
                 CloseStatus::Open => {
                     if let Some(Backend::Edit(session)) = slot.as_open_mut() {
-                        let (result, change) = self.finalize_edit_session(session);
+                        let (result, change, layout) = self.finalize_edit_session(session);
                         if let Err(error) = result {
+                            if matches!(layout, LayoutMutation::Committed) {
+                                self.committed_revision.increment();
+                            }
                             self.note(change);
                             return Err(error);
                         }
@@ -1421,6 +1457,7 @@ impl FileInner {
             };
             let backend = slot.close_with(snapshot);
             self.close_state.mark_strongly_closed();
+            self.committed_revision.increment();
             self.note(Change::Relocating);
             drop(backend);
             Ok(())
@@ -1437,7 +1474,10 @@ impl FileInner {
                 return Err(Error::FileClosed);
             }
             if let Some(Backend::Edit(session)) = slot.as_open_mut() {
-                let (result, change) = self.finalize_edit_session(session);
+                let (result, change, layout) = self.finalize_edit_session(session);
+                if matches!(layout, LayoutMutation::Committed) {
+                    self.committed_revision.increment();
+                }
                 self.note(change);
                 result?;
             }
@@ -1483,11 +1523,16 @@ impl FileInner {
         self.address_revision.load()
     }
 
+    pub(super) fn committed_revision(&self) -> u64 {
+        self.committed_revision.load()
+    }
+
     /// The revisions to label a resolution that is about to be worked out with.
     fn revisions(&self) -> Revisions {
         Revisions {
             content: self.content_revision(),
             address: self.address_revision(),
+            committed: self.committed_revision(),
         }
     }
 
@@ -1548,6 +1593,7 @@ impl FileInner {
             close_state: CloseState::new(),
             content_revision: RevisionCounter::new(0),
             address_revision: RevisionCounter::new(0),
+            committed_revision: RevisionCounter::new(0),
             swmr_write,
         };
         file.sohm_table = match extension {
@@ -1824,8 +1870,39 @@ impl FileInner {
         Ok(inspection.storage)
     }
 
-    fn attr_value_of(&self, attr: &AttributeMessage) -> Result<AttrValue, Error> {
-        self.try_with_read_section(|section| section.attribute_value(attr))
+    fn decode_attribute_value(
+        &self,
+        attr: &AttributeMessage,
+        committed_revision: u64,
+        global_heap_cache: Option<&CachedState<CachedGlobalHeapCollection>>,
+    ) -> Result<AttrValue, Error> {
+        types::decode_attr_to_value(attr, self.widths.offsets, |descriptors, visit| {
+            let mut payloads = Vec::with_capacity(descriptors.len());
+            self.try_with_read_section(|section| {
+                payloads.clear();
+                if section.revisions().committed != committed_revision {
+                    return Err(Error::StaleHandle);
+                }
+                section.resolve_vlen_payloads(descriptors, global_heap_cache, |payload| {
+                    payloads.push(payload);
+                })?;
+                Ok(())
+            })
+            .map_err(|error| {
+                if let Error::Format(source) = error {
+                    Error::AttributeDecode {
+                        name: attr.name.clone(),
+                        source,
+                    }
+                } else {
+                    error
+                }
+            })?;
+            for payload in payloads {
+                visit(payload);
+            }
+            Ok(())
+        })
     }
 
     /// Returns the object-header address a *shared* header message refers to, as the message
@@ -2225,7 +2302,11 @@ impl File {
     /// unreadable message whose references cannot be screened against the same commit's deletions
     /// or relocations.
     pub fn commit(&self) -> Result<(), Error> {
-        self.with_edit_session(Change::Relocating, WriteEngine::commit)
+        self.inner.with_engine_mut_with_layout(
+            Change::Relocating,
+            LayoutMutation::Committed,
+            WriteEngine::commit,
+        )
     }
 
     /// Discards every staged edit without applying it.
@@ -3630,13 +3711,18 @@ impl fmt::Debug for Object {
 
 /// An opened HDF5 attribute on a [`Group`] or [`Dataset`].
 ///
-/// Returned by [`Group::attr`] and [`Dataset::attr`]. Holds the attribute's parsed [`Dataspace`],
-/// its resolved [`Datatype`], its stored element bytes, and a handle to the open [`File`] for
-/// reading variable-length string payloads from the global heap during [`value`](Self::value).
+/// Returned by [`Group::attr`] and [`Dataset::attr`]. Stores the attribute's name, parsed
+/// [`Dataspace`], resolved [`Datatype`], raw element bytes, optional creation-order index, and a
+/// handle to the open [`File`] for reading variable-length string payloads from the global heap
+/// during [`value`](Self::value).
 ///
-/// [`dataspace`](Self::dataspace) and [`datatype`](Self::datatype) inspect the metadata read when
-/// the attribute was opened, including for datatypes that have no [`AttrValue`] representation.
-/// [`value`](Self::value) decodes the stored element bytes on demand.
+/// [`name`](Self::name), [`dataspace`](Self::dataspace), [`datatype`](Self::datatype),
+/// [`raw_data`](Self::raw_data), and [`creation_order`](Self::creation_order) read the metadata
+/// captured when the attribute was opened, including for datatypes that have no [`AttrValue`]
+/// representation. [`value`](Self::value) decodes the stored element bytes on demand: fixed-size
+/// attributes decode in memory without reading the file, and variable-length string attributes with
+/// elements read global-heap payloads from the committed layout revision at which the handle was
+/// opened.
 ///
 /// # Examples
 ///
@@ -3649,8 +3735,11 @@ impl fmt::Debug for Object {
 /// let file = File::from_bytes(builder.finish()?)?;
 ///
 /// let attr = file.root().attr("calibration")?.unwrap();
+/// assert_eq!(attr.name(), "calibration");
 /// assert_eq!(attr.dataspace(), &Dataspace::simple(vec![3], None)?);
 /// assert_eq!(attr.datatype(), &Datatype::f64());
+/// assert_eq!(attr.raw_data().len(), 24);
+/// assert_eq!(attr.creation_order(), None);
 /// assert_eq!(attr.value()?, AttrValue::F64Array(vec![0.1, 0.2, 0.3]));
 /// # Ok::<(), hdf5_pure_engine::Error>(())
 /// ```
@@ -3658,11 +3747,34 @@ impl fmt::Debug for Object {
 pub struct Attribute {
     file: Shared<FileInner>,
     message: AttributeMessage,
+    creation_order: Option<u16>,
+    committed_revision: u64,
+    global_heap_cache: Option<Shared<CachedState<CachedGlobalHeapCollection>>>,
 }
 
 impl Attribute {
-    fn new(file: Shared<FileInner>, message: AttributeMessage) -> Self {
-        Self { file, message }
+    fn new(file: Shared<FileInner>, stored: StoredAttribute, committed_revision: u64) -> Self {
+        Self::with_global_heap_cache(file, stored, committed_revision, None)
+    }
+
+    fn with_global_heap_cache(
+        file: Shared<FileInner>,
+        stored: StoredAttribute,
+        committed_revision: u64,
+        global_heap_cache: Option<Shared<CachedState<CachedGlobalHeapCollection>>>,
+    ) -> Self {
+        Self {
+            file,
+            message: stored.message,
+            creation_order: stored.creation_index,
+            committed_revision,
+            global_heap_cache,
+        }
+    }
+
+    /// Returns the attribute's name.
+    pub fn name(&self) -> &str {
+        &self.message.name
     }
 
     /// Returns the attribute's stored [`Dataspace`].
@@ -3681,11 +3793,49 @@ impl Attribute {
         &self.message.datatype
     }
 
+    /// Returns the attribute's stored element bytes in on-disk encoding.
+    ///
+    /// The slice holds the Data field of the Attribute message, defined in "The Attribute Message"
+    /// of the [format specification, version 4.0][spec], matching [`datatype`](Self::datatype) and
+    /// [`dataspace`](Self::dataspace) even when the datatype has no [`AttrValue`] representation.
+    /// For variable-length datatypes, these bytes are the global-heap descriptors, and
+    /// [`value`](Self::value) reads the referenced payloads for variable-length string attributes
+    /// with elements.
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attribute
+    pub fn raw_data(&self) -> &[u8] {
+        &self.message.raw_data
+    }
+
+    /// Returns the attribute's creation-order index, if creation order is tracked on the object.
+    ///
+    /// Returns `None` on version 1 object headers and on objects whose attribute creation order is
+    /// [`CreationOrder::Untracked`]. Compact attributes store this index in the version 2
+    /// object-header message record, defined in "Version 2 Data Object Header Prefix" of the
+    /// [format specification, version 4.0][spec], and dense attributes store it in the
+    /// attribute name-index B-tree record. libhdf5 reports this index in `H5A_info_t::corder`
+    /// when `corder_valid` is true (`H5Aget_info`).
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
+    pub fn creation_order(&self) -> Option<u16> {
+        self.creation_order
+    }
+
     /// Decodes the attribute's stored bytes into an [`AttrValue`].
     ///
-    /// Resolves variable-length string payloads from the file's global heap when needed.
+    /// Non-variable-length attributes and variable-length attributes with zero elements decode
+    /// from the attribute's in-memory bytes without reading the file or taking a session lock.
+    /// Variable-length string attributes with elements read referenced global-heap payloads from
+    /// the open [`File`] at the committed revision recorded when this handle was opened.
     ///
     /// # Errors
+    ///
+    /// Returns [`Error::FileClosed`] if the file was closed with [`File::close`].
+    ///
+    /// Returns [`Error::StaleHandle`] if the attribute has variable-length string elements and a
+    /// [`File::commit`] or a committing [`File::close_weak`] ran after this handle was opened.
+    /// Staged edits, [`File::discard_staged_edits`], [`File::sync`], and immediate
+    /// [`Dataset::append`] keep earlier variable-length attribute handles valid.
     ///
     /// Returns [`Error::AttributeDatatypeUnsupported`] if the attribute's datatype has no
     /// [`AttrValue`] representation, such as a compound, an opaque type, a fixed-point type wider
@@ -3696,7 +3846,14 @@ impl Attribute {
     /// referenced global-heap payload fails. The error identifies the attribute and retains the
     /// original [`FormatError`], also available through [`core::error::Error::source`].
     pub fn value(&self) -> Result<AttrValue, Error> {
-        self.file.attr_value_of(&self.message)
+        if self.file.is_read_closed() {
+            return Err(Error::FileClosed);
+        }
+        self.file.decode_attribute_value(
+            &self.message,
+            self.committed_revision,
+            self.global_heap_cache.as_deref(),
+        )
     }
 }
 
@@ -4407,6 +4564,34 @@ impl Group {
         })
     }
 
+    /// Returns the attribute creation-order policy from the group's stored metadata.
+    ///
+    /// Returns [`CreationOrder::Untracked`] for a version 1 object header, and reads the policy
+    /// from the version 2 object header prefix flags and any Attribute Info message otherwise.
+    /// libhdf5 reports these flags through `H5Pget_attr_creation_order`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] for a staged group before [`File::commit`],
+    /// [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] for an invalidated handle reached by reference,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotAGroup`] if the resolved object is not a group.
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::DuplicateAttributeInfo`] for repeated
+    /// Attribute Info messages, [`FormatError::AttributeCreationOrderIndexedWithoutTracking`] or
+    /// [`FormatError::AttributeCreationOrderMetadataMismatch`] for inconsistent object-header and
+    /// Attribute Info flags, or another [`FormatError`] variant for malformed metadata or a source
+    /// read failure. Path resolution errors are propagated.
+    pub fn attribute_creation_order(&self) -> Result<CreationOrder, Error> {
+        self.with_header(|section, header| {
+            if !header.is_group() {
+                return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
+            }
+            section.messages(header).attribute_creation_order()
+        })
+    }
+
     /// Returns the direct link `name` in this group, or [`None`] if absent.
     ///
     /// Accepts a single link-name component, without `'/'`, and inspects the group's link metadata
@@ -4942,9 +5127,10 @@ impl Group {
     /// Opens the attribute named `name` on this group, or returns `None` if absent.
     ///
     /// Searches compact and dense attribute storage for `name` without decoding unrelated
-    /// attributes. Returns an [`Attribute`] handle whose [`Attribute::dataspace`],
-    /// [`Attribute::datatype`], and [`Attribute::value`] methods inspect the attribute, including
-    /// when its datatype has no [`AttrValue`] representation.
+    /// attributes. Returns an [`Attribute`] handle whose [`Attribute::name`],
+    /// [`Attribute::dataspace`], [`Attribute::datatype`], [`Attribute::raw_data`],
+    /// [`Attribute::creation_order`], and [`Attribute::value`] methods inspect the attribute,
+    /// including when its datatype has no [`AttrValue`] representation.
     ///
     /// # Errors
     ///
@@ -4954,8 +5140,15 @@ impl Group {
     /// metadata, searching attribute storage, or parsing the matched attribute message.
     pub fn attr(&self, name: &str) -> Result<Option<Attribute>, Error> {
         Ok(self
-            .with_header(|section, header| Ok(section.find_attribute(header, name)?))?
-            .map(|message| Attribute::new(Shared::clone(&self.file), message)))
+            .with_header(|section, header| {
+                let committed = section.revisions().committed;
+                Ok(section
+                    .find_attribute(header, name)?
+                    .map(|stored| (stored, committed)))
+            })?
+            .map(|(stored, committed)| {
+                Attribute::new(Shared::clone(&self.file), stored, committed)
+            }))
     }
 
     /// The exact on-disk [`Datatype`] of every attribute on this group, keyed by
@@ -8569,12 +8762,40 @@ impl Dataset {
         self.with_state(|section, state| section.attribute_values(&state.header))
     }
 
+    /// Returns the attribute creation-order policy from the dataset's stored metadata.
+    ///
+    /// Returns [`CreationOrder::Untracked`] for a version 1 object header, and reads the policy
+    /// from the version 2 object header prefix flags and any Attribute Info message otherwise.
+    /// libhdf5 reports these flags through `H5Pget_attr_creation_order`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] for a staged dataset before [`File::commit`],
+    /// [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] for an invalidated handle reached by reference,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotADataset`] if the resolved object is not a dataset.
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::DuplicateAttributeInfo`] for repeated
+    /// Attribute Info messages, [`FormatError::AttributeCreationOrderIndexedWithoutTracking`] or
+    /// [`FormatError::AttributeCreationOrderMetadataMismatch`] for inconsistent object-header and
+    /// Attribute Info flags, or another [`FormatError`] variant for malformed metadata or a source
+    /// read failure. Path resolution errors are propagated.
+    pub fn attribute_creation_order(&self) -> Result<CreationOrder, Error> {
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "method item fixes the DatasetMessages lifetime and fails the higher-ranked bound"
+        )]
+        self.with_messages(|messages| messages.attribute_creation_order())
+    }
+
     /// Opens the attribute named `name` on this dataset, or returns `None` if absent.
     ///
     /// Searches compact and dense attribute storage for `name` without decoding unrelated
-    /// attributes. Returns an [`Attribute`] handle whose [`Attribute::dataspace`],
-    /// [`Attribute::datatype`], and [`Attribute::value`] methods inspect the attribute, including
-    /// when its datatype has no [`AttrValue`] representation.
+    /// attributes. Returns an [`Attribute`] handle whose [`Attribute::name`],
+    /// [`Attribute::dataspace`], [`Attribute::datatype`], [`Attribute::raw_data`],
+    /// [`Attribute::creation_order`], and [`Attribute::value`] methods inspect the attribute,
+    /// including when its datatype has no [`AttrValue`] representation.
     ///
     /// # Errors
     ///
@@ -8584,8 +8805,15 @@ impl Dataset {
     /// metadata, searching attribute storage, or parsing the matched attribute message.
     pub fn attr(&self, name: &str) -> Result<Option<Attribute>, Error> {
         Ok(self
-            .with_state(|section, state| Ok(section.find_attribute(&state.header, name)?))?
-            .map(|message| Attribute::new(Shared::clone(&self.file), message)))
+            .with_state(|section, state| {
+                let committed = section.revisions().committed;
+                Ok(section
+                    .find_attribute(&state.header, name)?
+                    .map(|stored| (stored, committed)))
+            })?
+            .map(|(stored, committed)| {
+                Attribute::new(Shared::clone(&self.file), stored, committed)
+            }))
     }
 
     /// The exact on-disk [`Datatype`] of every attribute on this dataset, keyed
@@ -9474,7 +9702,7 @@ impl Dataset {
             let Some(attr) = section.find_attribute(&state.header, ATTR_SHA256)? else {
                 return Ok(None);
             };
-            let value = match section.attribute_value(&attr) {
+            let value = match section.attribute_value(&attr.message) {
                 Ok(value) => value,
                 Err(Error::AttributeDatatypeUnsupported { .. }) => return Ok(None),
                 Err(error) => return Err(error),

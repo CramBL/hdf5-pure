@@ -124,13 +124,13 @@ pub enum Error {
     /// error. A handle onto a discarded creation keeps returning it after another object is
     /// created at its path. Open the path again to reach what is there.
     CreationDiscarded(String),
-    /// The group does not track link creation order.
+    /// The object does not track creation order.
     ///
     /// [`Group::links_in_order`](crate::Group::links_in_order) returns this variant for
     /// [`IterationOrder::CreationOrder`](hdf5_pure_core::IterationOrder::CreationOrder) on version
-    /// 1 symbol-table groups and on groups whose [`CreationOrder`](crate::CreationOrder) policy is
-    /// [`CreationOrder::Untracked`](crate::CreationOrder::Untracked). The payload is the group's
-    /// path, or empty when the handle was opened by object reference.
+    /// 1 symbol-table groups and on groups whose link [`CreationOrder`](crate::CreationOrder)
+    /// policy is [`CreationOrder::Untracked`](crate::CreationOrder::Untracked). The payload is the
+    /// object's path, or empty when the handle was opened by object reference.
     CreationOrderNotTracked(String),
     /// A physical bounds, overlap, or truncation conflict reported through [`EditStorageConflict`].
     ///
@@ -339,18 +339,26 @@ pub enum Error {
     /// static rank (e.g. `read_array::<_, Ix2>`) did not match the dataset's
     /// runtime rank. Only constructed when the `ndarray` feature is enabled.
     Shape(String),
-    /// A `Dataset` / `Group` handle reached by object
-    /// reference (`Dataset::dereference`) was used after the file
-    /// changed under it.
+    /// A handle is no longer valid after the file changed under it.
     ///
-    /// Such a handle stores only the object-header address the reference gave
-    /// it, and a commit can delete an object or relocate an undersized header,
-    /// leaving no path to look the object up by. Every handle opened by path
-    /// resolves its path again instead and never reports this. Dereference again from
-    /// a fresh read to get a handle onto the current file.
+    /// Two handles return this error:
     ///
-    /// Immediate `Dataset::append` and `File::sync` keep the handle valid.
-    /// Staging a commit edit, calling `File::commit`, or closing the file ends it.
+    /// - A [`Dataset`](crate::Dataset) or [`Group`](crate::Group) handle reached by object
+    ///   reference ([`Dataset::dereference`](crate::Dataset::dereference)) stores only an
+    ///   object-header address with no path to resolve again. Immediate
+    ///   [`Dataset::append`](crate::Dataset::append) and [`File::sync`](crate::File::sync) keep
+    ///   the handle valid. Staging an edit, calling [`File::commit`](crate::File::commit), or
+    ///   calling a committing [`File::close_weak`](crate::File::close_weak) invalidates it.
+    ///   Dereference again to obtain a current handle.
+    /// - An [`Attribute`](crate::Attribute) handle reading variable-length string payloads in
+    ///   [`Attribute::value`](crate::Attribute::value) checks the committed layout revision at
+    ///   which it was opened, because global-heap collections can move or be reclaimed on commit.
+    ///   Staged edits, [`File::discard_staged_edits`](crate::File::discard_staged_edits),
+    ///   [`File::sync`](crate::File::sync), and immediate
+    ///   [`Dataset::append`](crate::Dataset::append) keep the handle valid.
+    ///   [`File::commit`](crate::File::commit) and a committing
+    ///   [`File::close_weak`](crate::File::close_weak) invalidate it. Re-open the attribute to
+    ///   decode its value.
     StaleHandle,
     /// The file or dataset is not a supported target for the SWMR append writer
     /// (such as a userblock, persisted free space, non-persistent PAGE allocation, a superblock
@@ -487,9 +495,8 @@ impl fmt::Display for Error {
             ),
             Self::StaleHandle => write!(
                 f,
-                "this handle was reached by object reference and the file has changed since; it \
-                 has no path to re-resolve\n\
-                 HINT: dereference again"
+                "this handle is stale because the file changed after it was opened\n\
+                 HINT: open the attribute or dereference the object again"
             ),
             Self::OverlappingFreeSections {
                 address,
@@ -521,7 +528,7 @@ impl fmt::Display for Error {
                  HINT: open the path again to see what is there now"
             ),
             Self::CreationOrderNotTracked(path) => {
-                write!(f, "link creation order is not tracked for group {path:?}")
+                write!(f, "creation order is not tracked for {path:?}")
             }
             Self::IteratorInvalidated => write!(
                 f,
@@ -1032,9 +1039,8 @@ mod tests {
     )]
     #[case::stale_handle(
         Error::StaleHandle,
-        "this handle was reached by object reference and the file has changed since; it has no \
-         path to re-resolve\n\
-         HINT: dereference again"
+        "this handle is stale because the file changed after it was opened\n\
+         HINT: open the attribute or dereference the object again"
     )]
     #[case::swmr_staged_unsupported(
         Error::SwmrStagedUnsupported,
@@ -1157,7 +1163,7 @@ mod tests {
         let untracked = Error::CreationOrderNotTracked("group/sub\nname".into());
         assert_eq!(
             untracked.to_string(),
-            "link creation order is not tracked for group \"group/sub\\nname\""
+            "creation order is not tracked for \"group/sub\\nname\""
         );
         assert!(CoreError::source(&untracked).is_none());
 

@@ -102,6 +102,12 @@ impl Header {
     }
 
     #[must_use]
+    pub fn huge_object_btree_address(mut self, address: u64) -> Self {
+        self.huge_object_btree_address = Some(address);
+        self
+    }
+
+    #[must_use]
     pub fn managed_space(mut self, bytes: u64) -> Self {
         self.managed_space = bytes;
         self
@@ -291,6 +297,25 @@ impl Header {
         assert!(
             id.len() <= usize::from(self.heap_id_len),
             "managed ID requires {} bytes but heap_id_len is {}",
+            id.len(),
+            self.heap_id_len
+        );
+        id.resize(usize::from(self.heap_id_len), 0);
+        id
+    }
+
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "this unpublished test helper is called only by workspace tests"
+    )]
+    pub fn encode_direct_huge_id(&self, address: u64, length: u64, widths: Widths) -> Vec<u8> {
+        let mut id = Vec::with_capacity(usize::from(self.heap_id_len));
+        id.push(HUGE_ID);
+        bytes::push_uint(&mut id, address, widths.offset);
+        bytes::push_uint(&mut id, length, widths.length);
+        assert!(
+            id.len() <= usize::from(self.heap_id_len),
+            "direct huge ID requires {} bytes but heap_id_len is {}",
             id.len(),
             self.heap_id_len
         );
@@ -1161,6 +1186,10 @@ const FILTER_MASK_LEN: usize = 4;
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
 const MANAGED_ID: u8 = 0;
+
+// "Fractal Heap" of the format specification, version 4.0, encodes version 0 huge-object ID type
+// 1 in bits 4 and 5.
+const HUGE_ID: u8 = 0x10;
 
 // "Fractal Heap" of the format specification, version 4.0, defines the normal width limit,
 // four length bits in the first byte, eight more in the extended form, and type 2 in bits 4 and 5.

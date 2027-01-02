@@ -11,6 +11,9 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Breaking changes
 
+- `Attribute::value` rejects earlier variable-length string attribute handles with elements using
+  `Error::StaleHandle` after a commit or a committing `File::close_weak`
+  ([#1849](https://github.com/hdf5-pure/hdf5-pure/pull/1849)).
 - `MetadataBytes::into_vec`, `AttrValue::to_i64s`, and the other allocating `AttrValue` numeric
   accessors are now fallible and report allocation failures as errors
   ([#1833](https://github.com/hdf5-pure/hdf5-pure/pull/1833)).
@@ -27,6 +30,11 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Added
 
+- `Attribute::raw_data` and the matching name and creation-order accessors inspect an opened
+  attribute's stored bytes, name, and creation-order index
+  ([#1849](https://github.com/hdf5-pure/hdf5-pure/pull/1849)).
+- `Group::attribute_creation_order` and the matching dataset method inspect attribute
+  creation-order policies ([#1849](https://github.com/hdf5-pure/hdf5-pure/pull/1849)).
 - `Group::commit_datatype` and the matching staged-group, committed-attribute, and dataset-creation
   methods stage committed datatypes and reference them from attributes and new datasets when editing
   HDF5 files ([#1836](https://github.com/hdf5-pure/hdf5-pure/pull/1836)).

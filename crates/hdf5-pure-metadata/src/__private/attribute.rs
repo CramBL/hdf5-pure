@@ -1,6 +1,8 @@
 //! Compact and dense attribute reading, decoding, and storage inspection.
 
 pub use crate::attribute::AttributeCollectionError;
+pub use crate::attribute::DenseAttributeCursor;
+pub use crate::attribute::DenseAttributeOrder;
 pub use crate::attribute::InspectedAttributeCollection;
 pub use crate::attribute::StoredAttribute;
 pub use crate::attribute::collect_dense_attribute_index_storage_extents;

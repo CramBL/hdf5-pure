@@ -12,7 +12,7 @@ use hdf5_pure_core::{
 };
 use rstest::rstest;
 
-use crate::attr::decode::{self, DecodedAttrValue, VlenStringShape};
+use crate::attr::decode::{self, AttrValueDecodeError, DecodedAttrValue, VlenStringShape};
 
 #[rstest]
 #[case::signed_scalar(Datatype::FixedPoint(FixedPointType::i16()), vec![], 2, 0)]
@@ -30,7 +30,7 @@ fn supported_decoding_errors_keep_their_original_fields(
     #[case] expected: usize,
     #[case] actual: usize,
 ) {
-    let error = decode::decode_stored_attr_value(
+    let error = decode::decode_stored_attr_value::<()>(
         &datatype,
         &Dataspace::scalar(),
         &raw,
@@ -38,7 +38,10 @@ fn supported_decoding_errors_keep_their_original_fields(
         |_, _| panic!("unexpected variable-length payload resolution"),
     )
     .unwrap_err();
-    assert_eq!(error, FormatError::DataSizeMismatch { expected, actual });
+    assert_eq!(
+        error,
+        AttrValueDecodeError::Format(FormatError::DataSizeMismatch { expected, actual })
+    );
 }
 
 #[test]
@@ -46,7 +49,7 @@ fn a_truncated_variable_length_descriptor_reports_its_required_extent() {
     let datatype = Datatype::VariableLength(VariableLengthType::String(
         VariableLengthStringType::new(StringPadding::NullTerminate, CharacterSet::Utf8),
     ));
-    let error = decode::decode_stored_attr_value(
+    let error = decode::decode_stored_attr_value::<()>(
         &datatype,
         &Dataspace::scalar(),
         &[0; 15],
@@ -56,10 +59,10 @@ fn a_truncated_variable_length_descriptor_reports_its_required_extent() {
     .unwrap_err();
     assert_eq!(
         error,
-        FormatError::UnexpectedEof {
+        AttrValueDecodeError::Format(FormatError::UnexpectedEof {
             expected: 16,
             available: 15,
-        }
+        })
     );
 }
 
@@ -83,9 +86,13 @@ fn empty_arrays_remain_decoded_values(
     };
     let dataspace = Dataspace::new(space, dims, None).unwrap();
     assert_eq!(
-        decode::decode_stored_attr_value(&datatype, &dataspace, &[], OffsetWidth::Eight, |_, _| {
-            panic!("empty array must not resolve variable-length payloads")
-        })
+        decode::decode_stored_attr_value::<()>(
+            &datatype,
+            &dataspace,
+            &[],
+            OffsetWidth::Eight,
+            |_, _| panic!("empty array must not resolve variable-length payloads"),
+        )
         .unwrap(),
         DecodedAttrValue::Value(value)
     );
@@ -188,7 +195,7 @@ fn empty_arrays_remain_decoded_values(
 )))]
 fn unsupported_representations_are_distinct_from_decoding_errors(#[case] datatype: Datatype) {
     assert_eq!(
-        decode::decode_stored_attr_value(
+        decode::decode_stored_attr_value::<()>(
             &datatype,
             &Dataspace::scalar(),
             &[0; 16],
@@ -213,7 +220,7 @@ fn supported_ieee_float_layouts_with_vax_byte_order_return_decoding_errors(
     #[case] datatype: Datatype,
     #[case] raw: Vec<u8>,
 ) {
-    let error = decode::decode_stored_attr_value(
+    let error = decode::decode_stored_attr_value::<()>(
         &datatype,
         &Dataspace::scalar(),
         &raw,
@@ -221,7 +228,10 @@ fn supported_ieee_float_layouts_with_vax_byte_order_return_decoding_errors(
         |_, _| panic!("unexpected variable-length payload resolution"),
     )
     .unwrap_err();
-    assert_eq!(error, FormatError::UnsupportedVaxByteOrder);
+    assert_eq!(
+        error,
+        AttrValueDecodeError::Format(FormatError::UnsupportedVaxByteOrder)
+    );
 }
 
 #[rstest]
@@ -448,7 +458,7 @@ fn decode_raw(datatype: &Datatype, raw_data: &[u8], dimensions: Vec<u64>) -> Opt
     } else {
         Dataspace::simple(dimensions, None).unwrap()
     };
-    match decode::decode_stored_attr_value(
+    match decode::decode_stored_attr_value::<()>(
         datatype,
         &dataspace,
         raw_data,

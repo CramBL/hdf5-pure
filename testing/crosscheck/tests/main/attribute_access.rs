@@ -5,9 +5,9 @@ use alloc::ffi::CString;
 use core::num::NonZeroU32;
 
 use hdf5_pure::{
-    AttrValue, Attribute, CompoundMember, CompoundType, Dataspace, DataspaceType, Datatype,
-    DatatypeByteOrder, DatatypeMemberName, Error, File, FixedPointType, FloatingPointType,
-    MantissaNormalization, MaxExtent, OpaqueType,
+    AttrValue, Attribute, CompoundMember, CompoundType, CreationOrder, Dataspace, DataspaceType,
+    Datatype, DatatypeByteOrder, DatatypeMemberName, Error, File, FixedPointType,
+    FloatingPointType, MantissaNormalization, MaxExtent, OpaqueType,
 };
 use hdf5_pure_format::__private as format_private;
 use libhdf5::Datatype as CDatatype;
@@ -16,6 +16,7 @@ use libhdf5::Location;
 use libhdf5::datatype::{
     ByteOrder, CompoundMember as NativeCompoundMember, FloatLayout, Normalization,
 };
+use libhdf5::plist::group_create::AttrCreationOrder;
 use libhdf5_sys::h5a;
 use libhdf5_sys::h5t;
 use rstest::rstest;
@@ -519,6 +520,115 @@ fn libhdf5_unsupported_float_compound_and_opaque_attributes_are_omitted_and_insp
     let healthy = open_attr(&file, dataset, "healthy").unwrap().unwrap();
     assert_eq!(healthy.value().unwrap(), AttrValue::F64(12.5));
     drop(healthy);
+    file.close().unwrap();
+    dir.close().unwrap();
+}
+
+#[rstest]
+#[case::untracked_compact(CreationOrder::Untracked, false)]
+#[case::untracked_dense(CreationOrder::Untracked, true)]
+#[case::tracked_compact(CreationOrder::Tracked, false)]
+#[case::tracked_dense(CreationOrder::Tracked, true)]
+#[case::indexed_compact(CreationOrder::Indexed, false)]
+#[case::indexed_dense(CreationOrder::Indexed, true)]
+fn libhdf5_attribute_creation_order_policy_and_indices_match(
+    #[case] expected_order: CreationOrder,
+    #[case] dense: bool,
+    #[values(ReadBackend::Bytes, ReadBackend::Source)] backend: ReadBackend,
+    #[values(false, true)] dataset: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("attr_creation_order.h5");
+    let names = ["zeta", "alpha", "mu", "beta", "omega"];
+
+    {
+        let native = file::libhdf5_create_v18(&path);
+        let group = native
+            .create_group_builder()
+            .with_gcpl(|properties| {
+                let properties = if dense {
+                    properties.attr_phase_change(0, 0)
+                } else {
+                    properties
+                };
+                match expected_order {
+                    CreationOrder::Untracked => properties,
+                    CreationOrder::Tracked => {
+                        properties.attr_creation_order(AttrCreationOrder::Tracked)
+                    }
+                    CreationOrder::Indexed => {
+                        properties.attr_creation_order(AttrCreationOrder::Indexed)
+                    }
+                }
+            })
+            .create("g")
+            .unwrap();
+        let ds = native
+            .new_dataset::<i32>()
+            .with_dcpl(|properties| {
+                let properties = if dense {
+                    properties.attr_phase_change(0, 0)
+                } else {
+                    properties
+                };
+                match expected_order {
+                    CreationOrder::Untracked => properties,
+                    CreationOrder::Tracked => {
+                        properties.attr_creation_order(AttrCreationOrder::Tracked)
+                    }
+                    CreationOrder::Indexed => {
+                        properties.attr_creation_order(AttrCreationOrder::Indexed)
+                    }
+                }
+            })
+            .shape([1])
+            .create("d")
+            .unwrap();
+        ds.write_raw(&[1]).unwrap();
+
+        for target in [&*group, &*ds] {
+            for (index, name) in names.iter().enumerate() {
+                target
+                    .new_attr::<i32>()
+                    .shape(())
+                    .create(*name)
+                    .unwrap()
+                    .write_scalar(&(i32::try_from(index).unwrap()))
+                    .unwrap();
+            }
+        }
+        drop(ds);
+        drop(group);
+        native.close().unwrap();
+    }
+
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(bytes.windows(4).any(|window| window == b"FRHP"), dense);
+
+    let file = backend.open_image(bytes).unwrap();
+    let reported_order = if dataset {
+        file.dataset("d")
+            .unwrap()
+            .attribute_creation_order()
+            .unwrap()
+    } else {
+        file.group("g").unwrap().attribute_creation_order().unwrap()
+    };
+    assert_eq!(reported_order, expected_order);
+
+    for (index, name) in names.iter().enumerate() {
+        let attr = open_attr(&file, dataset, name).unwrap().unwrap();
+        assert_eq!(attr.name(), *name);
+        let expected_value = i32::try_from(index).unwrap();
+        assert_eq!(attr.raw_data(), &expected_value.to_ne_bytes());
+        assert_eq!(attr.value().unwrap(), AttrValue::I32(expected_value));
+        let expected_index = match expected_order {
+            CreationOrder::Untracked => None,
+            CreationOrder::Tracked | CreationOrder::Indexed => Some(u16::try_from(index).unwrap()),
+        };
+        assert_eq!(attr.creation_order(), expected_index);
+    }
+
     file.close().unwrap();
     dir.close().unwrap();
 }

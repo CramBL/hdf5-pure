@@ -40,6 +40,34 @@ pub enum FormatError {
         /// The reason the capacity reservation failed.
         source: TryReserveError,
     },
+    /// An Attribute Info message enables creation-order indexing without tracking creation order.
+    ///
+    /// Bit 1 of the Attribute Info flags requires bit 0 to be set. Both flags are defined in "The
+    /// Attribute Info Message" of the [format specification, version 4.0][spec].
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
+    AttributeCreationOrderIndexedWithoutTracking,
+    /// An object header stores attribute creation-order flags that differ from those in its
+    /// Attribute Info message.
+    ///
+    /// Both the version 2 object header flags (bits 2 and 3), in "Version 2 Data Object Header
+    /// Prefix" of the [format specification, version 4.0][hdr], and the Attribute Info flags
+    /// (bits 0 and 1), in "The Attribute Info Message" of the [same version][info], record
+    /// tracking and indexing state.
+    ///
+    /// [hdr]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
+    /// [info]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
+    AttributeCreationOrderMetadataMismatch,
+    /// A dense attribute record stores a creation order above [`u16::MAX`].
+    ///
+    /// Type 8 and type 9 version 2 B-tree records store a 4-byte creation order, defined in
+    /// "Version 2 B-trees" of the [format specification, version 4.0][btree]. Object-header
+    /// creation indexes are 2 bytes wide, defined in "Version 2 Data Object Header Prefix" of the
+    /// [same version][hdr]. Contains the stored 4-byte creation order.
+    ///
+    /// [btree]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
+    /// [hdr]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
+    AttributeCreationOrderOutOfRange(u32),
     /// An attribute's name, datatype, or dataspace exceeds its 2-byte length
     /// field in the attribute message. The bound applies to the attribute's
     /// description. Attribute data may be stored in dense storage as a
@@ -342,6 +370,13 @@ pub enum FormatError {
     DenseLinkStorageTooLarge,
     /// An attribute set contains the same creation index more than once.
     DuplicateAttributeCreationIndex(u32),
+    /// An object header contains more than one Attribute Info message.
+    ///
+    /// "The Attribute Info Message" of the [format specification, version 4.0][spec] specifies
+    /// that an object header may contain at most one Attribute Info message.
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
+    DuplicateAttributeInfo,
     /// An attribute set contains the same name more than once.
     DuplicateAttributeName(String),
     /// A compound datatype contains the same field name more than once.
@@ -1471,6 +1506,32 @@ pub enum FormatError {
         /// The physical address of the first byte past the collection.
         collection_end: u64,
     },
+    /// An Attribute message record in an object tracking creation order omits its creation index.
+    ///
+    /// In a version 2 object header with flag bit 2 set, each header message record stores a
+    /// `Creation Order` field, defined in "Version 2 Data Object Header Prefix" of the [format
+    /// specification, version 4.0][spec].
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
+    MissingAttributeCreationOrder,
+    /// A dense object's Attribute Info message does not store a version 2 B-tree attribute
+    /// creation-order index address.
+    ///
+    /// The Attribute Info message either omits creation-order indexing or stores the undefined
+    /// address in its "Attribute Creation Order v2 B-tree Address" field, defined in "The
+    /// Attribute Info Message" of the [format specification, version 4.0][spec].
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
+    MissingDenseAttributeCreationOrderIndex,
+    /// A dense object's Attribute Info message does not store a version 2 B-tree attribute name
+    /// index address.
+    ///
+    /// The Attribute Info message stores the undefined address in its "Attribute Name v2 B-tree
+    /// Address" field, defined in "The Attribute Info Message" of the [format specification,
+    /// version 4.0][spec].
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
+    MissingDenseAttributeNameIndex,
     /// A dense group's Link Info message does not store a version 2 B-tree link creation-order
     /// index address.
     ///
@@ -2088,6 +2149,24 @@ impl fmt::Display for FormatError {
                 f,
                 "truncated file: recorded EOF is {expected_eof}, physical length is {actual_len}"
             ),
+            Self::MissingAttributeCreationOrder => {
+                write!(
+                    f,
+                    "attribute in an object tracking creation order has no creation order"
+                )
+            }
+            Self::MissingDenseAttributeCreationOrderIndex => {
+                write!(
+                    f,
+                    "Attribute Info message for dense attributes has no version 2 B-tree attribute creation-order index address"
+                )
+            }
+            Self::MissingDenseAttributeNameIndex => {
+                write!(
+                    f,
+                    "Attribute Info message for dense attributes has no version 2 B-tree attribute name index address"
+                )
+            }
             Self::MissingDenseLinkCreationOrderIndex => {
                 write!(
                     f,
@@ -3638,9 +3717,29 @@ impl fmt::Display for FormatError {
             Self::DenseLinkStorageTooLarge => {
                 write!(f, "group links exceed the dense storage address space")
             }
+            Self::AttributeCreationOrderIndexedWithoutTracking => {
+                write!(
+                    f,
+                    "Attribute Info message enables creation-order indexing without tracking"
+                )
+            }
+            Self::AttributeCreationOrderMetadataMismatch => {
+                write!(
+                    f,
+                    "object header attribute creation-order flags disagree with Attribute Info message"
+                )
+            }
+            Self::AttributeCreationOrderOutOfRange(order) => {
+                write!(
+                    f,
+                    "dense attribute creation order {order} exceeds maximum {}",
+                    u16::MAX
+                )
+            }
             Self::DuplicateAttributeCreationIndex(index) => {
                 write!(f, "duplicate attribute creation index {index}")
             }
+            Self::DuplicateAttributeInfo => write!(f, "duplicate Attribute Info message"),
             Self::DuplicateAttributeName(name) => write!(f, "duplicate attribute name {name:?}"),
             Self::InvalidAscii { index, byte } => {
                 write!(f, "non-ASCII byte {byte:#04x} at byte offset {index}")
@@ -3780,6 +3879,9 @@ impl Error for FormatError {
             )]
             Self::AddressBelowBase { .. }
             | Self::AddressTooLarge { .. }
+            | Self::AttributeCreationOrderIndexedWithoutTracking
+            | Self::AttributeCreationOrderMetadataMismatch
+            | Self::AttributeCreationOrderOutOfRange(..)
             | Self::AttributeFieldTooLong { .. }
             | Self::AttributeMessageTooLarge { .. }
             | Self::AttributeVersionTooOld { .. }
@@ -3830,6 +3932,7 @@ impl Error for FormatError {
             | Self::DenseLinkObjectTooLarge { .. }
             | Self::DenseLinkStorageTooLarge
             | Self::DuplicateAttributeCreationIndex(..)
+            | Self::DuplicateAttributeInfo
             | Self::DuplicateAttributeName(..)
             | Self::DuplicateCompoundField(..)
             | Self::DuplicateEnumMemberName(..)
@@ -4044,6 +4147,9 @@ impl Error for FormatError {
             | Self::LogicalDataSizeMismatch { .. }
             | Self::LogicalShapeDataMismatch { .. }
             | Self::MisplacedGlobalHeapFreeSpace { .. }
+            | Self::MissingAttributeCreationOrder
+            | Self::MissingDenseAttributeCreationOrderIndex
+            | Self::MissingDenseAttributeNameIndex
             | Self::MissingDenseLinkCreationOrderIndex
             | Self::MissingDenseLinkNameIndex
             | Self::MissingFractalHeapBlock { .. }

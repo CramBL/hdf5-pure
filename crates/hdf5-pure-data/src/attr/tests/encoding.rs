@@ -11,7 +11,7 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 use rstest::rstest;
 
-use crate::attr::decode::{self, DecodedAttrValue};
+use crate::attr::decode::{self, AttrValueDecodeError, DecodedAttrValue};
 use crate::attr::encode;
 use crate::fixed_string;
 
@@ -46,7 +46,7 @@ fn numeric_values_round_trip_through_portable_encode_and_decode(
     assert_eq!(encoded.dataspace.space_type(), expected_space);
     assert_eq!(encoded.raw_data.len(), expected_len);
 
-    let decoded = decode::decode_stored_attr_value(
+    let decoded = decode::decode_stored_attr_value::<()>(
         &encoded.datatype,
         &encoded.dataspace,
         &encoded.raw_data,
@@ -89,7 +89,7 @@ fn fixed_strings_round_trip_through_portable_encode_and_decode(
     );
     assert_eq!(encoded.dataspace.space_type(), expected_space);
 
-    let decoded = decode::decode_stored_attr_value(
+    let decoded = decode::decode_stored_attr_value::<()>(
         &encoded.datatype,
         &encoded.dataspace,
         &encoded.raw_data,
@@ -120,7 +120,7 @@ fn variable_length_strings_decode_from_supplied_payloads(
         })
         .collect();
 
-    let decoded = decode::decode_stored_attr_value(
+    let decoded = decode::decode_stored_attr_value::<()>(
         &encoded.datatype,
         &encoded.dataspace,
         &encoded.raw_data,
@@ -149,7 +149,7 @@ fn variable_length_null_and_lossy_payloads_decode_through_supplied_callback() {
     ]))
     .unwrap();
 
-    let decoded = decode::decode_stored_attr_value(
+    let decoded = decode::decode_stored_attr_value::<()>(
         &encoded.datatype,
         &encoded.dataspace,
         &encoded.raw_data,
@@ -173,10 +173,26 @@ fn variable_length_null_and_lossy_payloads_decode_through_supplied_callback() {
 }
 
 #[test]
-fn variable_length_payload_resolver_error_propagates_unchanged() {
+fn variable_length_payload_resolver_error_propagates_distinct_from_format_error() {
+    #[derive(Debug, Eq, PartialEq)]
+    enum CallerError {
+        Stale,
+    }
+
     let encoded = encode::encode_attr_value(&AttrValue::VarLenString("abc".into())).unwrap();
 
     let error = decode::decode_stored_attr_value(
+        &encoded.datatype,
+        &encoded.dataspace,
+        &encoded.raw_data,
+        OffsetWidth::Eight,
+        |_, _| Err(CallerError::Stale),
+    )
+    .unwrap_err();
+
+    assert_eq!(error, AttrValueDecodeError::Resolve(CallerError::Stale));
+
+    let format_error = decode::decode_stored_attr_value(
         &encoded.datatype,
         &encoded.dataspace,
         &encoded.raw_data,
@@ -191,11 +207,11 @@ fn variable_length_payload_resolver_error_propagates_unchanged() {
     .unwrap_err();
 
     assert_eq!(
-        error,
-        FormatError::UnexpectedEof {
+        format_error,
+        AttrValueDecodeError::Resolve(FormatError::UnexpectedEof {
             expected: 32,
             available: 8,
-        }
+        })
     );
 }
 

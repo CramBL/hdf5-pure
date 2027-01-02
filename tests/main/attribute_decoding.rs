@@ -4,8 +4,8 @@ use core::num::NonZeroU32;
 use std::io::Cursor;
 
 use hdf5_pure::{
-    AttrValue, Attribute, Dataspace, DataspaceType, Error, File, FileBuilder, FixedPointType,
-    FormatError,
+    ArrayType, AttrValue, Attribute, CompoundMember, CompoundType, Dataspace, DataspaceType,
+    DatatypeMemberName, Error, File, FileBuilder, FixedPointType, FormatError, MaxExtent,
 };
 use hdf5_pure::{
     CharacterSet, Datatype, DatatypeByteOrder, FloatingPointType, MantissaNormalization,
@@ -250,8 +250,11 @@ fn attr_opens_present_and_absent_attributes_across_compact_and_dense_storage(
         let attr = open_group_or_dataset_attr(&file, dataset, &name)
             .unwrap()
             .unwrap();
+        assert_eq!(attr.name(), name);
         assert_eq!(attr.dataspace(), &Dataspace::scalar());
         assert_eq!(attr.datatype(), &Datatype::i64());
+        assert_eq!(attr.raw_data(), &index.to_le_bytes());
+        assert_eq!(attr.creation_order(), None);
         assert_eq!(attr.value().unwrap(), AttrValue::I64(index));
     }
     assert!(
@@ -651,6 +654,185 @@ fn attr_resolves_shared_committed_datatype_attributes() {
     assert_eq!(ds_attr.dataspace(), &Dataspace::scalar());
     assert_eq!(ds_attr.datatype(), &Datatype::i32());
     assert_eq!(ds_attr.value().unwrap(), AttrValue::I32(99));
+}
+
+#[rstest]
+fn attribute_raw_data_preserves_bytes_for_unsupported_datatypes_and_tracked_creation_order(
+    #[values(ReadBackend::Bytes, ReadBackend::Source)] backend: ReadBackend,
+    #[values(false, true)] dataset: bool,
+) {
+    let compound = Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(8).unwrap() },
+            vec![
+                CompoundMember::new(DatatypeMemberName::from(c"a"), 0, Datatype::i32()),
+                CompoundMember::new(DatatypeMemberName::from(c"b"), 4, Datatype::u32()),
+            ],
+        )
+        .unwrap(),
+    );
+    let array = Datatype::Array(ArrayType::new(Datatype::u16(), vec![2]).unwrap());
+    let opaque = Datatype::Opaque(
+        OpaqueType::new(const { NonZeroU32::new(3).unwrap() }, b"rgb".to_vec()).unwrap(),
+    );
+    let wide = Datatype::FixedPoint(
+        FixedPointType::new(9, DatatypeByteOrder::LittleEndian, false, 0, 72).unwrap(),
+    );
+
+    let compound_bytes = [1_u8, 0, 0, 0, 2, 0, 0, 0];
+    let array_bytes = [0x34_u8, 0x12, 0x78, 0x56];
+    let opaque_bytes = [0xaa_u8, 0xbb, 0xcc];
+    let wide_bytes = [0_u8, 0, 0, 0, 0, 0, 0, 0, 1];
+
+    let entries = [
+        ("compound_attr", &compound, &compound_bytes[..], 4_u16),
+        ("array_attr", &array, &array_bytes[..], 7_u16),
+        ("opaque_attr", &opaque, &opaque_bytes[..], 11_u16),
+        ("wide_int", &wide, &wide_bytes[..], 19_u16),
+    ];
+
+    let scalar = raw_dataspace::scalar();
+    let messages = || {
+        entries.iter().map(|(name, datatype, raw_bytes, order)| {
+            let body = RawAttribute::new(name, &encode_datatype(datatype), &scalar, raw_bytes)
+                .flags(test_util::attribute::Flags::NONE)
+                .build();
+            RawMessage::new(RawMessageType::ATTRIBUTE, &body).with_creation_order(*order)
+        })
+    };
+
+    let flags = test_util::object_header::v2::HeaderFlags(1)
+        | test_util::object_header::v2::HeaderFlags::TRACKS_CREATION_ORDER;
+    let mut image = Image::starting_with(&[0; 48]);
+    let dataset_addr = image.append(
+        &V2Header::new()
+            .flags(flags)
+            .messages([
+                RawMessage::new(RawMessageType::DATATYPE, &raw_datatype::f64_le()),
+                RawMessage::new(RawMessageType::DATASPACE, &scalar),
+                RawMessage::new(
+                    RawMessageType::DATA_LAYOUT,
+                    &data_layout::compact(&1_f64.to_le_bytes()),
+                ),
+            ])
+            .messages(messages())
+            .build(),
+    );
+    let root_addr = image.append(
+        &V2Header::new()
+            .flags(flags)
+            .message(RawMessage::new(
+                RawMessageType::LINK,
+                &HardLink::new("data", dataset_addr as u64).build(Widths::EIGHT),
+            ))
+            .messages(messages())
+            .build(),
+    );
+    image.place(
+        0,
+        &V2Superblock::new(Widths::EIGHT)
+            .root_header_address(root_addr as u64)
+            .eof_address(image.as_bytes().len() as u64)
+            .build(),
+    );
+
+    let file = backend.open_image(image.build()).unwrap();
+    for (name, datatype, expected_bytes, expected_order) in entries {
+        let attr = if dataset {
+            file.dataset("data").unwrap().attr(name).unwrap().unwrap()
+        } else {
+            file.root().attr(name).unwrap().unwrap()
+        };
+        assert_eq!(attr.name(), name);
+        assert_eq!(attr.datatype(), datatype);
+        assert_eq!(attr.raw_data(), expected_bytes);
+        assert_eq!(attr.creation_order(), Some(expected_order));
+        assert_unsupported_datatype_error(&attr.value().unwrap_err(), name, datatype);
+    }
+    file.close().unwrap();
+}
+
+#[rstest]
+fn vlen_attribute_value_survives_staged_edits_and_append_and_rejects_committed_or_closed_reads(
+    #[values(false, true)] dataset: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("public-vlen-staleness.h5");
+    let mut builder = FileBuilder::new();
+    builder.set_attr("tag", AttrValue::VarLenString("v1".into()));
+    builder
+        .create_dataset("series")
+        .with_data::<i32>(&[1, 2])
+        .with_chunks(&[4])
+        .with_maxshape(&[MaxExtent::unlimited()])
+        .set_attr("tag", AttrValue::VarLenString("v2".into()));
+    builder.write(&path).unwrap();
+
+    let file = session::open_rw(&path).unwrap();
+    let attr = if dataset {
+        file.dataset("series")
+            .unwrap()
+            .attr("tag")
+            .unwrap()
+            .unwrap()
+    } else {
+        file.root().attr("tag").unwrap().unwrap()
+    };
+    let expected = if dataset {
+        AttrValue::VarLenString("v2".into())
+    } else {
+        AttrValue::VarLenString("v1".into())
+    };
+    assert_eq!(attr.name(), "tag");
+    assert_eq!(attr.value().unwrap(), expected);
+
+    file.root().set_attr("staged", AttrValue::I32(1)).unwrap();
+    file.root().create_group("pending").unwrap();
+    file.dataset("series").unwrap().append(&[3_i32, 4]).unwrap();
+    assert_eq!(attr.value().unwrap(), expected);
+
+    file.commit().unwrap();
+    let err = attr.value().unwrap_err();
+    assert!(matches!(err, Error::StaleHandle), "{err:?}");
+
+    let reopened = if dataset {
+        file.dataset("series")
+            .unwrap()
+            .attr("tag")
+            .unwrap()
+            .unwrap()
+    } else {
+        file.root().attr("tag").unwrap().unwrap()
+    };
+    assert_eq!(reopened.value().unwrap(), expected);
+
+    let surviving = file.clone();
+    file.close_weak().unwrap();
+    let err = reopened.value().unwrap_err();
+    assert!(matches!(err, Error::StaleHandle), "{err:?}");
+
+    let after_weak = if dataset {
+        surviving
+            .dataset("series")
+            .unwrap()
+            .attr("tag")
+            .unwrap()
+            .unwrap()
+    } else {
+        surviving.root().attr("tag").unwrap().unwrap()
+    };
+    assert_eq!(after_weak.value().unwrap(), expected);
+
+    surviving.close().unwrap();
+    let err = after_weak.value().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    let err = reopened.value().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+
+    drop(attr);
+    drop(reopened);
+    drop(after_weak);
+    dir.close().unwrap();
 }
 
 fn attr_datatypes(file: &File, dataset: bool) -> Result<BTreeMap<String, Datatype>, Error> {

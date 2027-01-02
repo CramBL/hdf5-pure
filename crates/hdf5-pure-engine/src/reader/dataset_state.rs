@@ -20,6 +20,7 @@ use super::Resolution;
 use super::header_messages::HeaderMessages;
 use super::read_section::ReadSection;
 use super::sync::{Shared, WriteOnce};
+use crate::creation_order::CreationOrder;
 use crate::error::{Error, FormatError};
 use crate::filter_pipeline::FilterPipeline;
 use crate::filter_pipeline::RetainedFilterPipeline;
@@ -181,6 +182,10 @@ impl<'a> DatasetMessages<'a> {
 
     pub(super) fn filters(&self) -> Result<Vec<Filter>, Error> {
         self.messages.filters()
+    }
+
+    pub(super) fn attribute_creation_order(&self) -> Result<CreationOrder, Error> {
+        self.messages.attribute_creation_order()
     }
 
     pub(super) const fn needs_section(&self) -> bool {

@@ -17,6 +17,21 @@ use crate::fixed_string;
 use crate::numeric::{self, SupportedFloatWidth};
 use crate::vl_data::{self, CheckedVlDescriptors};
 
+/// Distinguishes format errors from payload-resolution errors when decoding a stored attribute.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AttrValueDecodeError<E> {
+    /// A format, datatype, dataspace, or descriptor-parsing error.
+    Format(FormatError),
+    /// An error returned by the variable-length payload resolver.
+    Resolve(E),
+}
+
+impl<E> From<FormatError> for AttrValueDecodeError<E> {
+    fn from(error: FormatError) -> Self {
+        Self::Format(error)
+    }
+}
+
 /// Result of decoding one stored attribute into an [`AttrValue`].
 #[derive(Debug, PartialEq)]
 pub enum DecodedAttrValue {
@@ -36,10 +51,11 @@ pub enum DecodedAttrValue {
 ///
 /// # Errors
 ///
-/// Returns a [`FormatError`] if `raw_data` does not match `datatype` or `dataspace`, if a
-/// supported numeric layout uses VAX byte order, if variable-length descriptor parsing fails, or
-/// if `resolve_vlen_payloads` returns an error.
-pub fn decode_stored_attr_value(
+/// Returns [`AttrValueDecodeError::Format`] if `raw_data` does not match `datatype` or
+/// `dataspace`, if a supported numeric layout uses VAX byte order, or if variable-length descriptor
+/// parsing fails, and [`AttrValueDecodeError::Resolve`] if `resolve_vlen_payloads` returns an
+/// error.
+pub fn decode_stored_attr_value<E>(
     datatype: &Datatype,
     dataspace: &Dataspace,
     raw_data: &[u8],
@@ -47,8 +63,8 @@ pub fn decode_stored_attr_value(
     resolve_vlen_payloads: impl FnOnce(
         &[VariableLengthDescriptor],
         &mut dyn FnMut(Option<Vec<u8>>),
-    ) -> Result<(), FormatError>,
-) -> Result<DecodedAttrValue, FormatError> {
+    ) -> Result<(), E>,
+) -> Result<DecodedAttrValue, AttrValueDecodeError<E>> {
     let scalar = dataspace.space_type() == DataspaceType::Scalar;
 
     Ok(DecodedAttrValue::Value(
@@ -106,7 +122,8 @@ pub fn decode_stored_attr_value(
                 if !descriptors.as_slice().is_empty() {
                     resolve_vlen_payloads(descriptors.as_slice(), &mut |payload| {
                         strings.push(vl_data::decode_vl_string_owned(payload));
-                    })?;
+                    })
+                    .map_err(AttrValueDecodeError::Resolve)?;
                 }
                 match (vlen_string_shape(kind), scalar) {
                     (VlenStringShape::AsciiCharSequence, true) => {

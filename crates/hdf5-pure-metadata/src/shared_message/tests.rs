@@ -41,11 +41,12 @@ use test_util::object_header::Message;
 use test_util::object_header::MessageType as RecordType;
 use test_util::object_header::v1;
 use test_util::object_header::v2;
-use test_util::shared_message::HEAP;
+use test_util::shared_message::{COMMITTED, HEAP};
 use test_util::widths::Widths;
+use test_util_io::{CountingReadAt, NonResidentBytes};
 
 use super::resolve;
-use super::{SourceResolver, StoredResolver};
+use super::{SharedMessageCache, SourceResolver, StoredResolver};
 use crate::address::AddressMap;
 use crate::address::ImageFormat;
 use crate::view::PhysicalBytes;
@@ -319,6 +320,234 @@ fn a_resolved_body_owns_its_bytes_after_the_image_is_dropped() {
     assert_eq!(body.into_bytes(), allocated);
 }
 
+#[rstest]
+#[case::datatype(MessageType::DATATYPE, RecordType::DATATYPE, datatype::f64_le())]
+#[case::dataspace(MessageType::DATASPACE, RecordType::DATASPACE, dataspace::scalar())]
+fn shared_message_cache_hits_for_datatype_and_dataspace_without_rereading_source(
+    #[case] message_type: MessageType,
+    #[case] record_type: RecordType,
+    #[case] encoded: Vec<u8>,
+) {
+    fn assert_send_sync<T: Send + Sync + 'static>() {}
+    assert_send_sync::<SharedMessageCache>();
+
+    let image = image_with_target(ObjectHeaderVersion::Two, record_type, &encoded);
+    let reference = SharedMessageRef {
+        version: SHARED_MESSAGE_VERSION_3,
+        ref_type: COMMITTED,
+        location: SharedLocation::ObjectHeader(RelativeAddress::new(TARGET_ADDRESS)),
+    };
+    let counting = CountingReadAt::new(NonResidentBytes::new(&image).with_owned_metadata());
+    let physical = PhysicalView::with_format(
+        &counting,
+        ImageFormat::new(WIDTHS, AddressMap::from_effective_base(BaseAddress::ZERO)),
+    );
+
+    let mut cache = SharedMessageCache::new();
+    let first = cache
+        .resolver(SourceResolver::new(physical, AccessMode::ReadOnly, None))
+        .resolve(&reference, message_type)
+        .unwrap();
+    let reads_after_first = counting.read_count();
+    assert!(reads_after_first > 0);
+    assert_eq!(first.as_body().bytes(), encoded.as_slice());
+
+    let second = cache
+        .resolver(SourceResolver::new(physical, AccessMode::ReadOnly, None))
+        .resolve(&reference, message_type)
+        .unwrap();
+    assert_eq!(counting.read_count(), reads_after_first);
+    assert_eq!(second, first);
+
+    let stored = cache
+        .resolver(StoredResolver::new(
+            zero_base_bytes(&image),
+            AccessMode::ReadOnly,
+            WIDTHS,
+            None,
+        ))
+        .resolve(&reference, message_type)
+        .unwrap();
+    assert_eq!(stored, first);
+}
+
+#[test]
+fn shared_message_cache_never_caches_or_evicts_on_attribute_messages() {
+    let dt_bytes = datatype::f64_le();
+    let attr_bytes = attribute::Attribute::new(
+        "shared_attr",
+        &dt_bytes,
+        &dataspace::scalar(),
+        &1.0f64.to_le_bytes(),
+    )
+    .flags(attribute::Flags::NONE)
+    .build();
+    let dt_header = v2::Header::new()
+        .message(Message::new(RecordType::DATATYPE, &dt_bytes))
+        .build();
+    let attr_header = v2::Header::new()
+        .message(Message::new(RecordType::ATTRIBUTE, &attr_bytes))
+        .build();
+    let attr_addr: u64 = 256;
+    let mut image = vec![0; attr_addr as usize + attr_header.len()];
+    image[TARGET_ADDRESS as usize..TARGET_ADDRESS as usize + dt_header.len()]
+        .copy_from_slice(&dt_header);
+    image[attr_addr as usize..attr_addr as usize + attr_header.len()].copy_from_slice(&attr_header);
+
+    let dt_ref = SharedMessageRef {
+        version: SHARED_MESSAGE_VERSION_3,
+        ref_type: COMMITTED,
+        location: SharedLocation::ObjectHeader(RelativeAddress::new(TARGET_ADDRESS)),
+    };
+    let attr_ref = SharedMessageRef {
+        version: SHARED_MESSAGE_VERSION_3,
+        ref_type: COMMITTED,
+        location: SharedLocation::ObjectHeader(RelativeAddress::new(attr_addr)),
+    };
+
+    let counting = CountingReadAt::new(NonResidentBytes::new(&image).with_owned_metadata());
+    let physical = PhysicalView::with_format(
+        &counting,
+        ImageFormat::new(WIDTHS, AddressMap::from_effective_base(BaseAddress::ZERO)),
+    );
+
+    let mut cache = SharedMessageCache::new();
+    let first_dt = cache
+        .resolver(SourceResolver::new(physical, AccessMode::ReadOnly, None))
+        .resolve(&dt_ref, MessageType::DATATYPE)
+        .unwrap();
+    let reads_after_dt = counting.read_count();
+
+    let first_attr = cache
+        .resolver(SourceResolver::new(physical, AccessMode::ReadOnly, None))
+        .resolve(&attr_ref, MessageType::ATTRIBUTE)
+        .unwrap();
+    let reads_after_first_attr = counting.read_count();
+    assert!(reads_after_first_attr > reads_after_dt);
+    assert_eq!(first_attr.as_body().bytes(), attr_bytes.as_slice());
+
+    let second_attr = cache
+        .resolver(SourceResolver::new(physical, AccessMode::ReadOnly, None))
+        .resolve(&attr_ref, MessageType::ATTRIBUTE)
+        .unwrap();
+    let reads_after_second_attr = counting.read_count();
+    assert!(reads_after_second_attr > reads_after_first_attr);
+    assert_eq!(second_attr, first_attr);
+
+    let second_dt = cache
+        .resolver(SourceResolver::new(physical, AccessMode::ReadOnly, None))
+        .resolve(&dt_ref, MessageType::DATATYPE)
+        .unwrap();
+    assert_eq!(counting.read_count(), reads_after_second_attr);
+    assert_eq!(second_dt, first_dt);
+}
+
+#[test]
+fn shared_message_cache_replaces_slot_on_miss_and_preserves_slot_on_error() {
+    let dt_bytes = datatype::f64_le();
+    let ds_bytes = dataspace::scalar();
+    let header = v2::Header::new()
+        .message(Message::new(RecordType::DATATYPE, &dt_bytes))
+        .message(Message::new(RecordType::DATASPACE, &ds_bytes))
+        .build();
+    let mut image = vec![0; TARGET_ADDRESS as usize];
+    image.extend_from_slice(&header);
+
+    let location = SharedLocation::ObjectHeader(RelativeAddress::new(TARGET_ADDRESS));
+    let reference = SharedMessageRef {
+        version: SHARED_MESSAGE_VERSION_3,
+        ref_type: COMMITTED,
+        location,
+    };
+    let missing_ref = SharedMessageRef {
+        version: SHARED_MESSAGE_VERSION_3,
+        ref_type: HEAP,
+        location: SharedLocation::SohmHeap([0; FHEAP_ID_LEN]),
+    };
+
+    let counting = CountingReadAt::new(NonResidentBytes::new(&image).with_owned_metadata());
+    let physical = PhysicalView::with_format(
+        &counting,
+        ImageFormat::new(WIDTHS, AddressMap::from_effective_base(BaseAddress::ZERO)),
+    );
+
+    let mut cache = SharedMessageCache::new();
+    let dt = cache
+        .resolver(SourceResolver::new(physical, AccessMode::ReadOnly, None))
+        .resolve(&reference, MessageType::DATATYPE)
+        .unwrap();
+    let reads_after_dt = counting.read_count();
+
+    let err = cache
+        .resolver(SourceResolver::new(physical, AccessMode::ReadOnly, None))
+        .resolve(&missing_ref, MessageType::DATATYPE)
+        .unwrap_err();
+    assert_eq!(err, FormatError::UnsupportedSohmReference);
+
+    let dt_hit = cache
+        .resolver(SourceResolver::new(physical, AccessMode::ReadOnly, None))
+        .resolve(&reference, MessageType::DATATYPE)
+        .unwrap();
+    assert_eq!(counting.read_count(), reads_after_dt);
+    assert_eq!(dt_hit, dt);
+
+    let ds = cache
+        .resolver(SourceResolver::new(physical, AccessMode::ReadOnly, None))
+        .resolve(&reference, MessageType::DATASPACE)
+        .unwrap();
+    let reads_after_ds = counting.read_count();
+    assert!(reads_after_ds > reads_after_dt);
+    assert_eq!(ds.as_body().bytes(), ds_bytes.as_slice());
+
+    let ds_hit = cache
+        .resolver(SourceResolver::new(physical, AccessMode::ReadOnly, None))
+        .resolve(&reference, MessageType::DATASPACE)
+        .unwrap();
+    assert_eq!(counting.read_count(), reads_after_ds);
+    assert_eq!(ds_hit, ds);
+}
+
+#[test]
+fn shared_message_cache_hits_for_sohm_heap_dataspace_without_rereading_source() {
+    let description = dataspace::scalar();
+    let (image, table, id) = heap_with_object(&description);
+    let reference = SharedMessageRef {
+        version: SHARED_MESSAGE_VERSION_3,
+        ref_type: HEAP,
+        location: SharedLocation::SohmHeap(id),
+    };
+    let counting = CountingReadAt::new(NonResidentBytes::new(&image).with_owned_metadata());
+    let physical = PhysicalView::with_format(
+        &counting,
+        ImageFormat::new(WIDTHS, AddressMap::from_effective_base(BaseAddress::ZERO)),
+    );
+
+    let mut cache = SharedMessageCache::new();
+    let first = cache
+        .resolver(SourceResolver::new(
+            physical,
+            AccessMode::ReadOnly,
+            Some(&table),
+        ))
+        .resolve(&reference, MessageType::DATASPACE)
+        .unwrap();
+    let reads_after_first = counting.read_count();
+    assert!(reads_after_first > 0);
+    assert_eq!(first.origin(), BodyOrigin::ExactObject);
+    assert_eq!(first.as_body().bytes(), description.as_slice());
+
+    let second = cache
+        .resolver(SourceResolver::new(
+            physical,
+            AccessMode::ReadOnly,
+            Some(&table),
+        ))
+        .resolve(&reference, MessageType::DATASPACE)
+        .unwrap();
+    assert_eq!(counting.read_count(), reads_after_first);
+    assert_eq!(second, first);
+}
+
 fn resolve_target(
     image: &[u8],
     sohm: Option<&SohmTable>,
@@ -402,6 +631,9 @@ fn zero_base_bytes(image: &[u8]) -> StoredBytes<'_> {
         .unwrap()
 }
 
+// "Data Object Header Shared Message Encoding" of the format specification, version 4.0, defines
+// shared message version 3.
+const SHARED_MESSAGE_VERSION_3: u8 = 3;
 const WIDTHS: FormatWidths = FormatWidths {
     offsets: OffsetWidth::Eight,
     lengths: LengthWidth::Eight,

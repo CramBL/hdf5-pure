@@ -21,12 +21,14 @@ use hdf5_pure_format::__private::SohmIndexKind;
 use hdf5_pure_format::__private::SohmTable;
 use hdf5_pure_format::__private::{BTREE_V2_ATTRIBUTE_CREATION_ORDER, BTREE_V2_ATTRIBUTE_NAME};
 use rstest::rstest;
+use test_util::attribute as test_attr;
 use test_util::btree::v2 as btree_v2;
 use test_util::bytes as test_bytes;
 use test_util::checksum as test_checksum;
 use test_util::dataspace;
 use test_util::datatype;
 use test_util::fractal_heap as heap_fixture;
+use test_util::object_header::{Message, MessageType as RecordType, v2};
 use test_util::widths::Widths;
 
 use super::read;
@@ -483,8 +485,8 @@ fn attribute_info_storage_inspection_distinguishes_compact_dense_and_malformed()
 
 #[test]
 fn attribute_collection_inspection_reports_typed_creation_order_errors() {
-    let header_bytes = test_util::object_header::v2::Header::new()
-        .flags(test_util::object_header::v2::HeaderFlags::TRACKS_CREATION_ORDER)
+    let header_bytes = v2::Header::new()
+        .flags(v2::HeaderFlags::TRACKS_CREATION_ORDER)
         .build();
     let header = object_header::parse(
         &header_bytes,
@@ -544,15 +546,9 @@ fn find_attribute_skips_malformed_compact_siblings(#[values(false, true)] stream
     )
     .flags(test_util::attribute::Flags::NONE)
     .build();
-    let header_bytes = test_util::object_header::v2::Header::new()
-        .message(test_util::object_header::Message::new(
-            test_util::object_header::MessageType::ATTRIBUTE,
-            &broken,
-        ))
-        .message(test_util::object_header::Message::new(
-            test_util::object_header::MessageType::ATTRIBUTE,
-            &healthy,
-        ))
+    let header_bytes = v2::Header::new()
+        .message(Message::new(RecordType::ATTRIBUTE, &broken))
+        .message(Message::new(RecordType::ATTRIBUTE, &healthy))
         .build();
     let widths = FormatWidths::EIGHT;
     let header = object_header::parse(&header_bytes, AccessMode::ReadOnly, 0, widths).unwrap();
@@ -581,8 +577,9 @@ fn find_attribute_skips_malformed_compact_siblings(#[values(false, true)] stream
     };
 
     let found = lookup("healthy").unwrap().unwrap();
-    assert_eq!(found.name, "healthy");
-    assert_eq!(found.raw_data, 42.5f64.to_le_bytes());
+    assert_eq!(found.message.name, "healthy");
+    assert_eq!(found.message.raw_data, 42.5f64.to_le_bytes());
+    assert_eq!(found.creation_index, None);
     assert_eq!(lookup("missing").unwrap(), None);
     assert_eq!(
         lookup("broken").unwrap_err(),
@@ -632,11 +629,8 @@ fn find_attribute_searches_dense_name_index_and_skips_unrelated_records(
     image[0x400..0x400 + dblock.len()].copy_from_slice(&dblock);
 
     let info_bytes = test_util::attribute::info(Some(0x100), Some(0x200), WIDTHS);
-    let header_bytes = test_util::object_header::v2::Header::new()
-        .message(test_util::object_header::Message::new(
-            test_util::object_header::MessageType::ATTRIBUTE_INFO,
-            &info_bytes,
-        ))
+    let header_bytes = v2::Header::new()
+        .message(Message::new(RecordType::ATTRIBUTE_INFO, &info_bytes))
         .build();
     let header = object_header::parse(&header_bytes, AccessMode::ReadOnly, 0, widths).unwrap();
 
@@ -665,8 +659,9 @@ fn find_attribute_searches_dense_name_index_and_skips_unrelated_records(
     };
 
     let found = lookup("target").unwrap().unwrap();
-    assert_eq!(found.name, "target");
-    assert_eq!(found.raw_data, 99.0f64.to_le_bytes());
+    assert_eq!(found.message.name, "target");
+    assert_eq!(found.message.raw_data, 99.0f64.to_le_bytes());
+    assert_eq!(found.creation_index, None);
     assert_eq!(lookup("absent").unwrap(), None);
 }
 
@@ -736,11 +731,8 @@ fn find_attribute_resolves_dense_hash_collisions(#[values(false, true)] streamin
     image[0x400..0x400 + dblock.len()].copy_from_slice(&dblock);
 
     let info_bytes = test_util::attribute::info(Some(0x100), Some(0x200), WIDTHS);
-    let header_bytes = test_util::object_header::v2::Header::new()
-        .message(test_util::object_header::Message::new(
-            test_util::object_header::MessageType::ATTRIBUTE_INFO,
-            &info_bytes,
-        ))
+    let header_bytes = v2::Header::new()
+        .message(Message::new(RecordType::ATTRIBUTE_INFO, &info_bytes))
         .build();
     let header = object_header::parse(&header_bytes, AccessMode::ReadOnly, 0, widths).unwrap();
 
@@ -769,12 +761,271 @@ fn find_attribute_resolves_dense_hash_collisions(#[values(false, true)] streamin
     };
 
     let found_left = lookup(left_name).unwrap().unwrap();
-    assert_eq!(found_left.name, left_name);
-    assert_eq!(found_left.raw_data, b"L");
+    assert_eq!(found_left.message.name, left_name);
+    assert_eq!(found_left.message.raw_data, b"L");
+    assert_eq!(found_left.creation_index, None);
 
     let found_right = lookup(right_name).unwrap().unwrap();
-    assert_eq!(found_right.name, right_name);
-    assert_eq!(found_right.raw_data, b"R");
+    assert_eq!(found_right.message.name, right_name);
+    assert_eq!(found_right.message.raw_data, b"R");
+    assert_eq!(found_right.creation_index, None);
+}
+
+#[rstest]
+fn find_attribute_propagates_compact_creation_index_when_tracked(
+    #[values(false, true)] streaming: bool,
+) {
+    let body = test_util::attribute::Attribute::new(
+        "tracked",
+        &datatype::f64_le(),
+        &dataspace::scalar(),
+        &12.5f64.to_le_bytes(),
+    )
+    .flags(test_util::attribute::Flags::NONE)
+    .build();
+    let header_bytes = v2::Header::new()
+        .flags(v2::HeaderFlags::TRACKS_CREATION_ORDER)
+        .message(Message::new(RecordType::ATTRIBUTE, &body).with_creation_order(7))
+        .build();
+    let widths = FormatWidths::EIGHT;
+    let header = object_header::parse(&header_bytes, AccessMode::ReadOnly, 0, widths).unwrap();
+    let found = if streaming {
+        find_attribute(
+            PhysicalView::with_format(
+                header_bytes.as_slice(),
+                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
+            ),
+            AccessMode::ReadOnly,
+            &header,
+            None,
+            "tracked",
+        )
+    } else {
+        find_attribute_from_bytes(
+            zero_base_bytes(&header_bytes),
+            AccessMode::ReadOnly,
+            &header,
+            widths,
+            None,
+            "tracked",
+        )
+    }
+    .unwrap()
+    .unwrap();
+    assert_eq!(found.message.name, "tracked");
+    assert_eq!(found.creation_index, Some(7));
+}
+
+#[rstest]
+#[case::tracked_valid(Some(20), 19, Ok(Some(19)))]
+#[case::tracked_out_of_range(
+    Some(20),
+    u32::from(u16::MAX) + 1,
+    Err(FormatError::AttributeCreationOrderOutOfRange(u32::from(u16::MAX) + 1))
+)]
+#[case::untracked_ignores_record_order(None, u32::from(u16::MAX) + 1, Ok(None))]
+fn find_attribute_validates_dense_creation_index_when_tracked(
+    #[case] max_creation_index: Option<u16>,
+    #[case] stored_order: u32,
+    #[case] expected_index: Result<Option<u16>, FormatError>,
+    #[values(false, true)] streaming: bool,
+) {
+    let widths = FormatWidths::EIGHT;
+    let target_msg = test_util::attribute::Attribute::new(
+        "dense_attr",
+        &datatype::f64_le(),
+        &dataspace::scalar(),
+        &3.25f64.to_le_bytes(),
+    )
+    .flags(test_util::attribute::Flags::NONE)
+    .build();
+    let fh = heap_fixture::Header::new(0x400).heap_id_length(8);
+    let fh_header = fh.build(WIDTHS);
+    let obj_offset = u16::try_from(fh.direct_block_prefix_len(WIDTHS)).unwrap();
+    let mut dblock = fh.direct_block(0x100, &target_msg, WIDTHS);
+    dblock.resize(128, 0);
+    let target_id = fh.managed_id(obj_offset, u8::try_from(target_msg.len()).unwrap());
+    let record = btree_v2::attribute_name_record(
+        &target_id,
+        0,
+        stored_order,
+        hdf5_pure_format::__private::jenkins_lookup3(b"dense_attr"),
+    );
+    let index_hdr =
+        btree_v2::Header::new(BTREE_V2_ATTRIBUTE_NAME, NAME_RECORD_SIZE, 0x300, 1).build(WIDTHS);
+    let leaf = btree_v2::leaf(BTREE_V2_ATTRIBUTE_NAME, &[record]);
+
+    let mut image = vec![0u8; 0x800];
+    image[0x100..0x100 + fh_header.len()].copy_from_slice(&fh_header);
+    image[0x200..0x200 + index_hdr.len()].copy_from_slice(&index_hdr);
+    image[0x300..0x300 + leaf.len()].copy_from_slice(&leaf);
+    image[0x400..0x400 + dblock.len()].copy_from_slice(&dblock);
+
+    let info = AttributeInfoMessage::new(
+        OffsetWidth::Eight,
+        max_creation_index,
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0x100)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0x200)),
+        AttributeCreationOrderIndex::Absent,
+    )
+    .unwrap();
+    let info_bytes = hdf5_pure_format::__private::Encode::to_bytes(&info).unwrap();
+    let header_bytes = v2::Header::new()
+        .message(Message::new(RecordType::ATTRIBUTE_INFO, &info_bytes))
+        .build();
+    let header = object_header::parse(&header_bytes, AccessMode::ReadOnly, 0, widths).unwrap();
+
+    let result = if streaming {
+        find_attribute(
+            PhysicalView::with_format(
+                image.as_slice(),
+                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
+            ),
+            AccessMode::ReadOnly,
+            &header,
+            None,
+            "dense_attr",
+        )
+    } else {
+        find_attribute_from_bytes(
+            zero_base_bytes(&image),
+            AccessMode::ReadOnly,
+            &header,
+            widths,
+            None,
+            "dense_attr",
+        )
+    };
+    match expected_index {
+        Ok(expected) => {
+            let found = result.unwrap().unwrap();
+            assert_eq!(found.message.name, "dense_attr");
+            assert_eq!(found.creation_index, expected);
+        }
+        Err(expected) => assert_eq!(result.unwrap_err(), expected),
+    }
+}
+
+#[rstest]
+fn find_attribute_scans_dense_records_for_replacement_character_name(
+    #[values(false, true)] streaming: bool,
+) {
+    let widths = FormatWidths::EIGHT;
+    let first_msg = test_attr::Attribute::new(
+        "alpha",
+        &datatype::fixed_string(1),
+        &dataspace::scalar(),
+        b"A",
+    )
+    .flags(test_attr::Flags::NONE)
+    .build();
+    let mut non_utf8_msg = test_attr::Attribute::new(
+        "midX",
+        &datatype::fixed_string(1),
+        &dataspace::scalar(),
+        b"B",
+    )
+    .flags(test_attr::Flags::NONE)
+    .build();
+    assert_eq!(&non_utf8_msg[8..13], b"midX\0");
+    non_utf8_msg[11] = 0xFF;
+    let last_msg = test_attr::Attribute::new(
+        "omega",
+        &datatype::fixed_string(1),
+        &dataspace::scalar(),
+        b"C",
+    )
+    .flags(test_attr::Flags::NONE)
+    .build();
+
+    let mut entries = [
+        (b"alpha".as_slice(), 10u32, first_msg),
+        (b"mid\xFF".as_slice(), 20u32, non_utf8_msg),
+        (b"omega".as_slice(), 30u32, last_msg),
+    ];
+    entries.sort_by_key(|(raw_name, _, _)| (test_checksum::lookup3(raw_name), *raw_name));
+    assert_eq!(entries[1].0, b"mid\xFF");
+
+    let fh = heap_fixture::Header::new(0x400).heap_id_length(8);
+    let fh_header = fh.build(WIDTHS);
+    let mut offset = fh.direct_block_prefix_len(WIDTHS);
+    let mut objects = Vec::new();
+    let mut records = Vec::new();
+    for (raw_name, creation_order, message) in &entries {
+        let id = fh.managed_id(
+            u16::try_from(offset).unwrap(),
+            u8::try_from(message.len()).unwrap(),
+        );
+        records.push(btree_v2::attribute_name_record(
+            &id,
+            0,
+            *creation_order,
+            test_checksum::lookup3(raw_name),
+        ));
+        objects.extend_from_slice(message);
+        offset += message.len();
+    }
+    let mut dblock = fh.direct_block(0x100, &objects, WIDTHS);
+    dblock.resize(256, 0);
+
+    let index_hdr = btree_v2::Header::new(
+        BTREE_V2_ATTRIBUTE_NAME,
+        NAME_RECORD_SIZE,
+        0x300,
+        u16::try_from(records.len()).unwrap(),
+    )
+    .build(WIDTHS);
+    let leaf = btree_v2::leaf(BTREE_V2_ATTRIBUTE_NAME, &records);
+
+    let mut image = vec![0u8; 0x800];
+    image[0x100..0x100 + fh_header.len()].copy_from_slice(&fh_header);
+    image[0x200..0x200 + index_hdr.len()].copy_from_slice(&index_hdr);
+    image[0x300..0x300 + leaf.len()].copy_from_slice(&leaf);
+    image[0x400..0x400 + dblock.len()].copy_from_slice(&dblock);
+
+    let info = AttributeInfoMessage::new(
+        OffsetWidth::Eight,
+        Some(40),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0x100)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0x200)),
+        AttributeCreationOrderIndex::Absent,
+    )
+    .unwrap();
+    let info_bytes = info.to_bytes().unwrap();
+    let header_bytes = v2::Header::new()
+        .message(Message::new(RecordType::ATTRIBUTE_INFO, &info_bytes))
+        .build();
+    let header = object_header::parse(&header_bytes, AccessMode::ReadOnly, 0, widths).unwrap();
+
+    let lookup = |name: &str| {
+        if streaming {
+            find_attribute(
+                PhysicalView::with_format(
+                    image.as_slice(),
+                    ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
+                ),
+                AccessMode::ReadOnly,
+                &header,
+                None,
+                name,
+            )
+        } else {
+            find_attribute_from_bytes(
+                zero_base_bytes(&image),
+                AccessMode::ReadOnly,
+                &header,
+                widths,
+                None,
+                name,
+            )
+        }
+    };
+
+    let found = lookup("mid\u{FFFD}").unwrap().unwrap();
+    assert_eq!(found.message.name, "mid\u{FFFD}");
+    assert_eq!(found.message.raw_data, b"B");
+    assert_eq!(found.creation_index, Some(20));
+    assert_eq!(lookup("absent\u{FFFD}").unwrap(), None);
 }
 
 fn parse(data: &[u8]) -> Result<AttributeMessage, FormatError> {

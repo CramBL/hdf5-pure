@@ -15,6 +15,7 @@ mod append_writer;
 mod array_data;
 mod attaching_groups;
 mod attr_message_size_limit;
+mod attribute_creation_order;
 mod attribute_decoding;
 mod attribute_names;
 mod attribute_replacement;
