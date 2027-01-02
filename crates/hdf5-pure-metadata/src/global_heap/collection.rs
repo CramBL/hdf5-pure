@@ -83,14 +83,7 @@ impl<'s, A: ReadAt<PhysicalAddress> + ?Sized> GlobalHeapReader<'s, A> {
     /// [`walk_collection`] returns, [`FormatError::ValueTooLargeForPlatform`] if `len` is above
     /// [`usize::MAX`], and the error the source returns if the read of the data fails.
     pub fn read(&mut self, id: GlobalHeapId, len: u64) -> Result<Vec<u8>, FormatError> {
-        let payload = self.payload(id)?.range();
-        if len > payload.length() {
-            return Err(FormatError::VlDataError(format!(
-                "a {len}-byte read exceeds global heap object size {}",
-                payload.length()
-            )));
-        }
-        self.source.read_bytes(payload.start(), len.to_usize()?)
+        read_payload_bytes(self.source, self.payload(id)?, len)
     }
 
     fn payload(
@@ -123,6 +116,80 @@ impl<'s, A: ReadAt<PhysicalAddress> + ?Sized> GlobalHeapReader<'s, A> {
             Err(_) => Err(unregistered()),
         }
     }
+}
+
+/// Indexes the object payload ranges of one parsed global heap collection.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CachedGlobalHeapCollection {
+    address: PhysicalAddress,
+    objects: Vec<(NonZeroU16, GlobalHeapPayloadRef)>,
+}
+
+impl CachedGlobalHeapCollection {
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private global heap collection cache behind #[doc(hidden)] __private"
+    )]
+    pub fn read(
+        source: &(impl ReadAt<PhysicalAddress> + ?Sized),
+        lengths: LengthWidth,
+        address: PhysicalAddress,
+    ) -> Result<Self, FormatError> {
+        let mut objects = Vec::new();
+        walk_collection(source, lengths, address, |object| {
+            objects.push((object.index(), object.payload()));
+        })?;
+        Ok(Self::from_entries(address, objects))
+    }
+
+    pub(super) fn from_entries(
+        address: PhysicalAddress,
+        mut objects: Vec<(NonZeroU16, GlobalHeapPayloadRef)>,
+    ) -> Self {
+        objects.sort_by_key(|&(index, _)| index);
+        objects.dedup_by(|later, kept| {
+            if later.0 == kept.0 {
+                *kept = *later;
+                true
+            } else {
+                false
+            }
+        });
+        Self { address, objects }
+    }
+
+    pub const fn address(&self) -> PhysicalAddress {
+        self.address
+    }
+
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private global heap collection cache behind #[doc(hidden)] __private"
+    )]
+    pub fn lookup(&self, index: NonZeroU16) -> Result<GlobalHeapPayloadRef, FormatError> {
+        self.objects
+            .binary_search_by_key(&index, |&(entry_index, _)| entry_index)
+            .map(|at| self.objects[at].1)
+            .map_err(|_error| FormatError::GlobalHeapObjectNotFound {
+                collection_address: self.address.get(),
+                index: index.get(),
+            })
+    }
+}
+
+pub(super) fn read_payload_bytes(
+    source: &(impl ReadAt<PhysicalAddress> + ?Sized),
+    payload: GlobalHeapPayloadRef,
+    len: u64,
+) -> Result<Vec<u8>, FormatError> {
+    let range = payload.range();
+    if len > range.length() {
+        return Err(FormatError::VlDataError(format!(
+            "a {len}-byte read exceeds global heap object size {}",
+            range.length()
+        )));
+    }
+    source.read_bytes(range.start(), len.to_usize()?)
 }
 
 /// The objects a caller passed to [`GlobalHeapReader::new`] in one collection.
