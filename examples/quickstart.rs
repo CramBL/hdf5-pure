@@ -39,14 +39,21 @@ fn main() -> Result<(), Error> {
     let ds = file.dataset("temperature")?;
     println!("shape: {:?}", ds.shape()?);
     println!("data:  {:?}", ds.read::<f64>()?);
-    println!("unit:  {:?}", ds.attrs()?.get("unit"));
+    println!(
+        "unit:  {:?}",
+        ds.attr("unit")?.map(|attr| attr.value()).transpose()?
+    );
 
-    let root_attrs = file.root().attrs()?;
-    println!("version: {:?}", root_attrs.get("version"));
+    let root_version = file
+        .root()
+        .attr("version")?
+        .map(|attr| attr.value())
+        .transpose()?;
+    println!("version: {root_version:?}");
 
     // The example doubles as a self-check.
     assert_eq!(ds.read::<f64>()?, vec![22.5, 23.1, 21.8]);
-    assert_eq!(root_attrs.get("version"), Some(&AttrValue::I64(2)));
+    assert_eq!(root_version, Some(AttrValue::I64(2)));
     println!("\nround-trip verified");
     Ok(())
 }

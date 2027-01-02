@@ -213,8 +213,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _region = heapscope::region("read many attributes");
         for name in &names {
             let ds = many_file.dataset(name)?;
-            let attrs = ds.attrs()?;
-            assert_eq!(attrs.len(), 1, "each dataset carries one attribute");
+            let mut count = 0usize;
+            for attr in ds.attrs()? {
+                drop(attr?.value()?);
+                count += 1;
+            }
+            assert_eq!(count, 1, "each dataset carries one attribute");
         }
     }
 

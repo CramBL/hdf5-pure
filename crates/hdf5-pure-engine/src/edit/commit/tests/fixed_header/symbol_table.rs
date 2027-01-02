@@ -553,6 +553,7 @@ fn root_symbol_table_conversion_clears_superblock_scratch_pad_before_switch_recl
         let tag = f
             .root()
             .attrs()
+            .and_then(crate::reader::collect_attrs)
             .map_err(|error| format!("root attrs failed: {error:?}"))?
             .get("root_tag")
             .cloned();
@@ -1350,7 +1351,7 @@ fn multi_link_or_zero_count_symbol_table_rejects_conversion_in_phase_zero_with_z
             shared_addr
         );
         assert_eq!(
-            reopened.group("g2").unwrap().attrs().unwrap()["note"],
+            crate::reader::attrs_map(reopened.group("g2").unwrap().attrs().unwrap())["note"],
             AttrValue::I32(55)
         );
         assert_eq!(
@@ -1782,7 +1783,7 @@ fn undersized_v1_child_under_multi_link_symbol_table_parent_rejects_in_phase_zer
                 .unwrap();
             assert_ne!(new_child_addr, old_child_addr);
             assert_eq!(
-                reopened.group("p1/child").unwrap().attrs().unwrap()["tag"],
+                crate::reader::attrs_map(reopened.group("p1/child").unwrap().attrs().unwrap())["tag"],
                 AttrValue::I32(77)
             );
             reopened.close().unwrap();

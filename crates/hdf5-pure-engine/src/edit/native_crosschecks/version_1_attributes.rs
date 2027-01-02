@@ -39,7 +39,10 @@ fn conversion_rejection_preserves_bytes_and_values_and_discards_the_batch(
     write_fixture(&path, storage);
     let before = std::fs::read(&path).unwrap();
     let reader = File::open(&path).unwrap();
-    assert_eq!(reader.group("g").unwrap().attrs().unwrap(), storage.attrs());
+    assert_eq!(
+        crate::reader::attrs_map(reader.group("g").unwrap().attrs().unwrap()),
+        storage.attrs()
+    );
     let original_header = reader.group("g").unwrap().header_address().unwrap();
     let geometry = reader.superblock().clone();
     assert_eq!(reader.file_size(), u64::try_from(before.len()).unwrap());
@@ -96,7 +99,10 @@ fn conversion_rejection_preserves_bytes_and_values_and_discards_the_batch(
         reader.group("g").unwrap().header_address().unwrap(),
         original_header
     );
-    assert_eq!(reader.group("g").unwrap().attrs().unwrap(), storage.attrs());
+    assert_eq!(
+        crate::reader::attrs_map(reader.group("g").unwrap().attrs().unwrap()),
+        storage.attrs()
+    );
     assert_eq!(reader.root().datasets().unwrap(), ["original"]);
     assert_eq!(reader.root().groups().unwrap(), ["g"]);
     assert_eq!(
@@ -145,7 +151,7 @@ fn public_commit_rejection_discards_both_staged_datasets() {
     };
     assert_eq!(missing, "valid");
     assert_eq!(
-        session.group("g").unwrap().attrs().unwrap(),
+        crate::reader::attrs_map(session.group("g").unwrap().attrs().unwrap()),
         Storage::Dense.attrs()
     );
     assert_eq!(session.disk_bytes().unwrap(), before);
@@ -164,7 +170,7 @@ fn public_commit_rejection_discards_both_staged_datasets() {
         [23]
     );
     assert_eq!(
-        reader.group("g").unwrap().attrs().unwrap(),
+        crate::reader::attrs_map(reader.group("g").unwrap().attrs().unwrap()),
         Storage::Dense.attrs()
     );
     assert_eq!(
@@ -189,7 +195,7 @@ fn native_and_pure_readers_report_different_version_1_dense_attributes() {
     reference.close().unwrap();
     let reader = File::open(&path).unwrap();
     assert_eq!(
-        reader.group("g").unwrap().attrs().unwrap(),
+        crate::reader::attrs_map(reader.group("g").unwrap().attrs().unwrap()),
         Storage::Dense.attrs()
     );
     reader.close().unwrap();
@@ -224,7 +230,10 @@ fn supported_attribute_storage_remains_editable(#[case] storage: Storage) {
         ("b".to_owned(), AttrValue::I32(37)),
     ]);
     let reader = File::open(&path).unwrap();
-    assert_eq!(reader.group("g").unwrap().attrs().unwrap(), expected);
+    assert_eq!(
+        crate::reader::attrs_map(reader.group("g").unwrap().attrs().unwrap()),
+        expected
+    );
     assert_eq!(reader.dataset("g/d").unwrap().read::<i32>().unwrap(), [31]);
     reader.close().unwrap();
     let reference = file::libhdf5_open(&path);
@@ -257,7 +266,7 @@ fn an_unreconstructed_legacy_group_retains_its_dense_attributes(#[case] operatio
     let header = reader.group("g").unwrap().header_address().unwrap();
     let child_header = reader.group("g/child").unwrap().header_address().unwrap();
     assert_eq!(
-        reader.group("g").unwrap().attrs().unwrap(),
+        crate::reader::attrs_map(reader.group("g").unwrap().attrs().unwrap()),
         Storage::Dense.attrs()
     );
     reader.close().unwrap();
@@ -298,7 +307,7 @@ fn an_unreconstructed_legacy_group_retains_its_dense_attributes(#[case] operatio
         child_header
     );
     assert_eq!(
-        reader.group("g").unwrap().attrs().unwrap(),
+        crate::reader::attrs_map(reader.group("g").unwrap().attrs().unwrap()),
         Storage::Dense.attrs()
     );
     let values = if matches!(operation, Unrelated::Values) {

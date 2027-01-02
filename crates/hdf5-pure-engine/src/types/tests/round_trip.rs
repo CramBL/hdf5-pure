@@ -13,7 +13,7 @@ fn round_trip(cases: &[(&str, AttrValue)]) -> BTreeMap<String, AttrValue> {
     }
     builder.create_dataset("x").with_data::<f64>(&[1.0]);
     let bytes = builder.finish().unwrap();
-    File::from_bytes(bytes).unwrap().root().attrs().unwrap()
+    crate::reader::attrs_map(File::from_bytes(bytes).unwrap().root().attrs().unwrap())
 }
 
 #[test]

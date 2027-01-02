@@ -1,12 +1,11 @@
 //! [`ReadSection`], one access to a file's opened backend, and the [`FileInner`] methods that
 //! lend one.
 
-use alloc::collections::BTreeMap;
-use alloc::string::String;
 use alloc::string::ToString as _;
 use alloc::vec::Vec;
 use core::num::{NonZeroU16, NonZeroU64};
 
+#[cfg(feature = "provenance")]
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Link;
 use hdf5_pure_core::MessageType;
@@ -15,6 +14,8 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_data::__private::{RawReadSpec, ReadRegion};
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::AttributeContext;
+use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::ChunkIndexLayout;
@@ -23,12 +24,15 @@ use hdf5_pure_format::__private::GlobalHeapPayloadRef;
 use hdf5_pure_format::__private::MessageFilter;
 use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::SharedMessageRef;
 use hdf5_pure_format::__private::SharedResolver as _;
 use hdf5_pure_format::__private::SohmTable;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 use hdf5_pure_metadata::__private::ImageFormat;
-use hdf5_pure_metadata::__private::attribute::{self, StoredAttribute};
+use hdf5_pure_metadata::__private::attribute::{
+    self, DenseAttributeCursor, DenseAttributeOrder, StoredAttribute,
+};
 use hdf5_pure_metadata::__private::chunk_index::{self, ChunkInfo};
 use hdf5_pure_metadata::__private::global_heap::{
     self, CachedGlobalHeapCollection, GlobalHeapCollectionCache,
@@ -42,6 +46,7 @@ use hdf5_pure_metadata::__private::group::v2::DenseLinkIndexKind;
 use hdf5_pure_metadata::__private::group::v2::GroupEntryProjection;
 use hdf5_pure_metadata::__private::object_header;
 use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
+use hdf5_pure_metadata::__private::shared_message::SharedMessageCache;
 use hdf5_pure_metadata::__private::shared_message::SourceResolver;
 
 #[cfg(all(test, feature = "fs"))]
@@ -66,6 +71,7 @@ use crate::object_path::{ObjectPath, ObjectPathBuf, PathComponent};
 use crate::source::OpenedSource;
 use crate::source::OriginalSource as _;
 use crate::source::SourceReader;
+#[cfg(feature = "provenance")]
 use crate::types;
 
 impl FileInner {
@@ -360,6 +366,83 @@ impl<'a> ReadSection<'a> {
         }
     }
 
+    pub(super) fn open_dense_attribute_cursor(
+        &self,
+        attr_info: &AttributeInfoMessage,
+        heap_address: RelativeAddress,
+        order: DenseAttributeOrder,
+    ) -> Result<DenseAttributeCursor, FormatError> {
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => DenseAttributeCursor::open_from_bytes(
+                bytes.stored()?,
+                self.access_mode,
+                self.format_widths(),
+                attr_info,
+                heap_address,
+                order,
+            ),
+            None => {
+                let stored = physical.stored();
+                DenseAttributeCursor::open(
+                    &stored,
+                    self.access_mode,
+                    self.format_widths(),
+                    attr_info,
+                    heap_address,
+                    order,
+                )
+            }
+        }
+    }
+
+    pub(super) fn next_dense_attribute(
+        &self,
+        cursor: &mut DenseAttributeCursor,
+    ) -> Result<Option<StoredAttribute>, FormatError> {
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => cursor.next_attribute_from_bytes(bytes.stored()?, self.sohm_table),
+            None => cursor.next_attribute(physical, self.sohm_table),
+        }
+    }
+
+    pub(super) fn next_back_dense_attribute(
+        &self,
+        cursor: &mut DenseAttributeCursor,
+    ) -> Result<Option<StoredAttribute>, FormatError> {
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => cursor.next_back_attribute_from_bytes(bytes.stored()?, self.sohm_table),
+            None => cursor.next_back_attribute(physical, self.sohm_table),
+        }
+    }
+
+    pub(super) fn decode_compact_attribute(
+        &self,
+        bytes: &[u8],
+        header_version: ObjectHeaderVersion,
+        shared: bool,
+        shared_cache: &mut SharedMessageCache,
+    ) -> Result<AttributeMessage, FormatError> {
+        let widths = self.format_widths();
+        let body = BorrowedBody::object_header_record(bytes, header_version);
+        let inner_resolver = SourceResolver::with_resident(
+            self.source.physical_view(),
+            self.access_mode,
+            self.sohm_table,
+        )?;
+        let resolver = shared_cache.resolver(inner_resolver);
+        let resolved_body;
+        let attr_body = if shared {
+            resolved_body = resolver.resolve_body(body, widths, MessageType::ATTRIBUTE)?;
+            resolved_body.as_body()
+        } else {
+            body
+        };
+        attribute::decode_attribute(attr_body, AttributeContext::new(widths, &resolver))
+    }
+
     /// Reads the attribute of `header` named `attr_name` from compact or dense storage.
     pub(super) fn find_attribute(
         &self,
@@ -387,6 +470,7 @@ impl<'a> ReadSection<'a> {
     }
 
     /// Reads an object's compact and dense attributes, resolving shared messages.
+    #[cfg(test)]
     pub(super) fn attribute_messages(
         &self,
         header: &ObjectHeader,
@@ -407,19 +491,6 @@ impl<'a> ReadSection<'a> {
                 self.sohm_table,
             ),
         }
-    }
-
-    /// Returns the attributes of `header` whose datatype has an [`AttrValue`] representation.
-    pub(super) fn attribute_values(
-        &self,
-        header: &ObjectHeader,
-    ) -> Result<BTreeMap<String, AttrValue>, Error> {
-        types::attrs_to_map(
-            &self.attribute_messages(header)?,
-            &self.source,
-            self.format_widths(),
-            self.source.address_map(),
-        )
     }
 
     /// Decodes `attr` into an [`AttrValue`], resolving variable-length payloads from this section.

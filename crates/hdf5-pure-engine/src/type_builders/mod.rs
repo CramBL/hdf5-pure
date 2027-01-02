@@ -1194,7 +1194,10 @@ impl DatasetBuilder {
     ///     .set_attr_committed("tag", AttrValue::I32(7), "sample_t");
     ///
     /// let file = File::from_bytes(builder.finish()?)?;
-    /// assert_eq!(file.dataset("values")?.attrs()?["tag"], AttrValue::I32(7));
+    /// assert_eq!(
+    ///     file.dataset("values")?.attr("tag")?.unwrap().value()?,
+    ///     AttrValue::I32(7)
+    /// );
     /// assert_eq!(file.root().named_datatype_references("sample_t")?, 2);
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```

@@ -98,7 +98,10 @@ fn candidate_free_public_commits_skip_unrelated_payload_reads(#[case] edit: Edit
     };
     assert_eq!(dataset.read::<i32>().unwrap(), [expected]);
     if matches!(edit, Edit::Attribute) {
-        assert_eq!(dataset.attrs().unwrap()["a"], AttrValue::I64(9));
+        assert_eq!(
+            crate::reader::attrs_map(dataset.attrs().unwrap())["a"],
+            AttrValue::I64(9)
+        );
     } else {
         assert!(dataset.attrs().unwrap().is_empty());
     }

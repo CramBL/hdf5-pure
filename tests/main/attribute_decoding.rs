@@ -4,8 +4,9 @@ use core::num::NonZeroU32;
 use std::io::Cursor;
 
 use hdf5_pure::{
-    ArrayType, AttrValue, Attribute, CompoundMember, CompoundType, Dataspace, DataspaceType,
-    DatatypeMemberName, Error, File, FileBuilder, FixedPointType, FormatError, MaxExtent,
+    ArrayType, AttrValue, Attribute, Attrs, CompoundMember, CompoundType, Dataspace, DataspaceType,
+    DatatypeMemberName, Error, File, FileBuilder, FixedPointType, FormatError, IterationOrder,
+    MaxExtent,
 };
 use hdf5_pure::{
     CharacterSet, Datatype, DatatypeByteOrder, FloatingPointType, MantissaNormalization,
@@ -62,22 +63,16 @@ fn attrs_preserves_heap_errors_with_attribute_context(
 #[case::implied_tail(Value::ImpliedTail)]
 #[case::null(Value::Null)]
 #[case::unsupported(Value::Opaque)]
-fn attrs_preserves_values_and_omits_only_unsupported_representations(
+fn attrs_yields_all_attributes_and_reports_unsupported_datatypes_from_value(
     #[case] value: Value,
     #[values(ReadBackend::Bytes, ReadBackend::Source)] backend: ReadBackend,
     #[values(false, true)] dataset: bool,
 ) {
     let file = backend.open_image(attribute_values::file(value)).unwrap();
-    assert_eq!(attrs(&file, dataset).unwrap(), expected_values(value));
-    let datatypes = if dataset {
-        file.dataset("data").unwrap().attr_datatypes().unwrap()
-    } else {
-        file.root().attr_datatypes().unwrap()
-    };
     let numeric = Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
         DatatypeByteOrder::LittleEndian,
     ));
-    let datatype = match value {
+    let expected_datatype = match value {
         Value::Opaque => {
             Datatype::Opaque(OpaqueType::untagged(const { NonZeroU32::new(1).unwrap() }))
         }
@@ -86,12 +81,37 @@ fn attrs_preserves_values_and_omits_only_unsupported_representations(
         )),
         Value::VaxFloat => panic!("a VAX float has no decoded value"),
     };
+
+    let mut values = BTreeMap::new();
+    let mut datatypes = BTreeMap::new();
+    for attr in open_attrs(&file, dataset).unwrap() {
+        let attr = attr.unwrap();
+        datatypes.insert(attr.name().to_owned(), attr.datatype().clone());
+        match attr.value() {
+            Ok(decoded) => {
+                values.insert(attr.name().to_owned(), decoded);
+            }
+            Err(error) if matches!(value, Value::Opaque) => {
+                assert_eq!(attr.name(), attribute_values::ATTRIBUTE_NAME);
+                assert_eq!(attr.dataspace(), &Dataspace::scalar());
+                assert_eq!(attr.raw_data(), [42]);
+                assert_unsupported_datatype_error(
+                    &error,
+                    attribute_values::ATTRIBUTE_NAME,
+                    &expected_datatype,
+                );
+            }
+            Err(error) => panic!("unexpected value error for {:?}: {error:?}", attr.name()),
+        }
+    }
+
+    assert_eq!(values, expected_values(value));
     assert_eq!(
         datatypes,
         BTreeMap::from([
             ("before".into(), numeric.clone()),
             ("after".into(), numeric),
-            (attribute_values::ATTRIBUTE_NAME.into(), datatype),
+            (attribute_values::ATTRIBUTE_NAME.into(), expected_datatype),
         ])
     );
     file.close().unwrap();
@@ -162,7 +182,7 @@ fn attrs_preserves_source_failures(#[case] fail_at: u64, #[values(false, true)] 
 #[rstest]
 #[case::compact(false)]
 #[case::dense(true)]
-fn attrs_and_attr_datatypes_iterate_in_sorted_key_order(
+fn attrs_in_name_order_yields_values_and_datatypes_in_sorted_key_order(
     #[case] dense: bool,
     #[values(false, true)] dataset: bool,
 ) {
@@ -191,13 +211,24 @@ fn attrs_and_attr_datatypes_iterate_in_sorted_key_order(
     }
 
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
-    let (values, datatypes) = if dataset {
-        let target = file.dataset("data").unwrap();
-        (target.attrs().unwrap(), target.attr_datatypes().unwrap())
+    let iter = if dataset {
+        file.dataset("data")
+            .unwrap()
+            .attrs_in_order(IterationOrder::Name)
+            .unwrap()
     } else {
-        let target = file.group("group").unwrap();
-        (target.attrs().unwrap(), target.attr_datatypes().unwrap())
+        file.group("group")
+            .unwrap()
+            .attrs_in_order(IterationOrder::Name)
+            .unwrap()
     };
+    let mut values = Vec::new();
+    let mut datatypes = Vec::new();
+    for attr in iter {
+        let attr = attr.unwrap();
+        values.push((attr.name().to_owned(), attr.value().unwrap()));
+        datatypes.push((attr.name().to_owned(), attr.datatype().clone()));
+    }
 
     let mut expected_entries: Vec<(String, AttrValue)> = names
         .iter()
@@ -210,11 +241,8 @@ fn attrs_and_attr_datatypes_iterate_in_sorted_key_order(
         .map(|(name, _)| (name.clone(), Datatype::FixedPoint(FixedPointType::i64())))
         .collect();
 
-    assert_eq!(values.into_iter().collect::<Vec<_>>(), expected_entries);
-    assert_eq!(
-        datatypes.into_iter().collect::<Vec<_>>(),
-        expected_datatypes
-    );
+    assert_eq!(values, expected_entries);
+    assert_eq!(datatypes, expected_datatypes);
 }
 
 #[rstest]
@@ -403,7 +431,7 @@ fn attr_and_attrs_read_version_one_padded_inline_null_dataspace(
 }
 
 #[rstest]
-fn unsupported_float_attributes_are_omitted_by_attrs_and_inspectable_via_attr(
+fn unsupported_float_attributes_are_yielded_by_attrs_and_rejected_by_value(
     #[values(ReadBackend::Bytes, ReadBackend::Source)] backend: ReadBackend,
     #[values(false, true)] dataset: bool,
 ) {
@@ -465,15 +493,26 @@ fn unsupported_float_attributes_are_omitted_by_attrs_and_inspectable_via_attr(
     let file = backend
         .open_image(image_with_raw_attributes(&raw_attrs))
         .unwrap();
-    assert_eq!(
-        attrs(&file, dataset).unwrap(),
-        BTreeMap::from([("ok".into(), AttrValue::F64(3.5))])
-    );
-    let datatypes = attr_datatypes(&file, dataset).unwrap();
-    assert_eq!(datatypes.len(), unsupported_floats.len() + 1);
+    let yielded: BTreeMap<String, Attribute> = open_attrs(&file, dataset)
+        .unwrap()
+        .map(|attr| {
+            let attr = attr.unwrap();
+            (attr.name().to_owned(), attr)
+        })
+        .collect();
+    assert_eq!(yielded.len(), unsupported_floats.len() + 1);
+    assert_eq!(yielded["ok"].value().unwrap(), AttrValue::F64(3.5));
 
-    for (name, expected_datatype, _) in &unsupported_floats {
-        assert_eq!(datatypes.get(*name), Some(expected_datatype));
+    for (name, expected_datatype, expected_payload) in &unsupported_floats {
+        let yielded_attr = &yielded[*name];
+        assert_eq!(yielded_attr.dataspace(), &Dataspace::scalar());
+        assert_eq!(yielded_attr.datatype(), expected_datatype);
+        assert_eq!(yielded_attr.raw_data(), expected_payload.as_slice());
+        assert_unsupported_datatype_error(
+            &yielded_attr.value().unwrap_err(),
+            name,
+            expected_datatype,
+        );
         let attr = open_root_or_dataset_attr(&file, dataset, name)
             .unwrap()
             .unwrap();
@@ -486,6 +525,7 @@ fn unsupported_float_attributes_are_omitted_by_attrs_and_inspectable_via_attr(
         .unwrap();
     assert_eq!(ok_attr.value().unwrap(), AttrValue::F64(3.5));
 
+    drop(yielded);
     file.close().unwrap();
 }
 
@@ -835,12 +875,16 @@ fn vlen_attribute_value_survives_staged_edits_and_append_and_rejects_committed_o
     dir.close().unwrap();
 }
 
-fn attr_datatypes(file: &File, dataset: bool) -> Result<BTreeMap<String, Datatype>, Error> {
+fn open_attrs(file: &File, dataset: bool) -> Result<Attrs, Error> {
     if dataset {
-        file.dataset("data").unwrap().attr_datatypes()
+        file.dataset("data").unwrap().attrs()
     } else {
-        file.root().attr_datatypes()
+        file.root().attrs()
     }
+}
+
+fn attr_datatypes(file: &File, dataset: bool) -> Result<BTreeMap<String, Datatype>, Error> {
+    test_util_hdf5::attr::collect_attr_datatypes(open_attrs(file, dataset)?)
 }
 
 fn open_root_or_dataset_attr(
@@ -961,11 +1005,7 @@ fn assert_unsupported_datatype_error(
 }
 
 fn attrs(file: &File, dataset: bool) -> Result<BTreeMap<String, AttrValue>, Error> {
-    if dataset {
-        file.dataset("data").unwrap().attrs()
-    } else {
-        file.root().attrs()
-    }
+    test_util_hdf5::attr::collect_attrs(open_attrs(file, dataset)?)
 }
 
 fn expected_values(value: Value) -> BTreeMap<String, AttrValue> {

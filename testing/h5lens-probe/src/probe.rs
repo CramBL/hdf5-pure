@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use hdf5_pure::{
-    AttrValue, Attribute, CompoundMember, Dataset, Datatype, Error, File, FormatError,
+    AttrValue, Attrs, CompoundMember, Dataset, Datatype, Error, File, FormatError, IterationOrder,
     VariableLengthType, VlenStringReadOptions,
 };
 
@@ -89,9 +89,7 @@ impl WalkState {
             if let Some(manifest) = &mut self.manifest {
                 manifest.groups.insert(path.clone());
             }
-            self.collect_attributes(&path, &group.attr_datatypes()?, |attr_name| {
-                group.attr(attr_name)
-            })?;
+            self.collect_attributes(&path, group.attrs_in_order(IterationOrder::Name)?)?;
             for datatype_name in group.named_datatypes()? {
                 drop(group.named_datatype(&datatype_name)?);
             }
@@ -130,42 +128,36 @@ impl WalkState {
         Ok(())
     }
 
-    fn collect_attributes(
-        &mut self,
-        path: &str,
-        datatypes: &BTreeMap<String, Datatype>,
-        mut open_attr: impl FnMut(&str) -> Result<Option<Attribute>, Error>,
-    ) -> Result<(), Error> {
+    fn collect_attributes(&mut self, path: &str, attrs: Attrs) -> Result<(), Error> {
         let mut entries = self.manifest.is_some().then(BTreeMap::new);
-        for (index, attr_name) in datatypes.keys().enumerate() {
+        for (index, attr) in attrs.enumerate() {
             if index >= self.limits.max_attributes_per_object {
                 self.summary.truncated = true;
                 break;
             }
-            if let Some(attr) = open_attr(attr_name)? {
-                let dtype = attr.datatype();
-                let value = match attr.value() {
-                    Ok(decoded) => entries
-                        .is_some()
-                        .then(|| convert_attribute_value(dtype, &decoded))
-                        .transpose()?,
-                    Err(Error::AttributeDatatypeUnsupported { .. }) => {
-                        entries.is_some().then_some(AttributeManifestValue::Opaque)
-                    }
-                    Err(error) => return Err(error),
-                };
-                if let (Some(entries), Some(value)) = (&mut entries, value) {
-                    entries.insert(
-                        attr_name.clone(),
-                        AttributeEntry {
-                            shape: attr.dataspace().dimensions().to_vec(),
-                            datatype_class: classify_datatype(dtype),
-                            value,
-                        },
-                    );
+            let attr = attr?;
+            let dtype = attr.datatype();
+            let value = match attr.value() {
+                Ok(decoded) => entries
+                    .is_some()
+                    .then(|| convert_attribute_value(dtype, &decoded))
+                    .transpose()?,
+                Err(Error::AttributeDatatypeUnsupported { .. }) => {
+                    entries.is_some().then_some(AttributeManifestValue::Opaque)
                 }
-                self.summary.attributes += 1;
+                Err(error) => return Err(error),
+            };
+            if let (Some(entries), Some(value)) = (&mut entries, value) {
+                entries.insert(
+                    attr.name().to_owned(),
+                    AttributeEntry {
+                        shape: attr.dataspace().dimensions().to_vec(),
+                        datatype_class: classify_datatype(dtype),
+                        value,
+                    },
+                );
             }
+            self.summary.attributes += 1;
         }
         if let (Some(manifest), Some(entries)) = (&mut self.manifest, entries)
             && !entries.is_empty()
@@ -187,9 +179,7 @@ impl WalkState {
             dataset.chunk_shape()?,
             dataset.maxshape()?,
         ));
-        self.collect_attributes(path, &dataset.attr_datatypes()?, |attr_name| {
-            dataset.attr(attr_name)
-        })?;
+        self.collect_attributes(path, dataset.attrs_in_order(IterationOrder::Name)?)?;
 
         let is_vlen_str = matches!(
             &dtype,

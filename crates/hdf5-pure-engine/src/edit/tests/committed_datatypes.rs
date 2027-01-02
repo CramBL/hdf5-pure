@@ -1586,25 +1586,31 @@ fn create_dataset_with_committed_datatype_and_attrs_across_layouts_and_same_comm
     let contig = reopened.dataset("contig").unwrap();
     assert_eq!(contig.read::<i32>().unwrap(), [10, 20, 30]);
     assert_eq!(contig.datatype().unwrap(), Datatype::i32());
-    let contig_attrs = contig.attrs().unwrap();
+    let contig_attrs = crate::reader::attrs_map(contig.attrs().unwrap());
     assert_eq!(contig_attrs["a_existing"], AttrValue::I32(7));
     assert_eq!(contig_attrs["a_staged"], AttrValue::F64(1.25));
     assert_eq!(
         contig_attrs["a_vstr"],
         AttrValue::VarLenString("shared vlen".into())
     );
-    assert_eq!(contig.attr_datatypes().unwrap()["a_vstr"], vlen_utf8);
+    assert_eq!(
+        crate::reader::attr_datatypes_map(contig.attrs().unwrap())["a_vstr"],
+        vlen_utf8
+    );
 
     let contig_empty = reopened.dataset("contig_empty").unwrap();
     assert_eq!(contig_empty.datatype().unwrap(), Datatype::f64());
     assert!(contig_empty.read::<f64>().unwrap().is_empty());
-    assert_eq!(contig_empty.attrs().unwrap()["tag"], AttrValue::I32(9));
+    assert_eq!(
+        crate::reader::attrs_map(contig_empty.attrs().unwrap())["tag"],
+        AttrValue::I32(9)
+    );
 
     let nested = reopened.dataset("nested/chunked_filtered").unwrap();
     assert_eq!(nested.datatype().unwrap(), Datatype::f64());
     assert_eq!(nested.read::<f64>().unwrap(), [1.0, 2.0, 3.0, 4.0]);
     assert_eq!(
-        nested.attrs().unwrap()["a_vstr"],
+        crate::reader::attrs_map(nested.attrs().unwrap())["a_vstr"],
         AttrValue::VarLenString("nested vlen".into())
     );
 
@@ -1614,11 +1620,17 @@ fn create_dataset_with_committed_datatype_and_attrs_across_layouts_and_same_comm
 
     let ext_c = reopened.dataset("ext_committed").unwrap();
     assert_eq!(ext_c.read::<i32>().unwrap(), [1, 2, 3, 4]);
-    assert_eq!(ext_c.attrs().unwrap()["a_staged"], AttrValue::F64(2.5));
+    assert_eq!(
+        crate::reader::attrs_map(ext_c.attrs().unwrap())["a_staged"],
+        AttrValue::F64(2.5)
+    );
 
     let ext_a = reopened.dataset("ext_attr_only").unwrap();
     assert_eq!(ext_a.read::<i32>().unwrap(), [10, 20, 30, 40, 50, 60]);
-    assert_eq!(ext_a.attrs().unwrap()["a_existing"], AttrValue::I32(5));
+    assert_eq!(
+        crate::reader::attrs_map(ext_a.attrs().unwrap())["a_existing"],
+        AttrValue::I32(5)
+    );
     drop((contig, contig_empty, nested, unalloc, ext_c, ext_a));
     reopened.close().unwrap();
     dir.close().unwrap();

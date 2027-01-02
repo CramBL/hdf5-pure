@@ -118,7 +118,7 @@ fn an_attribute_addressing_the_heap_is_re_encoded_not_copied() {
         "a heap reference copied verbatim would point into the source file"
     );
     assert_eq!(
-        File::open(&dst).unwrap().root().attrs().unwrap()["fields"],
+        crate::reader::attrs_map(File::open(&dst).unwrap().root().attrs().unwrap())["fields"],
         AttrValue::VarLenAsciiCharArray(fields),
         "and it must still resolve to its own strings"
     );

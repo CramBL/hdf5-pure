@@ -121,7 +121,7 @@
 
 use alloc::borrow::ToOwned as _;
 use alloc::boxed::Box;
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
@@ -178,6 +178,7 @@ use crate::filter_pipeline::{
 use crate::libver::LibVer;
 use crate::object_path::ObjectTarget;
 use crate::object_path::{ObjectPathBuf, PathComponentBuf};
+use crate::reader::AttributeValueDecoder;
 use crate::reader::Dataset;
 use crate::reader::File;
 use crate::reader::RawChunkSource;
@@ -610,7 +611,7 @@ impl ObjectSource for RepackSource {
                         .as_str(),
                 );
                 emit_dataset(&mut builder, &dataset, &path, file, objects)?;
-                let inherited = copy_dataset_attrs(&mut builder, &dataset, &path, objects)?;
+                let inherited = copy_dataset_attrs(&mut builder, &dataset, &path, file, objects)?;
                 Ok(Object::dataset(builder)?.with_inherited(inherited)?)
             }
             ObjectClass::Group => {
@@ -622,10 +623,7 @@ impl ObjectSource for RepackSource {
                 copy_attrs(
                     &mut builder,
                     attributes.messages,
-                    || {
-                        file.group_at(object.id.header_address(), path.clone())
-                            .attrs()
-                    },
+                    file,
                     &group_owner(&path),
                     objects,
                 )?;
@@ -1049,13 +1047,14 @@ fn copy_dataset_attrs(
     db: &mut DatasetBuilder,
     ds: &Dataset,
     path: &ObjectPathBuf,
+    file: &File,
     objects: &SourceObjects,
 ) -> Result<InheritedHeader, Error> {
     let attributes = ds.reconstruction_attributes()?;
     copy_attrs(
         db,
         attributes.messages,
-        || ds.attrs(),
+        file,
         &format!("dataset {:?}", path.to_string()),
         objects,
     )?;
@@ -1466,10 +1465,10 @@ fn attr_bytes_are_position_independent(dt: &Datatype) -> bool {
 /// crate's own layout, flattened to rank 1 (issue #241).
 ///
 /// The rest — variable-length data and references — hold source-file addresses,
-/// so their bytes cannot travel. Those fall back to `decode`, the decoded
-/// [`AttrValue`] map, which the writer re-encodes against a heap of the
+/// so their bytes cannot travel. Those decode directly through `file` into an
+/// [`AttrValue`], which the writer re-encodes against a heap of the
 /// destination's own. An attribute that has no representation there either is
-/// refused rather than dropped.
+/// rejected.
 ///
 /// A variable-length *string* takes a third path, because the two above each get
 /// half of it wrong: its element bytes address the source heap and cannot be
@@ -1479,19 +1478,15 @@ fn attr_bytes_are_position_independent(dt: &Datatype) -> bool {
 /// dataspace while restaging only the strings gets both halves. This is the
 /// common case in practice, not an exotic one: it is what `h5py` writes for
 /// every plain-string attribute.
-///
-/// `decode` is a closure so the decoding pass is paid for only when some
-/// attribute actually needs it, which for most objects is never.
-fn copy_attrs<S, F>(
+fn copy_attrs<S>(
     sink: &mut S,
     messages: Vec<AttributeMessage>,
-    decode: F,
+    file: &File,
     owner: &str,
     objects: &SourceObjects,
 ) -> Result<(), Error>
 where
     S: AttrSink + ?Sized,
-    F: FnOnce() -> Result<BTreeMap<String, AttrValue>, Error>,
 {
     // An attribute naming a committed (`H5Tcommit`) datatype is re-pointed at the
     // same type in the output, exactly as a dataset's committed element type is.
@@ -1515,19 +1510,23 @@ where
             Ok((message, committed_datatype_target))
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    let any_needs_decoding = messages
-        .iter()
-        .any(|(m, _)| !attr_bytes_are_position_independent(&m.datatype));
-    let decoded = if any_needs_decoding {
-        decode()?
-    } else {
-        BTreeMap::new()
-    };
 
+    let mut decoder: Option<AttributeValueDecoder<'_>> = None;
     for (message, committed_datatype_target) in messages {
         if attr_bytes_are_position_independent(&message.datatype) {
             sink.sink_set_attr_verbatim(message, committed_datatype_target);
-        } else if let Some(value) = decoded.get(&message.name) {
+        } else {
+            let decoder = decoder.get_or_insert_with(|| AttributeValueDecoder::new(file));
+            let value = match decoder.decode(&message) {
+                Ok(value) => value,
+                Err(Error::AttributeDatatypeUnsupported { .. }) => {
+                    let name = &message.name;
+                    return Err(Error::RepackUnsupported(format!(
+                        "{owner}: attribute {name:?} has a datatype that cannot be repacked faithfully yet"
+                    )));
+                }
+                Err(error) => return Err(error),
+            };
             // A variable-length datatype the decode resolved into strings is
             // exactly the case that keeps its datatype and dataspace but restages
             // its payload. Gating on what the decode *produced* rather than
@@ -1541,13 +1540,8 @@ where
                         committed_datatype_target,
                     )?;
                 }
-                _ => sink.sink_set_attr(&message.name, value.clone()),
+                _ => sink.sink_set_attr(&message.name, value),
             }
-        } else {
-            let name = &message.name;
-            return Err(Error::RepackUnsupported(format!(
-                "{owner}: attribute {name:?} has a datatype that cannot be repacked faithfully yet"
-            )));
         }
     }
     Ok(())

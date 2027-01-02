@@ -1195,6 +1195,166 @@ fn swmr_links_retries_transient_checksum_mismatch_without_skipping_and_fuses_on_
     permanent_file.close().unwrap();
 }
 
+#[rstest]
+#[case::heap_indirect_block(DenseAttrFaultTarget::HeapIndirectBlock)]
+#[case::committed_datatype_header(DenseAttrFaultTarget::CommittedDatatypeHeader)]
+fn swmr_dense_attrs_retries_transient_checksum_mismatch_and_fuses_on_exhaustion(
+    #[case] target: DenseAttrFaultTarget,
+    #[values(false, true)] cached: bool,
+) {
+    const COUNT: usize = 200;
+
+    let path = temp::temp_path("swmr-dense-attrs-retry.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_libver_bounds(LibVer::V110, LibVer::V110);
+    builder.commit_datatype("shared_i64", Datatype::i64());
+    for index in 0..COUNT {
+        let name = format!("attr_{index:03}");
+        let value = AttrValue::I64(i64::try_from(index * 7 + 1).unwrap());
+        if (20..30).contains(&index) {
+            builder.set_attr_committed(&name, value, "shared_i64");
+        } else {
+            builder.set_attr(&name, value);
+        }
+    }
+    builder.write(&path).unwrap();
+
+    let clean = File::open(&path).unwrap();
+    let expected: Vec<(String, i64)> = clean
+        .root()
+        .attrs()
+        .unwrap()
+        .map(|item| {
+            let attr = item.unwrap();
+            let AttrValue::I64(value) = attr.value().unwrap() else {
+                panic!("expected I64 for {}", attr.name());
+            };
+            (attr.name().to_owned(), value)
+        })
+        .collect();
+    clean.close().unwrap();
+    assert_eq!(expected.len(), COUNT);
+
+    let flip_offset = dense_root_attr_checksum_offset(&path, target);
+    let expected_error = corrupted_checksum_error(&path, flip_offset);
+    let reads_per_attempt = match target {
+        DenseAttrFaultTarget::CommittedDatatypeHeader => 2,
+        DenseAttrFaultTarget::HeapIndirectBlock => 1,
+    };
+
+    let transient_reads = Arc::new(AtomicUsize::new(0));
+    let transient_backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        flip_offset,
+        3 * reads_per_attempt,
+        Arc::clone(&transient_reads),
+    );
+    let transient_file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                transient_backend,
+                swmr_access_properties(cached),
+                OpenTarget::path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    let observed: Vec<(String, i64)> = transient_file
+        .root()
+        .attrs()
+        .unwrap()
+        .map(|item| {
+            let attr = item.unwrap();
+            let AttrValue::I64(value) = attr.value().unwrap() else {
+                panic!("expected I64 for {}", attr.name());
+            };
+            (attr.name().to_owned(), value)
+        })
+        .collect();
+    assert_eq!(observed, expected);
+    match target {
+        DenseAttrFaultTarget::CommittedDatatypeHeader => {
+            assert_eq!(
+                transient_reads.load(Ordering::Relaxed),
+                4 * reads_per_attempt
+            );
+        }
+        DenseAttrFaultTarget::HeapIndirectBlock => {
+            assert!(transient_reads.load(Ordering::Relaxed) >= 4 * reads_per_attempt);
+        }
+    }
+    if cached {
+        assert!(
+            transient_file
+                .metadata_cache_stats()
+                .unwrap()
+                .invalidations()
+                >= 3
+        );
+    }
+    transient_file.close().unwrap();
+
+    let permanent_reads = Arc::new(AtomicUsize::new(0));
+    let permanent_backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        flip_offset,
+        usize::MAX,
+        Arc::clone(&permanent_reads),
+    );
+    let permanent_file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                permanent_backend,
+                swmr_access_properties(cached),
+                OpenTarget::path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    let mut attrs = permanent_file.root().attrs().unwrap();
+    let mut yielded = Vec::new();
+    let mut terminal_error = None;
+    for item in attrs.by_ref() {
+        match item {
+            Ok(attr) => {
+                let AttrValue::I64(value) = attr.value().unwrap() else {
+                    panic!("expected I64 for {}", attr.name());
+                };
+                yielded.push((attr.name().to_owned(), value));
+            }
+            Err(error) => {
+                terminal_error = Some(error);
+                break;
+            }
+        }
+    }
+    match target {
+        DenseAttrFaultTarget::CommittedDatatypeHeader => {
+            assert_eq!(yielded.len(), 20);
+            assert_eq!(yielded.as_slice(), &expected[..20]);
+        }
+        DenseAttrFaultTarget::HeapIndirectBlock => {
+            assert!(yielded.is_empty());
+        }
+    }
+    let Some(Error::Format(format_err)) = terminal_error else {
+        panic!("expected Error::Format({expected_error:?}), got {terminal_error:?}");
+    };
+    assert_eq!(format_err, expected_error);
+    assert_eq!(
+        permanent_reads.load(Ordering::Relaxed),
+        usize::try_from(SWMR_METADATA_READ_ATTEMPTS).unwrap() * reads_per_attempt
+    );
+    assert_eq!(attrs.len(), 0);
+    assert!(attrs.is_empty());
+    assert_eq!(attrs.size_hint(), (0, Some(0)));
+    assert!(attrs.next().is_none());
+    assert!(attrs.next().is_none());
+    assert!(attrs.next_back().is_none());
+    drop(attrs);
+    permanent_file.close().unwrap();
+}
+
 #[test]
 fn swmr_writer_weak_close_preserves_committed_revision() {
     let path = temp::temp_path("swmr-writer-weak-close-committed-rev.h5");
@@ -1215,6 +1375,62 @@ fn swmr_writer_weak_close_preserves_committed_revision() {
     let inner = Arc::clone(&surviving.inner);
     surviving.close().unwrap();
     assert_eq!(inner.committed_revision(), 1);
+}
+
+#[derive(Clone, Copy)]
+enum DenseAttrFaultTarget {
+    CommittedDatatypeHeader,
+    HeapIndirectBlock,
+}
+
+fn dense_root_attr_checksum_offset(path: &Path, target: DenseAttrFaultTarget) -> u64 {
+    let bytes = fs::read(path).unwrap();
+    let file = File::from_bytes(bytes.clone()).unwrap();
+    let root_address = file.root().header_address().unwrap();
+    let (heap_address, committed_address) = file
+        .inner
+        .with_read_section(|section| {
+            let header = section.parse_header(root_address)?;
+            let info = section.messages(&header).attribute_info()?.unwrap();
+            let committed = section.resolve_path(&ObjectPath::parse("shared_i64")?)?;
+            Ok((info.fractal_heap_address().unwrap(), committed))
+        })
+        .unwrap();
+    let widths = file.widths();
+    let addresses = file.address_map();
+    file.close().unwrap();
+
+    match target {
+        DenseAttrFaultTarget::CommittedDatatypeHeader => {
+            object_header_checksum_offset(path, committed_address)
+        }
+        DenseAttrFaultTarget::HeapIndirectBlock => {
+            let physical = PhysicalBytes::new(&bytes, addresses);
+            let stored = physical.stored().unwrap();
+            let heap_source = HeapSource::resident(stored);
+            let (heap_header, _) =
+                fractal_heap::read_header_and_range_from_source(&heap_source, heap_address, widths)
+                    .unwrap();
+            let block_layout = FractalHeapBlockLayout::new(
+                &heap_header,
+                widths.offsets,
+                widths.lengths,
+                heap_address,
+            )
+            .unwrap();
+            let FractalHeapBlock::Indirect(indirect) = block_layout.root().unwrap().unwrap() else {
+                panic!("expected indirect root block");
+            };
+            let indirect_phys = addresses.to_physical(indirect.address()).unwrap();
+            indirect
+                .at(indirect_phys)
+                .unwrap()
+                .parse_range()
+                .end()
+                .get()
+                - 4
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1370,6 +1586,12 @@ pub(super) fn dataset_object_header_checksum_offset(path: &Path, dataset_path: &
         .unwrap()
         .header_address()
         .unwrap();
+    file.close().unwrap();
+    object_header_checksum_offset(path, address)
+}
+
+fn object_header_checksum_offset(path: &Path, address: u64) -> u64 {
+    let file = File::open(path).unwrap();
     let mut chunk_end = None;
     file.with_opened_source(|source| {
         hdf5_pure_metadata::__private::object_header::parse_from_source_with_chunk_observer(
@@ -1388,7 +1610,7 @@ pub(super) fn dataset_object_header_checksum_offset(path: &Path, dataset_path: &
         .unwrap();
     });
     file.close().unwrap();
-    chunk_end.expect("dataset header has chunk 0") - 4
+    chunk_end.expect("object header has chunk 0") - 4
 }
 
 fn corrupted_checksum_error(path: &Path, checksum_offset: u64) -> FormatError {

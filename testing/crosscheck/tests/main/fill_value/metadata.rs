@@ -141,8 +141,14 @@ fn creation_requests_preserve_reference_values_and_metadata(
         "note".into(),
         AttrValue::VarLenString("prepared attribute".into()),
     )]);
-    assert_eq!(expected.attrs().unwrap(), attributes);
-    assert_eq!(actual.attrs().unwrap(), attributes);
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(expected.attrs().unwrap()),
+        attributes
+    );
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(actual.attrs().unwrap()),
+        attributes
+    );
 }
 
 // ---- pure writes, C library reads ------------------------------------------

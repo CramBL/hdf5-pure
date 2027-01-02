@@ -6,6 +6,7 @@
 
 use crate::attribute;
 use crate::attribute::Attribute;
+use crate::attribute_info::{AttributeInfo, CreationOrderIndex, Width};
 use crate::btree::v2 as btree_v2;
 use crate::bytes;
 use crate::checksum;
@@ -200,6 +201,151 @@ pub fn one_message(message: &[u8], widths: Widths) -> Vec<u8> {
         0,
         &Superblock::new(widths)
             .root_header_address(root as u64)
+            .eof_address(image.as_bytes().len() as u64)
+            .build(),
+    );
+    image.build()
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RawDenseAttributeEntry<'a> {
+    pub name: &'a str,
+    pub body: &'a [u8],
+    pub creation_order: u32,
+}
+
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "workspace-private test helper has no doc comment"
+)]
+pub fn raw_entries(
+    target: Fixture,
+    header_flags: v2::HeaderFlags,
+    max_creation_index: Option<u16>,
+    entries: &[RawDenseAttributeEntry<'_>],
+) -> Vec<u8> {
+    let mut image = Image::starting_with(&[0; SUPERBLOCK_SIZE]);
+    let heap_at = image.as_bytes().len();
+    let placeholder = fractal_heap::Header::new(0)
+        .heap_id_length(HEAP_ID_LENGTH)
+        .max_managed_object_size(MAX_MANAGED_SIZE)
+        .starting_block_size(DIRECT_BLOCK_SIZE as u64)
+        .max_direct_block_size(MAX_DIRECT_BLOCK_SIZE)
+        .max_heap_size(HEAP_OFFSET_BITS);
+    image.append(&vec![0u8; placeholder.build(Widths::EIGHT).len()]);
+    let prefix = placeholder.direct_block_prefix_len(Widths::EIGHT);
+    let mut objects = Vec::new();
+    let mut records = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let id = placeholder.encode_managed_id(
+            u64::try_from(prefix + objects.len()).unwrap(),
+            u64::try_from(entry.body.len()).unwrap(),
+        );
+        records.push(btree_v2::attribute_name_record(
+            &id,
+            NO_FLAGS,
+            entry.creation_order,
+            checksum::lookup3(entry.name.as_bytes()),
+        ));
+        objects.extend_from_slice(entry.body);
+    }
+    records.sort_by_key(|record| bytes::u32_at(record, HASH_AT));
+    let mut block = placeholder.direct_block(heap_at as u64, &objects, Widths::EIGHT);
+    assert!(block.len() <= DIRECT_BLOCK_SIZE);
+    block.resize(DIRECT_BLOCK_SIZE, 0);
+    let block_at = u64::try_from(image.append(&block)).unwrap();
+    let heap = fractal_heap::Header::new(block_at)
+        .heap_id_length(HEAP_ID_LENGTH)
+        .max_managed_object_size(MAX_MANAGED_SIZE)
+        .managed_object_count(u64::try_from(entries.len()).unwrap())
+        .starting_block_size(DIRECT_BLOCK_SIZE as u64)
+        .max_direct_block_size(MAX_DIRECT_BLOCK_SIZE)
+        .max_heap_size(HEAP_OFFSET_BITS);
+    image.place(heap_at, &heap.build(Widths::EIGHT));
+
+    let mut leaf = btree_v2::leaf(ATTRIBUTE_NAME_INDEX, &records);
+    assert!(leaf.len() <= BTREE_NODE_SIZE);
+    leaf.resize(BTREE_NODE_SIZE, 0);
+    let leaf_at = u64::try_from(image.append(&leaf)).unwrap();
+    let index_at = u64::try_from(
+        image.append(
+            &btree_v2::Header::new(
+                ATTRIBUTE_NAME_INDEX,
+                ATTRIBUTE_RECORD_SIZE,
+                leaf_at,
+                u16::try_from(entries.len()).unwrap(),
+            )
+            .node_size(BTREE_NODE_SIZE as u32)
+            .build(Widths::EIGHT),
+        ),
+    )
+    .unwrap();
+    let info_msg = Message::new(
+        MessageType::ATTRIBUTE_INFO,
+        &AttributeInfo::new(
+            Width::Eight,
+            max_creation_index,
+            Some(heap_at as u64),
+            Some(index_at),
+            CreationOrderIndex::Absent,
+        )
+        .build(),
+    );
+
+    let (dataset_flags, root_flags, dataset_attr, root_attr) = match target {
+        Fixture::Dataset => (
+            header_flags | v2::HeaderFlags::CHUNK_SIZE_WIDTH,
+            v2::HeaderFlags::CHUNK_SIZE_WIDTH,
+            Some(info_msg),
+            None,
+        ),
+        Fixture::Root => (
+            v2::HeaderFlags::CHUNK_SIZE_WIDTH,
+            header_flags | v2::HeaderFlags::CHUNK_SIZE_WIDTH,
+            None,
+            Some(info_msg),
+        ),
+    };
+    let dataset_at = u64::try_from(
+        image.append(
+            &v2::Header::new()
+                .flags(dataset_flags)
+                .messages([
+                    Message::new(MessageType::DATASPACE, &dataspace::scalar()),
+                    Message::new(MessageType::DATATYPE, &datatype::f64_le()),
+                    Message::new(
+                        MessageType::DATA_LAYOUT,
+                        &data_layout::compact(&1.0f64.to_le_bytes()),
+                    ),
+                ])
+                .messages(dataset_attr)
+                .build(),
+        ),
+    )
+    .unwrap();
+    let mut link_info = vec![LINK_INFO_VERSION, NO_FLAGS];
+    link_info.extend_from_slice(&u64::MAX.to_le_bytes());
+    link_info.extend_from_slice(&u64::MAX.to_le_bytes());
+    let root_at = u64::try_from(
+        image.append(
+            &v2::Header::new()
+                .flags(root_flags)
+                .messages([
+                    Message::new(MessageType::LINK_INFO, &link_info),
+                    Message::new(
+                        MessageType::LINK,
+                        &HardLink::new("data", dataset_at).build(Widths::EIGHT),
+                    ),
+                ])
+                .messages(root_attr)
+                .build(),
+        ),
+    )
+    .unwrap();
+    image.place(
+        0,
+        &Superblock::new(Widths::EIGHT)
+            .root_header_address(root_at)
             .eof_address(image.as_bytes().len() as u64)
             .build(),
     );

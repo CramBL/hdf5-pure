@@ -19,6 +19,7 @@ mod attribute_creation_order;
 mod attribute_decoding;
 mod attribute_names;
 mod attribute_replacement;
+mod attrs_iteration;
 mod bounded_append;
 mod buffered_append;
 mod c_1_8_read_compat;

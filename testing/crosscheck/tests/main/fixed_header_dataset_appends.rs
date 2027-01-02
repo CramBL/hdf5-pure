@@ -114,7 +114,7 @@ fn libhdf5_reads_staged_appends_and_unchanged_object_and_region_references() {
     };
     assert_eq!(ds_shared.read::<i32>().unwrap(), expected);
     assert_eq!(
-        ds_shared.attrs().unwrap()["note"],
+        test_util_hdf5::attr::attrs_map(ds_shared.attrs().unwrap())["note"],
         AttrValue::String("n".repeat(320))
     );
     drop(objects);

@@ -297,7 +297,7 @@ fn measure_persistent_appends(
     if let Some(buffer) = buffer {
         buffer.finish().unwrap();
         assert_eq!(
-            file.dataset("ceiling").unwrap().attrs().unwrap()["cycle"],
+            test_util_hdf5::attr::attrs_map(file.dataset("ceiling").unwrap().attrs().unwrap())["cycle"],
             AttrValue::I32(i32::try_from(appends).unwrap())
         );
     }

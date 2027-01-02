@@ -208,13 +208,15 @@ fn a_committed_attribute_datatype_resolves_to_the_type_it_names(
     for (owner, datatypes, attrs) in [
         (
             "root group",
-            file.root().attr_datatypes().unwrap(),
-            file.root().attrs().unwrap(),
+            test_util_hdf5::attr::attr_datatypes_map(file.root().attrs().unwrap()),
+            test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap()),
         ),
         (
             "/data",
-            file.dataset("data").unwrap().attr_datatypes().unwrap(),
-            file.dataset("data").unwrap().attrs().unwrap(),
+            test_util_hdf5::attr::attr_datatypes_map(
+                file.dataset("data").unwrap().attrs().unwrap(),
+            ),
+            test_util_hdf5::attr::attrs_map(file.dataset("data").unwrap().attrs().unwrap()),
         ),
     ] {
         assert_eq!(
@@ -317,8 +319,8 @@ fn committed_datatypes_resolve_in_dense_attribute_storage(
     relocated.extend_from_slice(&bytes[encoded_base..]);
     std::fs::write(&path, relocated).unwrap();
     let file = backend.open(&path).unwrap();
-    let datatypes = file.root().attr_datatypes().unwrap();
-    let attrs = file.root().attrs().unwrap();
+    let datatypes = test_util_hdf5::attr::attr_datatypes_map(file.root().attrs().unwrap());
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(datatypes.len(), DENSE + 3);
     assert_eq!(attrs.len(), DENSE + 3);
     assert_eq!(datatypes.get("large"), Some(&committed_i32()));
@@ -364,7 +366,7 @@ fn an_edit_passes_over_a_committed_attribute_it_does_not_touch() {
     }
 
     let file = File::open(&path).unwrap();
-    let attrs = file.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(attrs.get("added"), Some(&AttrValue::I64(5)));
     assert_eq!(
         attrs.get("shared_attr"),
@@ -372,7 +374,7 @@ fn an_edit_passes_over_a_committed_attribute_it_does_not_touch() {
         "the committed attribute did not survive an edit beside it"
     );
     assert_eq!(
-        file.root().attr_datatypes().unwrap().get("shared_attr"),
+        test_util_hdf5::attr::attr_datatypes_map(file.root().attrs().unwrap()).get("shared_attr"),
         Some(&committed_i32())
     );
     drop(file);
@@ -478,7 +480,7 @@ fn the_streaming_backend_resolves_a_committed_datatype_too() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.root().attr_datatypes().unwrap().get("shared_attr"),
+        test_util_hdf5::attr::attr_datatypes_map(file.root().attrs().unwrap()).get("shared_attr"),
         Some(&committed_i32())
     );
     assert_eq!(
@@ -578,10 +580,10 @@ fn repack_reproduces_a_committed_datatype() {
         out.dataset("typed").unwrap().datatype().unwrap(),
         committed_i32()
     );
-    let root_attr = out.root().attr_datatypes().unwrap();
+    let root_attr = test_util_hdf5::attr::attr_datatypes_map(out.root().attrs().unwrap());
     assert_eq!(root_attr.get("shared_attr"), Some(&committed_i32()));
     assert_eq!(
-        out.root().attrs().unwrap().get("shared_attr"),
+        test_util_hdf5::attr::attrs_map(out.root().attrs().unwrap()).get("shared_attr"),
         Some(&AttrValue::I32Array(vec![ATTR_VALUE]))
     );
 }
@@ -738,7 +740,7 @@ fn a_committed_string_attribute_stays_committed_across_a_repack(#[case] write: f
         vec!["strtype".to_owned()]
     );
     assert_eq!(
-        out.root().attrs().unwrap().get("label"),
+        test_util_hdf5::attr::attrs_map(out.root().attrs().unwrap()).get("label"),
         Some(&AttrValue::VarLenString("m/s".into()))
     );
 }
@@ -784,7 +786,7 @@ fn a_committed_char_sequence_attribute_on_a_dataset_stays_committed_across_a_rep
         vec!["fields".to_owned()]
     );
     assert_eq!(
-        out.dataset("data").unwrap().attrs().unwrap().get("names"),
+        test_util_hdf5::attr::attrs_map(out.dataset("data").unwrap().attrs().unwrap()).get("names"),
         Some(&AttrValue::VarLenAsciiCharArray(vec![
             "a".into(),
             "bc".into()
@@ -1323,9 +1325,9 @@ fn dense_attributes_resolve_committed_and_global_heap_references_through_relocat
     {
         let rust = File::open(&path).unwrap();
         for attrs in [
-            rust.root().attrs().unwrap(),
-            rust.group("g").unwrap().attrs().unwrap(),
-            rust.dataset("d").unwrap().attrs().unwrap(),
+            test_util_hdf5::attr::attrs_map(rust.root().attrs().unwrap()),
+            test_util_hdf5::attr::attrs_map(rust.group("g").unwrap().attrs().unwrap()),
+            test_util_hdf5::attr::attrs_map(rust.dataset("d").unwrap().attrs().unwrap()),
         ] {
             assert_eq!(attrs.len(), 9);
             assert_eq!(
@@ -1474,7 +1476,7 @@ fn nested_committed_datatypes_preserve_metadata_through_repack(
     }
     if native_writer {
         assert_eq!(
-            source.root().attr_datatypes().unwrap().get("inline"),
+            test_util_hdf5::attr::attr_datatypes_map(source.root().attrs().unwrap()).get("inline"),
             Some(&datatype)
         );
     }

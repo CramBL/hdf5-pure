@@ -109,7 +109,7 @@ fn libhdf5_agrees_on_free_space_maps_for_sector_placed_file_builder_files(
         vec![99; 32]
     );
     assert_eq!(
-        reader.dataset("ds03").unwrap().attrs().unwrap()["ds_note"],
+        test_util_hdf5::attr::attrs_map(reader.dataset("ds03").unwrap().attrs().unwrap())["ds_note"],
         AttrValue::String("d".repeat(180))
     );
     reader.close().unwrap();
@@ -533,7 +533,8 @@ fn libhdf5_reads_and_updates_extensible_datasets_with_trailing_dataspace_and_nil
 
         let reopened = File::open(path).unwrap();
         assert_eq!(
-            reopened.dataset("samples").unwrap().attrs().unwrap()["from_c"],
+            test_util_hdf5::attr::attrs_map(reopened.dataset("samples").unwrap().attrs().unwrap())
+                ["from_c"],
             AttrValue::I32(42)
         );
         assert_eq!(

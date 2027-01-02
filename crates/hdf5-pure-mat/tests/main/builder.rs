@@ -41,7 +41,10 @@ fn logical_scalar_writer_emits_logical_class_shape_value_and_int_decode() {
     assert_eq!(flag_ds.shape().unwrap(), vec![1, 1]);
     assert_eq!(flag_ds.read::<u8>().unwrap(), vec![1]);
     assert_eq!(
-        support::i32_attr(&flag_ds.attrs().unwrap(), "MATLAB_int_decode"),
+        support::i32_attr(
+            &test_util_hdf5::attr::attrs_map(flag_ds.attrs().unwrap()),
+            "MATLAB_int_decode"
+        ),
         1
     );
 }
@@ -114,7 +117,10 @@ fn array_writers_transpose_dimensions_and_respect_vector_mode(
     let mask_ds = file.dataset("mask").unwrap();
     assert_eq!(support::dataset_class(&file, "mask"), "logical");
     assert_eq!(
-        support::i32_attr(&mask_ds.attrs().unwrap(), "MATLAB_int_decode"),
+        support::i32_attr(
+            &test_util_hdf5::attr::attrs_map(mask_ds.attrs().unwrap()),
+            "MATLAB_int_decode"
+        ),
         1
     );
     assert_eq!(mask_ds.read::<u8>().unwrap(), vec![1, 0, 1, 1]);
@@ -134,7 +140,10 @@ fn char_writer_emits_utf16_units_shape_and_int_decode() {
 
     assert_eq!(support::dataset_class(&file, "legacy"), "char");
     assert_eq!(
-        support::i32_attr(&legacy_ds.attrs().unwrap(), "MATLAB_int_decode"),
+        support::i32_attr(
+            &test_util_hdf5::attr::attrs_map(legacy_ds.attrs().unwrap()),
+            "MATLAB_int_decode"
+        ),
         2
     );
     let expected_units: Vec<u16> = "hi 💡".encode_utf16().collect();
@@ -154,7 +163,7 @@ fn empty_char_writer_emits_empty_marker_without_int_decode() {
     let empty_char_ds = file.dataset("empty_char").unwrap();
 
     assert_eq!(support::dataset_class(&file, "empty_char"), "char");
-    let empty_char_attrs = empty_char_ds.attrs().unwrap();
+    let empty_char_attrs = test_util_hdf5::attr::attrs_map(empty_char_ds.attrs().unwrap());
     assert_eq!(support::u32_attr(&empty_char_attrs, "MATLAB_empty"), 1);
     assert!(!empty_char_attrs.contains_key("MATLAB_int_decode"));
 }
@@ -182,7 +191,10 @@ fn string_object_writer_emits_mcos_subsystem_object_ids_and_refs() {
     let modern_ds = file.dataset("modern").unwrap();
     assert_eq!(support::dataset_class(&file, "modern"), "string");
     assert_eq!(
-        support::i32_attr(&modern_ds.attrs().unwrap(), "MATLAB_object_decode"),
+        support::i32_attr(
+            &test_util_hdf5::attr::attrs_map(modern_ds.attrs().unwrap()),
+            "MATLAB_object_decode"
+        ),
         3
     );
     assert_eq!(modern_ds.read::<u32>().unwrap()[4], 1);
@@ -197,17 +209,20 @@ fn string_object_writer_emits_mcos_subsystem_object_ids_and_refs() {
         "FileWrapper__"
     );
     assert_eq!(
-        support::i32_attr(&mcos_ds.attrs().unwrap(), "MATLAB_object_decode"),
+        support::i32_attr(
+            &test_util_hdf5::attr::attrs_map(mcos_ds.attrs().unwrap()),
+            "MATLAB_object_decode"
+        ),
         3
     );
     assert_eq!(mcos_ds.shape().unwrap(), vec![1, 7]);
-    assert!(!mcos_ds.attrs().unwrap().contains_key("H5PATH"));
+    assert!(!test_util_hdf5::attr::attrs_map(mcos_ds.attrs().unwrap()).contains_key("H5PATH"));
 
     let refs = file.group("#refs#").unwrap();
     let mut canonical_empty_count = 0usize;
     for dataset_name in refs.datasets().unwrap() {
         let ds = refs.dataset(&dataset_name).unwrap();
-        let attrs = ds.attrs().unwrap();
+        let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
         if support::string_attr(&attrs, "MATLAB_class") == "canonical empty" {
             canonical_empty_count += 1;
             assert!(!attrs.contains_key("H5PATH"));
@@ -267,7 +282,9 @@ fn complex_writers_emit_compound_datasets_with_component_classes() {
     let c_empty = file.dataset("c_empty").unwrap();
     assert_eq!(support::dataset_class(&file, "c_empty"), "double");
     assert_eq!(c_empty.shape().unwrap(), vec![0, 0]);
-    assert!(!c_empty.attrs().unwrap().contains_key("MATLAB_empty"));
+    assert!(
+        !test_util_hdf5::attr::attrs_map(c_empty.attrs().unwrap()).contains_key("MATLAB_empty")
+    );
 }
 
 #[test]
@@ -299,7 +316,8 @@ fn structs_and_cells_write_nested_groups_fields_and_references() {
 
     let file = support::open_verified(mb.finish().unwrap());
     assert_eq!(support::group_class(&file, "root_struct"), "struct");
-    let root_attrs = file.group("root_struct").unwrap().attrs().unwrap();
+    let root_attrs =
+        test_util_hdf5::attr::attrs_map(file.group("root_struct").unwrap().attrs().unwrap());
     assert_eq!(
         root_attrs["MATLAB_fields"].as_strings().unwrap(),
         vec!["count", "inner", "items", "empty_cell"]
@@ -321,18 +339,19 @@ fn structs_and_cells_write_nested_groups_fields_and_references() {
     );
     assert_eq!(
         support::string_attr(
-            &file
-                .dataset("#refs#/ref_0000000000000000")
-                .unwrap()
-                .attrs()
-                .unwrap(),
+            &test_util_hdf5::attr::attrs_map(
+                file.dataset("#refs#/ref_0000000000000000")
+                    .unwrap()
+                    .attrs()
+                    .unwrap()
+            ),
             "H5PATH"
         ),
         "/#refs#/ref_0000000000000000"
     );
 
     let struct_ref = file.group("#refs#/ref_0000000000000001").unwrap();
-    let struct_ref_attrs = struct_ref.attrs().unwrap();
+    let struct_ref_attrs = test_util_hdf5::attr::attrs_map(struct_ref.attrs().unwrap());
     assert_eq!(
         support::string_attr(&struct_ref_attrs, "H5PATH"),
         "/#refs#/ref_0000000000000001"
@@ -346,12 +365,13 @@ fn structs_and_cells_write_nested_groups_fields_and_references() {
         vec!["id"]
     );
     assert!(
-        !file
-            .dataset("#refs#/ref_0000000000000001/id")
-            .unwrap()
-            .attrs()
-            .unwrap()
-            .contains_key("H5PATH")
+        !test_util_hdf5::attr::attrs_map(
+            file.dataset("#refs#/ref_0000000000000001/id")
+                .unwrap()
+                .attrs()
+                .unwrap()
+        )
+        .contains_key("H5PATH")
     );
 
     let empty_cell = file.dataset("root_struct/empty_cell").unwrap();
@@ -360,7 +380,10 @@ fn structs_and_cells_write_nested_groups_fields_and_references() {
         "cell"
     );
     assert_eq!(
-        support::u32_attr(&empty_cell.attrs().unwrap(), "MATLAB_empty"),
+        support::u32_attr(
+            &test_util_hdf5::attr::attrs_map(empty_cell.attrs().unwrap()),
+            "MATLAB_empty"
+        ),
         1
     );
     assert_eq!(empty_cell.read::<u64>().unwrap(), vec![0, 0]);
@@ -385,7 +408,10 @@ fn empty_marker_encodings_write_expected_storage() {
         "double"
     );
     assert_eq!(
-        support::u32_attr(&ds_double.attrs().unwrap(), "MATLAB_empty"),
+        support::u32_attr(
+            &test_util_hdf5::attr::attrs_map(ds_double.attrs().unwrap()),
+            "MATLAB_empty"
+        ),
         1
     );
 
@@ -409,7 +435,10 @@ fn empty_marker_encodings_write_expected_storage() {
     assert_eq!(ds_i16.read::<i16>().unwrap(), Vec::<i16>::new());
     assert_eq!(support::dataset_class(&file_zero, "empty_i16"), "int16");
     assert_eq!(
-        support::u32_attr(&ds_i16.attrs().unwrap(), "MATLAB_empty"),
+        support::u32_attr(
+            &test_util_hdf5::attr::attrs_map(ds_i16.attrs().unwrap()),
+            "MATLAB_empty"
+        ),
         1
     );
 
@@ -417,7 +446,10 @@ fn empty_marker_encodings_write_expected_storage() {
     assert_eq!(ds_cell.shape().unwrap(), vec![2, 0]);
     assert_eq!(support::dataset_class(&file_zero, "empty_cell"), "cell");
     assert_eq!(
-        support::u32_attr(&ds_cell.attrs().unwrap(), "MATLAB_empty"),
+        support::u32_attr(
+            &test_util_hdf5::attr::attrs_map(ds_cell.attrs().unwrap()),
+            "MATLAB_empty"
+        ),
         1
     );
 }
@@ -444,7 +476,7 @@ fn identifier_policies_enforce_validation_or_sanitize_and_dedupe() {
         .unwrap();
 
     let file = support::open_verified(sanitized.finish().unwrap());
-    let attrs = file.group("x1_bad").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.group("x1_bad").unwrap().attrs().unwrap());
     assert_eq!(
         attrs["MATLAB_fields"].as_strings().unwrap(),
         vec!["end_", "end__1", "foo_bar", "foo_bar_1"]

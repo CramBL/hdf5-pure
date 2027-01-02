@@ -21,7 +21,7 @@ fn add_dataset_with_attributes() {
     let file = fixture.reopen();
     let ds = file.dataset("measured").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0]);
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(attrs.get("count"), Some(&AttrValue::I64(2)));
     assert_eq!(attrs.get("unit"), Some(&AttrValue::String("m/s".into())));
 }
@@ -40,7 +40,7 @@ fn create_group_with_attributes() {
     });
 
     let file = fixture.reopen();
-    let attrs = file.group("run").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.group("run").unwrap().attrs().unwrap());
     assert_eq!(
         attrs.get("kind"),
         Some(&AttrValue::AsciiString("trial".into()))
@@ -80,7 +80,7 @@ fn edit_existing_group_attributes() {
     });
 
     let file = fixture.reopen();
-    let grp_attrs = file.group("grp").unwrap().attrs().unwrap();
+    let grp_attrs = test_util_hdf5::attr::attrs_map(file.group("grp").unwrap().attrs().unwrap());
     assert_eq!(
         grp_attrs.get("status"),
         Some(&AttrValue::String("new".into()))
@@ -92,7 +92,7 @@ fn edit_existing_group_attributes() {
         vec!["data".to_owned()]
     );
     assert_eq!(
-        file.root().attrs().unwrap().get("root_tag"),
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap()).get("root_tag"),
         Some(&AttrValue::U64(9))
     );
 }
@@ -115,7 +115,8 @@ fn group_attribute_edit_uses_final_compact_count() {
         session.group("grp").unwrap().remove_attr("a0").unwrap();
     });
 
-    let attrs = fixture.reopen().group("grp").unwrap().attrs().unwrap();
+    let attrs =
+        test_util_hdf5::attr::attrs_map(fixture.reopen().group("grp").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), 8);
     assert!(!attrs.contains_key("a0"));
     assert_eq!(attrs.get("new"), Some(&AttrValue::I64(99)));
@@ -159,7 +160,7 @@ fn add_variable_length_root_attribute_via_edit_session() {
     });
 
     let file = fixture.reopen();
-    let attrs = file.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(
         attrs.get("fields"),
         Some(&AttrValue::VarLenAsciiCharArray(vec![
@@ -204,7 +205,7 @@ fn add_variable_length_group_attribute_then_remove_then_reset_in_one_commit() {
     });
 
     let file = fixture.reopen();
-    let attrs = file.root().group("grp").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().group("grp").unwrap().attrs().unwrap());
     assert_eq!(
         attrs.get("fields"),
         Some(&AttrValue::VarLenAsciiCharArray(vec![
@@ -234,7 +235,7 @@ fn set_variable_length_group_attribute_over_existing_fixed_attribute_in_one_comm
     });
 
     let file = fixture.reopen();
-    let attrs = file.root().group("grp").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().group("grp").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), 1);
     assert_eq!(
         attrs.get("fields"),
@@ -275,7 +276,7 @@ fn add_variable_length_group_attributes_at_budget_boundary_in_one_commit() {
     });
 
     let file = fixture.reopen();
-    let attrs = file.root().group("grp").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().group("grp").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), 8);
     for i in 0..6i64 {
         assert_eq!(attrs.get(&format!("a{i}")), Some(&AttrValue::I64(i)));
@@ -325,7 +326,7 @@ fn add_variable_length_group_attributes_over_budget_use_a_heap() {
         "six fixed plus three variable-length attributes are past the compact budget",
     );
     let file = fixture.reopen();
-    let attrs = file.group("grp").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.group("grp").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), 9);
     for i in 0..6i64 {
         assert_eq!(attrs.get(&format!("a{i}")), Some(&AttrValue::I64(i)));
@@ -365,7 +366,7 @@ fn dense_group_attribute_storage_takes_a_variable_length_edit() {
     });
 
     let file = fixture.reopen();
-    let attrs = file.group("grp").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.group("grp").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), 13);
     assert_eq!(
         attrs.get("fields"),
@@ -436,7 +437,7 @@ fn add_dataset_with_variable_length_attribute_via_edit_session() {
     let file = fixture.reopen();
     let ds = file.dataset("labeled").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), vec![1, 2, 3]);
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(
         attrs.get("tags"),
         Some(&AttrValue::VarLenAsciiCharArray(vec![
@@ -481,7 +482,7 @@ fn add_chunked_dataset_with_variable_length_attribute_via_edit_session() {
     let ds = file.dataset("chunky_labeled").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), data);
     assert_eq!(
-        ds.attrs().unwrap().get("tags"),
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap()).get("tags"),
         Some(&AttrValue::VarLenAsciiCharArray(vec![
             "one".into(),
             "two".into()
@@ -523,10 +524,7 @@ fn add_dataset_with_oversized_variable_length_attribute_uses_a_heap() {
     );
     let file = fixture.reopen();
     assert_eq!(
-        file.dataset("oversized")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(file.dataset("oversized").unwrap().attrs().unwrap())
             .get("tags"),
         Some(&AttrValue::VarLenAsciiCharArray(strings)),
     );

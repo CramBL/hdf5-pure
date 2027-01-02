@@ -595,14 +595,13 @@ fn append_with_variable_length_siblings(
             labels
         );
         assert_eq!(
-            file.root().attrs().unwrap().remove("labels").unwrap(),
+            crate::reader::attrs_map(file.root().attrs().unwrap())
+                .remove("labels")
+                .unwrap(),
             AttrValue::VarLenStringArray(labels.clone())
         );
         assert_eq!(
-            file.dataset("series")
-                .unwrap()
-                .attrs()
-                .unwrap()
+            crate::reader::attrs_map(file.dataset("series").unwrap().attrs().unwrap())
                 .remove("labels")
                 .unwrap(),
             AttrValue::VarLenStringArray(labels.clone())

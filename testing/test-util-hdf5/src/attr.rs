@@ -3,10 +3,85 @@
 use alloc::collections::BTreeMap;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_engine::{Attrs, Error};
 #[cfg(feature = "libhdf5")]
 use libhdf5::Location;
 #[cfg(feature = "libhdf5")]
 use libhdf5::types::VarLenUnicode;
+
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "workspace-private test helper has no doc comment"
+)]
+#[track_caller]
+pub fn attrs_map(attrs: Attrs) -> BTreeMap<String, AttrValue> {
+    collect_attrs(attrs).unwrap()
+}
+
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "workspace-private test helper has no doc comment"
+)]
+#[track_caller]
+pub fn supported_attrs_map(attrs: Attrs) -> BTreeMap<String, AttrValue> {
+    collect_supported_attrs(attrs).unwrap()
+}
+
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "workspace-private test helper has no doc comment"
+)]
+#[track_caller]
+pub fn attr_datatypes_map(attrs: Attrs) -> BTreeMap<String, Datatype> {
+    collect_attr_datatypes(attrs).unwrap()
+}
+
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "workspace-private test helper has no doc comment"
+)]
+pub fn collect_attrs(attrs: Attrs) -> Result<BTreeMap<String, AttrValue>, Error> {
+    attrs
+        .map(|attr| {
+            let attr = attr?;
+            let value = attr.value()?;
+            Ok((attr.name().to_owned(), value))
+        })
+        .collect()
+}
+
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "workspace-private test helper has no doc comment"
+)]
+pub fn collect_supported_attrs(attrs: Attrs) -> Result<BTreeMap<String, AttrValue>, Error> {
+    let mut map = BTreeMap::new();
+    for attr in attrs {
+        let attr = attr?;
+        match attr.value() {
+            Ok(value) => {
+                map.insert(attr.name().to_owned(), value);
+            }
+            Err(Error::AttributeDatatypeUnsupported { .. }) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(map)
+}
+
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "workspace-private test helper has no doc comment"
+)]
+pub fn collect_attr_datatypes(attrs: Attrs) -> Result<BTreeMap<String, Datatype>, Error> {
+    attrs
+        .map(|attr| {
+            let attr = attr?;
+            Ok((attr.name().to_owned(), attr.datatype().clone()))
+        })
+        .collect()
+}
 
 /// Returns the strings in an array-of-strings attribute.
 ///

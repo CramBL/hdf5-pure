@@ -79,8 +79,12 @@ fn a_reference_count_query_returns_the_count_of_an_edit_before_its_only_session_
 
 #[rstest]
 #[case::attr(|dataset: &Dataset| format!("{:?}", dataset.attr("unit").unwrap()))]
-#[case::attr_datatypes(|dataset: &Dataset| format!("{:?}", dataset.attr_datatypes().unwrap()))]
-#[case::attrs(|dataset: &Dataset| format!("{:?}", dataset.attrs().unwrap()))]
+#[case::attr_datatypes(|dataset: &Dataset| {
+    format!("{:?}", attr_datatypes_map(dataset.attrs_in_order(IterationOrder::Name).unwrap()))
+})]
+#[case::attrs(|dataset: &Dataset| {
+    format!("{:?}", attrs_map(dataset.attrs_in_order(IterationOrder::Name).unwrap()))
+})]
 fn a_dataset_attribute_read_returns_the_attributes_of_an_edit_before_its_only_session_acquisition(
     #[case] query: fn(&Dataset) -> String,
     #[values(write_attributes::<2>, write_attributes::<12>)] write: fn(&mut FileBuilder),
@@ -100,8 +104,12 @@ fn a_dataset_attribute_read_returns_the_attributes_of_an_edit_before_its_only_se
 
 #[rstest]
 #[case::attr(|group: &Group| format!("{:?}", group.attr("unit").unwrap()))]
-#[case::attr_datatypes(|group: &Group| format!("{:?}", group.attr_datatypes().unwrap()))]
-#[case::attrs(|group: &Group| format!("{:?}", group.attrs().unwrap()))]
+#[case::attr_datatypes(|group: &Group| {
+    format!("{:?}", attr_datatypes_map(group.attrs_in_order(IterationOrder::Name).unwrap()))
+})]
+#[case::attrs(|group: &Group| {
+    format!("{:?}", attrs_map(group.attrs_in_order(IterationOrder::Name).unwrap()))
+})]
 fn a_group_attribute_read_returns_the_attributes_of_an_edit_before_its_only_session_acquisition(
     #[case] query: fn(&Group) -> String,
     #[values(write_attributes::<2>, write_attributes::<12>)] write: fn(&mut FileBuilder),

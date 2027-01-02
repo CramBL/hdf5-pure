@@ -29,7 +29,9 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use hdf5_pure::{AttrValue, Chunk, DeflateLevel, File, FileBuilder, MaxExtent, RepackOptions};
+use hdf5_pure::{
+    AttrValue, Chunk, DeflateLevel, File, FileBuilder, IterationOrder, MaxExtent, RepackOptions,
+};
 
 #[global_allocator]
 static ALLOC: heapscope::Alloc = heapscope::Alloc::system();
@@ -217,7 +219,21 @@ fn verify(src: &Path, dst: &Path, subtrees: usize) -> Result<(), Box<dyn StdErro
             assert_eq!(after.maxshape()?, before.maxshape()?);
             assert_eq!(after.chunk_shape()?, Some(vec![CHUNK_ELEMENTS]));
             assert_eq!(after.filter_pipeline()?, before.filter_pipeline()?);
-            assert_eq!(after.attrs()?, before.attrs()?);
+            let after_attrs: Vec<_> = after
+                .attrs_in_order(IterationOrder::Name)?
+                .map(|attr| {
+                    let attr = attr?;
+                    Ok::<_, hdf5_pure::Error>((attr.name().to_owned(), attr.value()?))
+                })
+                .collect::<Result<_, _>>()?;
+            let before_attrs: Vec<_> = before
+                .attrs_in_order(IterationOrder::Name)?
+                .map(|attr| {
+                    let attr = attr?;
+                    Ok::<_, hdf5_pure::Error>((attr.name().to_owned(), attr.value()?))
+                })
+                .collect::<Result<_, _>>()?;
+            assert_eq!(after_attrs, before_attrs);
             let before_chunks = before.chunks()?;
             let after_chunks = after.chunks()?;
             assert_eq!(after_chunks.len(), before_chunks.len());

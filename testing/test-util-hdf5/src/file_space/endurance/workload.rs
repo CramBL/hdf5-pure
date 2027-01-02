@@ -374,7 +374,7 @@ impl GroupSpec {
             AttrValue::I64(i64::try_from(sequence).unwrap()),
         );
         assert_eq!(
-            context.unwrap(group.attrs()),
+            context.unwrap(group.attrs().and_then(crate::attr::collect_attrs)),
             expected,
             "group attributes; {context}"
         );
@@ -395,7 +395,7 @@ impl GroupSpec {
             }
             if dataset_index == 0 {
                 assert_eq!(
-                    context.unwrap(dataset.attrs()),
+                    context.unwrap(dataset.attrs().and_then(crate::attr::collect_attrs)),
                     [("tag".into(), AttrValue::U8Array(self.attribute(0)))].into(),
                     "dataset attributes; {context}"
                 );
@@ -403,7 +403,7 @@ impl GroupSpec {
         }
         let nested = context.unwrap(group.group("nested"));
         assert_eq!(
-            context.unwrap(nested.attrs()),
+            context.unwrap(nested.attrs().and_then(crate::attr::collect_attrs)),
             [("tag".into(), AttrValue::U8Array(self.attribute(1)))].into(),
             "nested attributes; {context}"
         );

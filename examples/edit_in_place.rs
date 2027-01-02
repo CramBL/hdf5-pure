@@ -76,7 +76,11 @@ fn main() -> Result<(), Error> {
     let signal = file.dataset("run2/signal")?.read::<f64>()?;
     let waveform_read = file.dataset("run2/waveform")?.read::<f64>()?;
     let backup = file.dataset("temperature_backup")?.read::<f64>()?;
-    let run2_attrs = file.group("run2")?.attrs()?;
+    let run2_kind = file
+        .group("run2")?
+        .attr("kind")?
+        .map(|attr| attr.value())
+        .transpose()?;
     let calibration = file.dataset("run2/calibration")?.read::<f64>()?;
 
     let temperature = file.dataset("temperature")?.read::<f64>()?;
@@ -89,7 +93,7 @@ fn main() -> Result<(), Error> {
     );
     println!("copied  temperature_backup = {backup:?}");
     println!("copied  run2/calibration   = {calibration:?} (from library.h5)");
-    println!("group   run2.kind          = {:?}", run2_attrs.get("kind"));
+    println!("group   run2.kind          = {run2_kind:?}");
     println!(
         "deleted sensors/pressure   -> {:?}",
         file.dataset("sensors/pressure").is_err()

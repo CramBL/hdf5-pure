@@ -17,6 +17,7 @@ use hdf5_pure_format::__private::{
 use hdf5_pure_metadata::__private::group::v1::{self as group_v1, V1GroupLinkCursor};
 use hdf5_pure_metadata::__private::group::v2::{DenseGroupLinkCursor, DenseLinkIndexKind};
 
+use super::iter_epoch::IterEpoch;
 use super::read_section::ReadSection;
 use super::sync::Shared;
 use super::{FileInner, Group, StagedChildren};
@@ -69,7 +70,7 @@ use crate::error::Error;
 /// ```
 pub struct Links {
     file: Shared<FileInner>,
-    epoch: LinkEpoch,
+    epoch: IterEpoch,
     state: LinksState,
 }
 
@@ -77,7 +78,7 @@ impl Links {
     pub(super) fn open(group: &Group, order: IterationOrder) -> Result<Self, Error> {
         group.file.try_with_read_section(|section| {
             group.require_creation_in(section)?;
-            let epoch = LinkEpoch::capture(section);
+            let epoch = IterEpoch::for_links(section);
             let stored_group = match group.header_with_address_in(section) {
                 Ok((address, header)) => {
                     if !header.is_group() {
@@ -309,46 +310,6 @@ impl fmt::Debug for Links {
             .field("storage", &storage)
             .field("size_hint", &self.size_hint())
             .finish_non_exhaustive()
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct LinkEpoch {
-    address_revision: u64,
-    expect_staged_edits: bool,
-}
-
-impl LinkEpoch {
-    fn capture(section: &ReadSection<'_>) -> Self {
-        Self {
-            address_revision: section.revisions().address,
-            expect_staged_edits: section.has_staged_edits(),
-        }
-    }
-
-    fn require_in_section(self, section: &ReadSection<'_>) -> Result<(), Error> {
-        if section.revisions().address != self.address_revision
-            || (self.expect_staged_edits && !section.has_staged_edits())
-        {
-            return Err(Error::IteratorInvalidated);
-        }
-        Ok(())
-    }
-
-    fn require_in_memory(self, file: &FileInner) -> Result<(), Error> {
-        if file.is_read_closed() {
-            return Err(Error::FileClosed);
-        }
-        if file.address_revision() != self.address_revision {
-            if file.is_read_closed() {
-                return Err(Error::FileClosed);
-            }
-            return Err(Error::IteratorInvalidated);
-        }
-        if self.expect_staged_edits {
-            file.with_read_section(|section| self.require_in_section(section))?;
-        }
-        Ok(())
     }
 }
 
@@ -705,7 +666,7 @@ fn extract_compact_link_bodies(header: ObjectHeader) -> Vec<Vec<u8>> {
 
 fn next_stored_v1_link(
     file: &FileInner,
-    epoch: LinkEpoch,
+    epoch: IterEpoch,
     cursor: &mut V1GroupLinkCursor,
     suppressed: &BTreeSet<LinkName>,
 ) -> Result<Option<Link>, Error> {

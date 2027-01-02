@@ -275,8 +275,8 @@ fn assert_group_parity(buffered: &File, streaming: &File, path: &str) -> usize {
         streaming.group(path).unwrap()
     };
 
-    let b_attrs = bg.attrs().unwrap();
-    let s_attrs = sg.attrs().unwrap();
+    let b_attrs = test_util_hdf5::attr::attrs_map(bg.attrs().unwrap());
+    let s_attrs = test_util_hdf5::attr::attrs_map(sg.attrs().unwrap());
     assert_eq!(b_attrs, s_attrs, "group attrs mismatch at '{display}'");
     let mut count = b_attrs.len();
 
@@ -294,8 +294,8 @@ fn assert_group_parity(buffered: &File, streaming: &File, path: &str) -> usize {
             sd.shape().unwrap(),
             "shape mismatch for '{full}'"
         );
-        let bda = bd.attrs().unwrap();
-        let sda = sd.attrs().unwrap();
+        let bda = test_util_hdf5::attr::attrs_map(bd.attrs().unwrap());
+        let sda = test_util_hdf5::attr::attrs_map(sd.attrs().unwrap());
         assert_eq!(bda, sda, "dataset attrs mismatch for '{full}'");
         count += bda.len();
     }

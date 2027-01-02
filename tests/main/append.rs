@@ -193,7 +193,8 @@ fn a_staged_append_onto_a_lossy_partial_tail_is_refused() {
     }
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("d").unwrap().attrs().unwrap().get("note"),
+        test_util_hdf5::attr::attrs_map(reopened.dataset("d").unwrap().attrs().unwrap())
+            .get("note"),
         Some(&AttrValue::I64(7)),
         "the refused append discarded an edit staged beside it"
     );

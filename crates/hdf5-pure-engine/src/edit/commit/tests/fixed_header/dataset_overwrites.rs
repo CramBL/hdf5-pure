@@ -884,15 +884,18 @@ fn combined_attribute_and_repeated_dataset_overwrites_merge_into_one_header_swit
         chunked.read::<i32>().unwrap(),
         vec![21, 22, 23, 24, 25, 26, 27, 28]
     );
-    assert_eq!(chunked.attrs().unwrap()["tag"], AttrValue::I64(2));
     assert_eq!(
-        chunked.attrs().unwrap()["extra"],
+        crate::reader::attrs_map(chunked.attrs().unwrap())["tag"],
+        AttrValue::I64(2)
+    );
+    assert_eq!(
+        crate::reader::attrs_map(chunked.attrs().unwrap())["extra"],
         AttrValue::String("combined".into())
     );
     let contig = reopened.dataset("contig").unwrap();
     assert_eq!(contig.read::<i32>().unwrap(), vec![500, 600, 700, 800]);
     assert_eq!(
-        contig.attrs().unwrap()["label"],
+        crate::reader::attrs_map(contig.attrs().unwrap())["label"],
         AttrValue::String("b".into())
     );
 }
@@ -1175,7 +1178,7 @@ fn dataset_overwrite_keeps_mixed_commits_fixed_and_relocates_only_undersized_gro
     file.close().unwrap();
     let reopened = File::open(&undersized_path).unwrap();
     assert_eq!(
-        reopened.group("g").unwrap().attrs().unwrap()["k"],
+        crate::reader::attrs_map(reopened.group("g").unwrap().attrs().unwrap())["k"],
         AttrValue::I32(1)
     );
     assert_eq!(
@@ -1348,7 +1351,7 @@ fn chunked_overwrite_retains_dataspace_in_chunk_zero_and_supports_immediate_appe
         vec![100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]
     );
     assert_eq!(
-        ds.attrs().unwrap()["note"],
+        crate::reader::attrs_map(ds.attrs().unwrap())["note"],
         AttrValue::String("n".repeat(320))
     );
 }
@@ -1440,7 +1443,7 @@ fn truncated_contiguous_overwrite_never_frees_newly_allocated_payload_bytes() {
         new_values
     );
     assert_eq!(
-        reopened.dataset("other").unwrap().attrs().unwrap()["pad"],
+        crate::reader::attrs_map(reopened.dataset("other").unwrap().attrs().unwrap())["pad"],
         AttrValue::String("x".repeat(400))
     );
 }

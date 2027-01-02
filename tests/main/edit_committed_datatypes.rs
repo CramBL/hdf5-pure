@@ -224,15 +224,15 @@ fn facade_set_attr_committed_persists_on_groups_staged_groups_and_datasets() {
         2
     );
     assert_eq!(
-        reopened.root().attrs().unwrap()["root_a"],
+        test_util_hdf5::attr::attrs_map(reopened.root().attrs().unwrap())["root_a"],
         AttrValue::I32(10)
     );
     assert_eq!(
-        reopened.group("g").unwrap().attrs().unwrap()["group_a"],
+        test_util_hdf5::attr::attrs_map(reopened.group("g").unwrap().attrs().unwrap())["group_a"],
         AttrValue::F64(2.5)
     );
     assert_eq!(
-        reopened.dataset("ds").unwrap().attrs().unwrap()["ds_a"],
+        test_util_hdf5::attr::attrs_map(reopened.dataset("ds").unwrap().attrs().unwrap())["ds_a"],
         AttrValue::I32(20)
     );
     reopened.close().unwrap();

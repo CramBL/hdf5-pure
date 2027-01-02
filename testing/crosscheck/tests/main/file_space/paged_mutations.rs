@@ -194,7 +194,7 @@ fn created_page_tail_survives_reference_library_mutation(
         vec![17; 32]
     );
     assert_eq!(
-        file.root().attrs().unwrap()["fill"],
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap())["fill"],
         AttrValue::U8Array(vec![13; attribute_len])
     );
     storage::assert_unavailable(&file, &storage::file_metadata_extents(&file, &bytes));
@@ -298,7 +298,7 @@ fn large_page_manager_lists_survive_reference_library_mutation(#[case] repacked:
     native.close().unwrap();
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.root().attrs().unwrap()["generation"],
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap())["generation"],
         AttrValue::U32(3)
     );
     for index in 0..80 {
@@ -826,7 +826,7 @@ fn assert_rust_header_survivors(file: &File, action: HeaderReclamation, keep: i3
         [29; 4]
     );
     assert_eq!(
-        file.group("survivor").unwrap().attrs().unwrap()["attribute"],
+        test_util_hdf5::attr::attrs_map(file.group("survivor").unwrap().attrs().unwrap())["attribute"],
         AttrValue::I32(19)
     );
     assert_eq!(
@@ -838,7 +838,10 @@ fn assert_rust_header_survivors(file: &File, action: HeaderReclamation, keep: i3
         HeaderReclamation::UnlinkDataset => {
             let dataset = file.dataset("alias").unwrap();
             assert_eq!(dataset.read::<u8>().unwrap(), [3; HEADER_TARGET_ELEMENTS]);
-            assert_eq!(dataset.attrs().unwrap()["big_attr"], attribute);
+            assert_eq!(
+                test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap())["big_attr"],
+                attribute
+            );
         }
         HeaderReclamation::ReplaceDataset | HeaderReclamation::EditDatasetAttribute => {
             let dataset = file.dataset("target").unwrap();
@@ -851,18 +854,24 @@ fn assert_rust_header_survivors(file: &File, action: HeaderReclamation, keep: i3
                 dataset.read::<u8>().unwrap(),
                 [value; HEADER_TARGET_ELEMENTS]
             );
-            assert_eq!(dataset.attrs().unwrap()["big_attr"], attribute);
+            assert_eq!(
+                test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap())["big_attr"],
+                attribute
+            );
             if matches!(action, HeaderReclamation::EditDatasetAttribute) {
-                assert_eq!(dataset.attrs().unwrap()["changed"], AttrValue::I32(17));
+                assert_eq!(
+                    test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap())["changed"],
+                    AttrValue::I32(17)
+                );
             }
         }
         HeaderReclamation::RebuildGroup => {
             assert_eq!(
-                file.group("group").unwrap().attrs().unwrap()["big_attr"],
+                test_util_hdf5::attr::attrs_map(file.group("group").unwrap().attrs().unwrap())["big_attr"],
                 attribute
             );
             assert_eq!(
-                file.group("group").unwrap().attrs().unwrap()["changed"],
+                test_util_hdf5::attr::attrs_map(file.group("group").unwrap().attrs().unwrap())["changed"],
                 AttrValue::I32(17)
             );
             assert_eq!(
@@ -1130,10 +1139,7 @@ fn assert_pure_page_edit(
         [19; 64]
     );
     assert_eq!(
-        file.group("group")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(file.group("group").unwrap().attrs().unwrap())
             .get("attribute"),
         Some(&AttrValue::I32(9))
     );

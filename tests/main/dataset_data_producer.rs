@@ -227,7 +227,7 @@ fn primitive_and_compound_produced_datasets_match_materialized_bytes_across_fina
         expected_complex_bytes
     );
     assert_eq!(
-        file.dataset("signal").unwrap().attrs().unwrap()["tags"],
+        test_util_hdf5::attr::attrs_map(file.dataset("signal").unwrap().attrs().unwrap())["tags"],
         AttrValue::VarLenAsciiCharArray(vec!["ch0".into(), "ch1".into()])
     );
     file.close().unwrap();

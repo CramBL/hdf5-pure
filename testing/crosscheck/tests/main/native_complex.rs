@@ -309,7 +309,7 @@ fn native_complex_preserves_native_dataset_and_attribute_values(
             NonZeroU64::from(expected.fixed_size().unwrap()).get()
         );
         assert_eq!(
-            dataset.attr_datatypes().unwrap(),
+            test_util_hdf5::attr::attr_datatypes_map(dataset.attrs().unwrap()),
             [("values".into(), expected.clone())].into()
         );
         if matches!(shape, FixedShape::Native) {
@@ -426,7 +426,7 @@ fn native_complex_preserves_native_sequence_values(
         assert_eq!(dataset.element_size().unwrap(), 16);
         if attribute {
             assert_eq!(
-                dataset.attr_datatypes().unwrap(),
+                test_util_hdf5::attr::attr_datatypes_map(dataset.attrs().unwrap()),
                 [("values".into(), expected.clone())].into()
             );
         }

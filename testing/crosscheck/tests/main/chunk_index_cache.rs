@@ -133,7 +133,7 @@ fn shared_metadata_reads_preserve_native_values_and_userblock_coordinates(
     assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![8]));
     assert_eq!(dataset.shape().unwrap(), vec![96]);
     assert_eq!(
-        dataset.attrs().unwrap().get("bounds"),
+        test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap()).get("bounds"),
         Some(&AttrValue::I32Array(vec![0, 95]))
     );
     assert_eq!(dataset.read::<i32>().unwrap(), expected);

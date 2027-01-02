@@ -24,7 +24,7 @@ fn a_null_dataspace_attribute_in_a_padded_header_record_reads_back_holding_nothi
         file.close().unwrap();
     }
 
-    let attrs = File::open(&path).unwrap().root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(File::open(&path).unwrap().root().attrs().unwrap());
     assert_eq!(attrs.get("empty"), Some(&AttrValue::I32Array(Vec::new())));
     assert_eq!(attrs.get("empty_u8"), Some(&AttrValue::U8Array(Vec::new())));
 }

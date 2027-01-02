@@ -190,11 +190,11 @@ fn dense_mutation_edits_multi_hard_link_targets_in_place(#[case] dataset: bool) 
     let reopened = File::open(&path).unwrap();
     if dataset {
         assert_eq!(
-            reopened.dataset("g/link_0000").unwrap().attrs().unwrap()["new"],
+            crate::reader::attrs_map(reopened.dataset("g/link_0000").unwrap().attrs().unwrap())["new"],
             hdf5_pure_core::AttrValue::I64(1)
         );
         assert_eq!(
-            reopened.dataset("alias").unwrap().attrs().unwrap()["new"],
+            crate::reader::attrs_map(reopened.dataset("alias").unwrap().attrs().unwrap())["new"],
             hdf5_pure_core::AttrValue::I64(1)
         );
     } else {

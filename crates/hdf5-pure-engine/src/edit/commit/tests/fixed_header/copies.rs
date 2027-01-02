@@ -274,7 +274,8 @@ fn same_file_copy_reproduces_layouts_vlen_dense_attrs_and_nested_subtrees_with_s
         file.dataset("strings_copy").unwrap().read_string().unwrap(),
         ["alpha", "beta", "gamma"]
     );
-    let copied_dense_attrs = file.dataset("dense_attrs_copy").unwrap().attrs().unwrap();
+    let copied_dense_attrs =
+        crate::reader::attrs_map(file.dataset("dense_attrs_copy").unwrap().attrs().unwrap());
     assert_eq!(copied_dense_attrs.len(), 10);
     for index in 0..10 {
         assert_eq!(
@@ -283,7 +284,7 @@ fn same_file_copy_reproduces_layouts_vlen_dense_attrs_and_nested_subtrees_with_s
         );
     }
     assert_eq!(
-        file.group("tree_copy").unwrap().attrs().unwrap()["tag"],
+        crate::reader::attrs_map(file.group("tree_copy").unwrap().attrs().unwrap())["tag"],
         AttrValue::I64(42)
     );
     assert_eq!(
@@ -294,11 +295,11 @@ fn same_file_copy_reproduces_layouts_vlen_dense_attrs_and_nested_subtrees_with_s
         [9, 8, 7]
     );
     assert_eq!(
-        file.group("empty_group_copy").unwrap().attrs().unwrap()["added"],
+        crate::reader::attrs_map(file.group("empty_group_copy").unwrap().attrs().unwrap())["added"],
         AttrValue::I32(123)
     );
     assert_eq!(
-        file.dataset("compact_copy").unwrap().attrs().unwrap()["added"],
+        crate::reader::attrs_map(file.dataset("compact_copy").unwrap().attrs().unwrap())["added"],
         AttrValue::I32(456)
     );
     file.close().unwrap();
@@ -972,7 +973,7 @@ fn same_file_copy_combines_with_edits_writes_appends_creations_and_deletions() {
         [9, 8, 7, 6]
     );
     assert_eq!(
-        file.dataset("editable").unwrap().attrs().unwrap()["ver"],
+        crate::reader::attrs_map(file.dataset("editable").unwrap().attrs().unwrap())["ver"],
         AttrValue::I32(2)
     );
     assert_eq!(
@@ -983,7 +984,7 @@ fn same_file_copy_combines_with_edits_writes_appends_creations_and_deletions() {
         [1, 2, 3, 4]
     );
     assert_eq!(
-        file.dataset("editable_snapshot").unwrap().attrs().unwrap()["ver"],
+        crate::reader::attrs_map(file.dataset("editable_snapshot").unwrap().attrs().unwrap())["ver"],
         AttrValue::I32(1)
     );
     assert_eq!(

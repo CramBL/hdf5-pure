@@ -65,8 +65,8 @@
 //!
 //! assert_eq!(dataset.shape()?, vec![3]);
 //! assert_eq!(dataset.read::<f64>()?, vec![1.0, 2.0, 3.0]);
-//! assert_eq!(dataset.attrs()?["unit"], AttrValue::String("m/s".into()));
-//! assert_eq!(file.root().attrs()?["version"], AttrValue::I64(2));
+//! assert_eq!(dataset.attr("unit")?.unwrap().value()?, AttrValue::String("m/s".into()));
+//! assert_eq!(file.root().attr("version")?.unwrap().value()?, AttrValue::I64(2));
 //! # Ok::<(), hdf5_pure::Error>(())
 //! ```
 //!
@@ -638,8 +638,8 @@ pub use hdf5_pure_core::{
 pub use hdf5_pure_engine::is_hdf5;
 #[doc(inline)]
 pub use hdf5_pure_engine::{
-    Attribute, Dataset, DatasetAccessProperties, File, FileAccessProperties, Group, Links, Object,
-    StagedGroup, is_hdf5_bytes,
+    Attribute, Attrs, Dataset, DatasetAccessProperties, File, FileAccessProperties, Group, Links,
+    Object, StagedGroup, is_hdf5_bytes,
 };
 
 #[doc(inline)]

@@ -62,7 +62,10 @@ fn on_close_writes_the_same_file_as_always(#[case] strategy: Option<FileSpaceStr
             file.dataset("reused").unwrap().read::<i32>().unwrap(),
             vec![9; 128]
         );
-        assert_eq!(file.root().attrs().unwrap()["tag"].as_i64(), Some(7));
+        assert_eq!(
+            test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap())["tag"].as_i64(),
+            Some(7)
+        );
         assertion::path_not_found(file.dataset("doomed").unwrap_err(), "doomed");
         file.close().unwrap();
     }

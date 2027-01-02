@@ -119,14 +119,12 @@ fn create_group_with_closure_may_read_the_same_file() {
 
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.group("run2").unwrap().attrs().unwrap().get("source_len"),
+        test_util_hdf5::attr::attrs_map(f.group("run2").unwrap().attrs().unwrap())
+            .get("source_len"),
         Some(&AttrValue::I64(4))
     );
     assert_eq!(
-        f.group("run2/nested")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(f.group("run2/nested").unwrap().attrs().unwrap())
             .get("depth"),
         Some(&AttrValue::I64(2))
     );

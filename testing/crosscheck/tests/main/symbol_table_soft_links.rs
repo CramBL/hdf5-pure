@@ -152,7 +152,10 @@ fn a_sibling_edit_preserves_the_links_and_attributes_of_a_symbol_table_group(
     let mut datasets = group.datasets().unwrap();
     datasets.sort();
     assert_eq!(datasets, ["added", "d"]);
-    assert_eq!(group.attrs().unwrap()["units"], AttrValue::I32(7));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(group.attrs().unwrap())["units"],
+        AttrValue::I32(7)
+    );
     for name in ["d", "absolute", "relative"] {
         assert_eq!(
             file.dataset(&member(group_path, name))

@@ -282,7 +282,10 @@ fn add_reference_dataset_targeting_a_group_via_edit_session() {
         g.dataset("inner").unwrap().read::<i32>().unwrap(),
         vec![5, 6]
     );
-    assert_eq!(g.attrs().unwrap().get("tag"), Some(&AttrValue::I64(7)));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(g.attrs().unwrap()).get("tag"),
+        Some(&AttrValue::I64(7))
+    );
 }
 
 /// `with_path_references(&[])` is a valid degenerate case, consistent with
@@ -659,7 +662,7 @@ fn reference_dataset_targets_same_commit_copied_dataset(
         };
         assert_eq!(dataset.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
         assert_eq!(
-            dataset.attrs().unwrap().get("tag"),
+            test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap()).get("tag"),
             Some(&AttrValue::I64(42))
         );
         drop(targets);
@@ -685,14 +688,11 @@ fn reference_dataset_targets_same_commit_copied_dataset(
             panic!("expected a dataset reference, got {:?}", targets[0]);
         };
         assert_eq!(
-            dataset.attrs().unwrap().get("tag"),
+            test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap()).get("tag"),
             Some(&AttrValue::I64(99))
         );
         assert_eq!(
-            file.dataset("original")
-                .unwrap()
-                .attrs()
-                .unwrap()
+            test_util_hdf5::attr::attrs_map(file.dataset("original").unwrap().attrs().unwrap())
                 .get("tag"),
             Some(&AttrValue::I64(42))
         );
@@ -754,7 +754,7 @@ fn reference_dataset_targets_same_commit_copied_group_root(
             panic!("expected a group reference, got {:?}", targets[0]);
         };
         assert_eq!(
-            group.attrs().unwrap().get("label"),
+            test_util_hdf5::attr::attrs_map(group.attrs().unwrap()).get("label"),
             Some(&AttrValue::I64(7))
         );
         assert_eq!(
@@ -784,14 +784,11 @@ fn reference_dataset_targets_same_commit_copied_group_root(
             panic!("expected a group reference, got {:?}", targets[0]);
         };
         assert_eq!(
-            group.attrs().unwrap().get("label"),
+            test_util_hdf5::attr::attrs_map(group.attrs().unwrap()).get("label"),
             Some(&AttrValue::I64(88))
         );
         assert_eq!(
-            file.group("source_group")
-                .unwrap()
-                .attrs()
-                .unwrap()
+            test_util_hdf5::attr::attrs_map(file.group("source_group").unwrap().attrs().unwrap())
                 .get("label"),
             Some(&AttrValue::I64(7))
         );
@@ -851,7 +848,7 @@ fn reference_dataset_targets_same_commit_cross_file_copied_dataset(
         };
         assert_eq!(dataset.read::<f64>().unwrap(), vec![1.5, 2.5, 3.5]);
         assert_eq!(
-            dataset.attrs().unwrap().get("origin"),
+            test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap()).get("origin"),
             Some(&AttrValue::I64(99))
         );
         drop(targets);
@@ -877,7 +874,7 @@ fn reference_dataset_targets_same_commit_cross_file_copied_dataset(
             panic!("expected a dataset reference, got {:?}", targets[0]);
         };
         assert_eq!(
-            dataset.attrs().unwrap().get("origin"),
+            test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap()).get("origin"),
             Some(&AttrValue::I64(100))
         );
         drop(targets);
@@ -922,7 +919,7 @@ fn reference_dataset_targets_same_commit_cross_file_copied_group_root() {
             panic!("expected a group reference, got {:?}", targets[0]);
         };
         assert_eq!(
-            group.attrs().unwrap().get("version"),
+            test_util_hdf5::attr::attrs_map(group.attrs().unwrap()).get("version"),
             Some(&AttrValue::I64(3))
         );
         assert_eq!(
@@ -948,7 +945,7 @@ fn reference_dataset_targets_same_commit_cross_file_copied_group_root() {
             panic!("expected a group reference, got {:?}", targets[0]);
         };
         assert_eq!(
-            group.attrs().unwrap().get("version"),
+            test_util_hdf5::attr::attrs_map(group.attrs().unwrap()).get("version"),
             Some(&AttrValue::I64(4))
         );
         drop(targets);
@@ -997,7 +994,7 @@ fn reference_dataset_targets_same_commit_copy_replacing_existing_path() {
         };
         assert_eq!(dataset.read::<i32>().unwrap(), vec![90, 91, 92]);
         assert_eq!(
-            dataset.attrs().unwrap().get("generation"),
+            test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap()).get("generation"),
             Some(&AttrValue::I64(2))
         );
         drop(targets);
@@ -1019,14 +1016,11 @@ fn reference_dataset_targets_same_commit_copy_replacing_existing_path() {
             panic!("expected a dataset reference, got {:?}", targets[0]);
         };
         assert_eq!(
-            dataset.attrs().unwrap().get("generation"),
+            test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap()).get("generation"),
             Some(&AttrValue::I64(3))
         );
         assert_eq!(
-            file.dataset("replacement")
-                .unwrap()
-                .attrs()
-                .unwrap()
+            test_util_hdf5::attr::attrs_map(file.dataset("replacement").unwrap().attrs().unwrap())
                 .get("generation"),
             Some(&AttrValue::I64(2))
         );
@@ -1123,7 +1117,7 @@ fn reference_dataset_targets_same_commit_copy_inside_new_group() {
                 );
             };
             assert_eq!(
-                dataset.attrs().unwrap().get("tag"),
+                test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap()).get("tag"),
                 Some(&AttrValue::I64(5)),
                 "{reference_dataset_path}"
             );
@@ -1507,7 +1501,11 @@ fn a_reference_address_to_a_dataset_with_edited_attributes_resolves_after_commit
             panic!("{ds_name}: expected a dataset reference, got {target:?}");
         };
         assert_eq!(ds.read::<i32>().unwrap(), vec![11, 22, 33], "{ds_name}");
-        assert_eq!(ds.attrs().unwrap()["tag"], AttrValue::I32(1), "{ds_name}");
+        assert_eq!(
+            test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())["tag"],
+            AttrValue::I32(1),
+            "{ds_name}"
+        );
     }
     drop(file);
 }
@@ -1974,8 +1972,8 @@ fn a_copy_of_a_committed_ordinary_datatype_still_commits_beside_a_delete() {
     // matters here is that the copy carried the attribute across, not how the
     // reader widens an `i32`.
     assert_eq!(
-        file.dataset("dup").unwrap().attrs().unwrap(),
-        file.dataset("src").unwrap().attrs().unwrap()
+        test_util_hdf5::attr::attrs_map(file.dataset("dup").unwrap().attrs().unwrap()),
+        test_util_hdf5::attr::attrs_map(file.dataset("src").unwrap().attrs().unwrap())
     );
     test_util_hdf5::assertion::path_not_found(file.group("g").unwrap_err(), "g");
     drop(file);

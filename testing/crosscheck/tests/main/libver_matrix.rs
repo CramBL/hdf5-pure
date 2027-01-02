@@ -741,15 +741,18 @@ fn check_c_written(path: &Path) {
         [1.0, 2.0, 3.0]
     );
     assert_eq!(
-        f.dataset("values").unwrap().attrs().unwrap().get("units"),
+        test_util_hdf5::attr::attrs_map(f.dataset("values").unwrap().attrs().unwrap()).get("units"),
         Some(&AttrValue::AsciiString("m/s".into()))
     );
     assert_eq!(
-        f.root().attrs().unwrap().get("root_attr"),
+        test_util_hdf5::attr::attrs_map(f.root().attrs().unwrap()).get("root_attr"),
         Some(&AttrValue::AsciiString("r".into()))
     );
     let grp = f.group("grp").unwrap();
-    assert_eq!(grp.attrs().unwrap().get("tag"), Some(&AttrValue::I64(7)));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(grp.attrs().unwrap()).get("tag"),
+        Some(&AttrValue::I64(7))
+    );
     assert_eq!(
         f.dataset("grp/inner").unwrap().read::<i32>().unwrap(),
         [7, 8]
@@ -759,7 +762,7 @@ fn check_c_written(path: &Path) {
     let typed = f.dataset("typed").unwrap();
     assert_eq!(typed.read::<i32>().unwrap(), [3, 1, 4]);
     assert_eq!(
-        typed.attrs().unwrap().get("baseline"),
+        test_util_hdf5::attr::attrs_map(typed.attrs().unwrap()).get("baseline"),
         Some(&AttrValue::I32(9))
     );
 
@@ -767,7 +770,7 @@ fn check_c_written(path: &Path) {
     assert_eq!(cube.shape().unwrap(), [2, 3, 4]);
     assert_eq!(cube.read::<i32>().unwrap(), (0..24).collect::<Vec<_>>());
 
-    let dense = f.dataset("dense_attrs").unwrap().attrs().unwrap();
+    let dense = test_util_hdf5::attr::attrs_map(f.dataset("dense_attrs").unwrap().attrs().unwrap());
     assert_eq!(dense.len(), 12);
     assert_eq!(dense.get("a00"), Some(&AttrValue::I32(0)));
     assert_eq!(dense.get("a11"), Some(&AttrValue::I32(11)));

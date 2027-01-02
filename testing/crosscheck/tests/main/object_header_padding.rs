@@ -91,7 +91,7 @@ fn owned_padding_survives_native_read_write_flush(
     native.close().unwrap();
     let pure = File::open(&path).unwrap();
     assert_eq!(
-        pure.root().attrs().unwrap().get("audit_counter"),
+        test_util_hdf5::attr::attrs_map(pure.root().attrs().unwrap()).get("audit_counter"),
         Some(&AttrValue::U32(7))
     );
     assert_eq!(pure.root().groups().unwrap(), Vec::<String>::new());
@@ -232,7 +232,7 @@ fn a_native_header_preserves_its_records_in_a_bounded_allocation(
     native.flush().unwrap();
     native.close().unwrap();
     let pure = File::open(&output).unwrap();
-    let attrs = pure.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(pure.root().attrs().unwrap());
     assert_eq!(attrs.len(), 2);
     assert_eq!(attrs.get("source_counter"), Some(&AttrValue::U32(11)));
     assert_eq!(attrs.get("audit_counter"), Some(&AttrValue::U32(7)));
@@ -324,7 +324,7 @@ fn empty_extension_chunks_survive_native_read_write_flush(
     native.close().unwrap();
     let pure = File::open(&path).unwrap();
     assert_eq!(
-        pure.root().attrs().unwrap().get("audit_counter"),
+        test_util_hdf5::attr::attrs_map(pure.root().attrs().unwrap()).get("audit_counter"),
         Some(&AttrValue::U32(8))
     );
     pure.close().unwrap();

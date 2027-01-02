@@ -62,12 +62,12 @@ fn carries_a_variable_length_attribute_without_re_encoding_it() {
 
     let f = File::open(&dst).unwrap();
     assert_eq!(
-        f.root().attrs().unwrap().get("fields"),
+        test_util_hdf5::attr::attrs_map(f.root().attrs().unwrap()).get("fields"),
         Some(&AttrValue::VarLenAsciiCharArray(fields.clone())),
         "root attribute must stay variable-length"
     );
     assert_eq!(
-        f.group("grp").unwrap().attrs().unwrap().get("fields"),
+        test_util_hdf5::attr::attrs_map(f.group("grp").unwrap().attrs().unwrap()).get("fields"),
         Some(&AttrValue::VarLenAsciiCharArray(fields)),
         "group attribute must stay variable-length"
     );
@@ -201,12 +201,12 @@ fn pure_compaction_preserves_everything() {
         vec![0.25, 0.5]
     );
     // Attributes carried over.
-    let root_attrs = f.root().attrs().unwrap();
+    let root_attrs = test_util_hdf5::attr::attrs_map(f.root().attrs().unwrap());
     assert_eq!(
         root_attrs.get("title"),
         Some(&AttrValue::String("experiment".to_owned()))
     );
-    let grp_attrs = f.group("grp").unwrap().attrs().unwrap();
+    let grp_attrs = test_util_hdf5::attr::attrs_map(f.group("grp").unwrap().attrs().unwrap());
     // The charset survives too: repack reads each attribute and writes it back,
     // so a fixed-width ASCII string used to come out UTF-8 once the reader had
     // dropped the distinction. It is written as ASCII here.
@@ -278,7 +278,7 @@ fn carries_dataset_attributes() {
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
     let f = File::open(&dst).unwrap();
-    let attrs = f.dataset("signal").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.dataset("signal").unwrap().attrs().unwrap());
     assert_eq!(attrs.get("sample_rate"), Some(&AttrValue::F64(44100.0)));
     assert_eq!(
         attrs.get("label"),
@@ -573,7 +573,10 @@ fn repack_preserves_unallocated_lossy_float_datasets(
         destination.filter_pipeline().unwrap(),
         source.filter_pipeline().unwrap()
     );
-    assert_eq!(destination.attrs().unwrap(), source.attrs().unwrap());
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(destination.attrs().unwrap()),
+        test_util_hdf5::attr::attrs_map(source.attrs().unwrap())
+    );
     let fill = if fill_time == hdf5_pure::FillTime::Never {
         0.0
     } else {
@@ -907,7 +910,10 @@ fn a_repack_asked_to_reject_unknown_messages_only_a_writer_must_understand_repac
         f.dataset("values").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
-    assert_eq!(f.root().attrs().unwrap()["note"], AttrValue::I64(7));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(f.root().attrs().unwrap())["note"],
+        AttrValue::I64(7)
+    );
 }
 
 #[test]

@@ -330,7 +330,7 @@ fn assert_churn_settled(sizes: &[u64], used: &[u64]) {
 fn assert_churn_survivors(path: &std::path::Path) {
     let f = File::open(path).unwrap();
     assert_eq!(
-        f.group("keep").unwrap().attrs().unwrap().get("kind"),
+        test_util_hdf5::attr::attrs_map(f.group("keep").unwrap().attrs().unwrap()).get("kind"),
         Some(&AttrValue::I64(1))
     );
     test_util_hdf5::assertion::path_not_found(f.group("scratch_0").unwrap_err(), "scratch_0");

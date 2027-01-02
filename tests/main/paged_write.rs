@@ -78,7 +78,7 @@ fn created_page_metadata_tail_survives_reopen_and_reuse(
         vec![7; raw_len]
     );
     assert_eq!(
-        file.root().attrs().unwrap()["fill"],
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap())["fill"],
         AttrValue::U8Array(vec![0; attribute_len])
     );
     file.close().unwrap();

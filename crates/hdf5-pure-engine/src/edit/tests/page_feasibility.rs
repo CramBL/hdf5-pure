@@ -520,11 +520,7 @@ fn staged_commits_allocate_only_fresh_pages_and_preserve_userblock(
     );
     assert_eq!(file.root().groups().unwrap(), ["group"]);
     assert_eq!(
-        file.group("group")
-            .unwrap()
-            .attrs()
-            .unwrap()
-            .get("attribute"),
+        crate::reader::attrs_map(file.group("group").unwrap().attrs().unwrap()).get("attribute"),
         Some(&AttrValue::I32(9))
     );
 }

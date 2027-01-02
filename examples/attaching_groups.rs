@@ -14,6 +14,9 @@ fn main() -> Result<(), Error> {
     });
     let file = File::from_bytes(builder.finish()?)?;
     println!("{:?}", file.dataset("run/sensor/values")?.read::<i32>()?);
-    println!("{:?}", file.group("run")?.attrs()?);
+    for attr in file.group("run")?.attrs()? {
+        let attr = attr?;
+        println!("{} = {:?}", attr.name(), attr.value()?);
+    }
     Ok(())
 }

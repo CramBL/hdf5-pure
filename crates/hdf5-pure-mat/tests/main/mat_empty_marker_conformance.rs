@@ -122,13 +122,10 @@ fn our_empty_markers_carry_the_same_attributes_matlab_writes() {
         let mut mb = MatBuilder::new(Options::default());
         mb.write_empty("e", class, &[0, 0]).unwrap();
         let f = File::from_bytes(mb.finish().unwrap()).unwrap();
-        let mut got: Vec<String> = f
-            .dataset("e")
-            .unwrap()
-            .attrs()
-            .unwrap()
-            .into_keys()
-            .collect();
+        let mut got: Vec<String> =
+            test_util_hdf5::attr::attrs_map(f.dataset("e").unwrap().attrs().unwrap())
+                .into_keys()
+                .collect();
         got.sort();
         assert_eq!(
             got,

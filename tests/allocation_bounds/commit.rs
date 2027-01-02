@@ -58,7 +58,7 @@ impl Edit {
             7
         };
         assert_eq!(dataset.read::<i32>().unwrap(), [expected]);
-        let attrs = dataset.attrs().unwrap();
+        let attrs = test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap());
         if matches!(self, Self::Attribute) {
             assert_eq!(attrs.len(), 1);
             assert_eq!(attrs["a"], AttrValue::I64(9));

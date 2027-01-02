@@ -1299,11 +1299,10 @@ fn c_written_tiny_ids_borrow_their_inline_objects(#[values(false, true)] streami
     assert_eq!(names, expected);
     for (value, name) in expected.iter().enumerate() {
         assert_eq!(
-            file.group(&format!("g/{name}"))
-                .unwrap()
-                .attrs()
-                .unwrap()
-                .get("value"),
+            test_util_hdf5::attr::attrs_map(
+                file.group(&format!("g/{name}")).unwrap().attrs().unwrap()
+            )
+            .get("value"),
             Some(&AttrValue::I32(i32::try_from(value).unwrap()))
         );
     }

@@ -539,11 +539,7 @@ fn discarding_staged_group_preserves_unrelated_writes_attrs_and_copies() {
         [2]
     );
     assert_eq!(
-        file.dataset("attributed")
-            .unwrap()
-            .attrs()
-            .unwrap()
-            .get("label"),
+        crate::reader::attrs_map(file.dataset("attributed").unwrap().attrs().unwrap()).get("label"),
         Some(&AttrValue::I32(6))
     );
     assert_eq!(file.dataset("copied").unwrap().read::<i32>().unwrap(), [1]);
@@ -651,15 +647,11 @@ fn assert_contents(path: &Path) {
         vec![7]
     );
     assert_eq!(
-        file.root().attrs().unwrap().get("label"),
+        crate::reader::attrs_map(file.root().attrs().unwrap()).get("label"),
         Some(&AttrValue::I32(5))
     );
     assert_eq!(
-        file.dataset("attributed")
-            .unwrap()
-            .attrs()
-            .unwrap()
-            .get("label"),
+        crate::reader::attrs_map(file.dataset("attributed").unwrap().attrs().unwrap()).get("label"),
         Some(&AttrValue::I32(6))
     );
     let err = file.dataset("deleted").unwrap_err();

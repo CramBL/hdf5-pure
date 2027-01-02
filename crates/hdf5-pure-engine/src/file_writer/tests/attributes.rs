@@ -42,11 +42,11 @@ fn inline_attribute_writer_preserves_checked_enumeration_members() {
     let file = File::from_bytes(writer.finish().unwrap()).unwrap();
     let root = file.root();
     assert_eq!(
-        root.attr_datatypes().unwrap(),
+        crate::reader::attr_datatypes_map(root.attrs().unwrap()),
         [("label".into(), datatype)].into()
     );
     assert_eq!(
-        root.attrs().unwrap(),
+        crate::reader::attrs_map(root.attrs().unwrap()),
         [("label".into(), AttrValue::U8(2))].into()
     );
 }
@@ -117,9 +117,15 @@ fn native_complex_attribute_creation_honors_explicit_content_ceilings(
     } else {
         let file = File::from_bytes(writer.finish().unwrap()).unwrap();
         let datatypes = match target {
-            AttributeTarget::Dataset => file.dataset("data").unwrap().attr_datatypes().unwrap(),
-            AttributeTarget::Group => file.group("group").unwrap().attr_datatypes().unwrap(),
-            AttributeTarget::Root => file.root().attr_datatypes().unwrap(),
+            AttributeTarget::Dataset => {
+                crate::reader::attr_datatypes_map(file.dataset("data").unwrap().attrs().unwrap())
+            }
+            AttributeTarget::Group => {
+                crate::reader::attr_datatypes_map(file.group("group").unwrap().attrs().unwrap())
+            }
+            AttributeTarget::Root => {
+                crate::reader::attr_datatypes_map(file.root().attrs().unwrap())
+            }
         };
         assert_eq!(datatypes.get("complex"), Some(&datatype));
         assert_eq!(datatypes.len(), if dense { 11 } else { 1 });
@@ -386,9 +392,9 @@ fn attribute_names_retain_encoding_across_staging_forms(
         | AttributeForm::Verbatim => AttrValue::I32(42),
     };
     for attributes in [
-        file.root().attrs().unwrap(),
-        file.group("group").unwrap().attrs().unwrap(),
-        file.dataset("data").unwrap().attrs().unwrap(),
+        crate::reader::attrs_map(file.root().attrs().unwrap()),
+        crate::reader::attrs_map(file.group("group").unwrap().attrs().unwrap()),
+        crate::reader::attrs_map(file.dataset("data").unwrap().attrs().unwrap()),
     ] {
         assert_eq!(attributes.get(name), Some(&expected));
         if dense {
@@ -449,7 +455,10 @@ fn attribute_name_encoding_counts_toward_compact_storage_limit(
         expected
     );
     let file = File::from_bytes(bytes).unwrap();
-    assert_eq!(file.root().attrs().unwrap().get(name), Some(&value));
+    assert_eq!(
+        crate::reader::attrs_map(file.root().attrs().unwrap()).get(name),
+        Some(&value)
+    );
 }
 
 #[test]
@@ -708,7 +717,7 @@ fn an_attr_past_the_message_size_limit_moves_to_dense_storage() {
     let bytes = fw.finish().expect("written, not refused");
 
     let file = File::from_bytes(bytes).unwrap();
-    let attrs = file.root().attrs().unwrap();
+    let attrs = crate::reader::attrs_map(file.root().attrs().unwrap());
     assert_eq!(attrs.len(), 1);
     match attrs.get("boundary") {
         Some(AttrValue::I64Array(v)) => assert_eq!(v.len(), n),

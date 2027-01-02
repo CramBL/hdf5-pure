@@ -85,7 +85,10 @@ fn to_bytes_serializes_bool_scalar_as_logical() {
     assert_eq!(flag_ds.shape().unwrap(), vec![1, 1]);
     assert_eq!(flag_ds.read::<u8>().unwrap(), vec![1]);
     assert_eq!(
-        support::i32_attr(&flag_ds.attrs().unwrap(), "MATLAB_int_decode"),
+        support::i32_attr(
+            &test_util_hdf5::attr::attrs_map(flag_ds.attrs().unwrap()),
+            "MATLAB_int_decode"
+        ),
         1
     );
 }
@@ -145,7 +148,10 @@ fn to_bytes_serializes_string_as_char_array() {
         ]
     );
     assert_eq!(
-        support::i32_attr(&label_ds.attrs().unwrap(), "MATLAB_int_decode"),
+        support::i32_attr(
+            &test_util_hdf5::attr::attrs_map(label_ds.attrs().unwrap()),
+            "MATLAB_int_decode"
+        ),
         2
     );
 }
@@ -195,10 +201,7 @@ fn to_bytes_serializes_nested_struct_with_field_order() {
 
     assert_eq!(support::group_class(&file, "nested"), "struct");
     assert_eq!(
-        file.group("nested")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(file.group("nested").unwrap().attrs().unwrap())
             .get("MATLAB_fields"),
         Some(&AttrValue::VarLenAsciiCharArray(vec![
             String::from("tag"),
@@ -322,7 +325,10 @@ fn empty_matrices_preserve_shapes_under_cell_empty_sequence_policy() {
     let empty_f64_ds = file.dataset("empty_f64").unwrap();
     assert_eq!(support::dataset_class(&file, "empty_f64"), "double");
     assert_eq!(
-        support::u32_attr(&empty_f64_ds.attrs().unwrap(), "MATLAB_empty"),
+        support::u32_attr(
+            &test_util_hdf5::attr::attrs_map(empty_f64_ds.attrs().unwrap()),
+            "MATLAB_empty"
+        ),
         1
     );
     assert_eq!(empty_f64_ds.read::<u64>().unwrap(), vec![0, 3]);
@@ -444,7 +450,7 @@ fn to_bytes_with_modern_strings_writes_string_object_and_mcos_subsystem() {
     assert_eq!(support::dataset_class(&file, "label"), "string");
     assert_eq!(
         support::i32_attr(
-            &file.dataset("label").unwrap().attrs().unwrap(),
+            &test_util_hdf5::attr::attrs_map(file.dataset("label").unwrap().attrs().unwrap()),
             "MATLAB_object_decode"
         ),
         3
@@ -467,7 +473,7 @@ fn to_bytes_default_null_policy_writes_empty_struct_for_none() {
     assert_eq!(support::dataset_class(&file, "maybe"), "struct");
     assert_eq!(
         support::u32_attr(
-            &file.dataset("maybe").unwrap().attrs().unwrap(),
+            &test_util_hdf5::attr::attrs_map(file.dataset("maybe").unwrap().attrs().unwrap()),
             "MATLAB_empty"
         ),
         1

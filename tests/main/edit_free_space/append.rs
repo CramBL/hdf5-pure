@@ -666,7 +666,9 @@ fn a_multi_chunk_staged_append_fills_chunk_sized_holes() {
         }
         if page > 0 {
             assert_eq!(f.root().groups().unwrap(), ["metadata_guard"]);
-            let attrs = f.group("metadata_guard").unwrap().attrs().unwrap();
+            let attrs = test_util_hdf5::attr::attrs_map(
+                f.group("metadata_guard").unwrap().attrs().unwrap(),
+            );
             assert_eq!(attrs.len(), 1);
             assert_eq!(
                 attrs.get("padding"),

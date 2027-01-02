@@ -118,7 +118,7 @@ fn data_as_dims_empty_marker_encoding() {
     let bytes = hdf5_pure_mat::to_bytes_with_options(&doc, &opts).unwrap();
     let f = File::from_bytes(bytes).unwrap();
     let ds = f.dataset("v").unwrap();
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(attrs["MATLAB_empty"], AttrValue::U32(1));
     // The data-as-dims encoding stores the dimension vector as the data. An
     // empty vector is `0x0` — MATLAB's `[]` — under either 1-D mode, because the

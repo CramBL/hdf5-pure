@@ -61,7 +61,7 @@ fn compact_groups_allow_distinct_link_names_and_attribute_replacement() {
         });
     });
     assert_eq!(
-        file.root().attrs().unwrap().get("version"),
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap()).get("version"),
         Some(&AttrValue::I32(2))
     );
     assert_eq!(file.root().datasets().unwrap(), vec!["shared_name"]);
@@ -78,7 +78,7 @@ fn compact_groups_allow_distinct_link_names_and_attribute_replacement() {
 
     let nested = file.group("nested").unwrap();
     assert_eq!(
-        nested.attrs().unwrap().get("tag"),
+        test_util_hdf5::attr::attrs_map(nested.attrs().unwrap()).get("tag"),
         Some(&AttrValue::String(String::from("second")))
     );
     assert_eq!(nested.datasets().unwrap(), vec!["shared_name"]);

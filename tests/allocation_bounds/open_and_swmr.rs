@@ -1,8 +1,10 @@
 use hdf5_pure::{
-    CreationOrder, File, FileAccessProperties, FileBuilder, FileCreateProperties,
+    AttrValue, CreationOrder, File, FileAccessProperties, FileBuilder, FileCreateProperties,
     FileSpaceSettings, IterationOrder, Link, LinkPhaseChange, MaxExtent, SyncPolicy,
 };
 use test_util::allocation;
+use test_util::bytes as test_bytes;
+use test_util::fractal_heap::DIRECT_BLOCK_SIGNATURE;
 
 /// Opening one child of a group costs the group's header, not one allocation per
 /// child in it.
@@ -605,4 +607,93 @@ fn compact_and_tracked_links_in_order_sort_in_place() {
 
     drop(dense_root);
     dense_file.close().unwrap();
+}
+
+#[test]
+fn dense_attrs_streaming_bounds_peak_heap_to_one_attribute_and_direct_block_cache() {
+    const PAYLOAD_ELEMENTS: usize = 2_048;
+    const PAYLOAD_BYTES: u64 = (PAYLOAD_ELEMENTS * size_of::<f64>()) as u64;
+
+    let dir = tempfile::tempdir().unwrap();
+    let [measured_64, measured_192] = [
+        (64usize, "dense_attrs_streaming_large_payloads_64"),
+        (192usize, "dense_attrs_streaming_large_payloads_192"),
+    ]
+    .map(|(attr_count, region)| {
+        let total_payload_bytes = (attr_count as u64) * PAYLOAD_BYTES;
+        let path = dir.path().join(format!("dense_attrs_{attr_count}.h5"));
+        let mut expected_checksum = 0.0f64;
+        {
+            let mut builder = FileBuilder::new();
+            for index in 0..attr_count {
+                let value = index as f64 + 1.0;
+                expected_checksum += value * 2.0;
+                builder.set_attr(
+                    &format!("payload_{index:03}"),
+                    AttrValue::F64Array(vec![value; PAYLOAD_ELEMENTS]),
+                );
+            }
+            builder.write(&path).unwrap();
+        }
+        let direct_blocks =
+            test_bytes::signature_offsets(&std::fs::read(&path).unwrap(), DIRECT_BLOCK_SIGNATURE)
+                .len();
+        assert!(direct_blocks > 1, "direct_blocks={direct_blocks}");
+
+        let file = File::open(&path).unwrap();
+        assert_eq!(file.metadata_cache_stats(), None);
+        let root = file.root();
+
+        let ((count, checksum), streaming) = allocation::measure(region, || {
+            let mut count = 0usize;
+            let mut checksum = 0.0f64;
+            for item in root.attrs().unwrap() {
+                let attr = item.unwrap();
+                let AttrValue::F64Array(values) = attr.value().unwrap() else {
+                    panic!("expected F64Array for {}", attr.name());
+                };
+                assert_eq!(values.len(), PAYLOAD_ELEMENTS);
+                checksum += values[0] + values[PAYLOAD_ELEMENTS - 1];
+                count += 1;
+            }
+            (count, checksum)
+        });
+        assert_eq!(count, attr_count);
+        assert_eq!(checksum.to_bits(), expected_checksum.to_bits());
+        assert!(streaming.blocks > 0, "{streaming}");
+        assert!(streaming.bytes >= total_payload_bytes, "{streaming}");
+        assert!(streaming.peak_bytes < 512 * 1024, "{streaming}");
+        assert_eq!(streaming.live_bytes, 0, "{streaming}");
+
+        if attr_count == 192 {
+            let (collected, eager) =
+                allocation::measure("dense_attrs_eager_large_payloads_192_control", || {
+                    root.attrs()
+                        .unwrap()
+                        .map(|item| {
+                            let attr = item.unwrap();
+                            (attr.name().to_owned(), attr.value().unwrap())
+                        })
+                        .collect::<Vec<_>>()
+                });
+            assert_eq!(collected.len(), attr_count);
+            assert!(eager.peak_bytes >= total_payload_bytes, "{eager}");
+            assert!(eager.live_bytes >= total_payload_bytes, "{eager}");
+            assert!(
+                streaming.peak_bytes < eager.peak_bytes / 4,
+                "streaming: {streaming}; eager: {eager}"
+            );
+            drop(collected);
+        }
+
+        drop(root);
+        file.close().unwrap();
+        streaming
+    });
+
+    assert!(
+        measured_192.peak_bytes <= measured_64.peak_bytes + 16 * 1024,
+        "64 attrs: {measured_64}; 192 attrs: {measured_192}"
+    );
+    dir.close().unwrap();
 }

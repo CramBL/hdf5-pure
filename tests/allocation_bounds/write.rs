@@ -496,13 +496,13 @@ fn writing_attributed_headers_has_bounded_allocations() {
     let file = File::from_bytes(image).unwrap();
     let written_group = file.group("group").unwrap();
     assert_eq!(
-        written_group.attrs().unwrap()["group_index"],
+        test_util_hdf5::attr::attrs_map(written_group.attrs().unwrap())["group_index"],
         AttrValue::I32(17)
     );
     let dataset = written_group.dataset("data").unwrap();
     assert_eq!(dataset.read::<i32>().unwrap(), [3, 5, 8, 13]);
     assert_eq!(
-        dataset.attrs().unwrap()["dataset_index"],
+        test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap())["dataset_index"],
         AttrValue::I32(23)
     );
 }
@@ -546,7 +546,10 @@ fn writing_large_attributes_has_bounded_allocations(
     );
     assert_eq!(test_util::fractal_heap::has_fractal_heap(&image), dense);
     let file = File::from_bytes(image).unwrap();
-    assert_eq!(file.root().attrs().unwrap()["label"], value);
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap())["label"],
+        value
+    );
 }
 
 #[test]

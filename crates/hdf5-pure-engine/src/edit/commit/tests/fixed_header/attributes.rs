@@ -477,15 +477,18 @@ fn attribute_commit_edits_root_nested_group_dataset_and_committed_datatype_at_fi
     drop(engine);
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().attrs().unwrap()["root_old"], AttrValue::I64(10));
     assert_eq!(
-        file.root().attrs().unwrap()["root_new"],
+        crate::reader::attrs_map(file.root().attrs().unwrap())["root_old"],
+        AttrValue::I64(10)
+    );
+    assert_eq!(
+        crate::reader::attrs_map(file.root().attrs().unwrap())["root_new"],
         AttrValue::String("added".into())
     );
-    let nested_attrs = file.group("nested").unwrap().attrs().unwrap();
+    let nested_attrs = crate::reader::attrs_map(file.group("nested").unwrap().attrs().unwrap());
     assert!(!nested_attrs.contains_key("grp_old"));
     assert_eq!(nested_attrs["grp_new"], AttrValue::U32(9));
-    let ds_attrs = file.dataset("nested/ds").unwrap().attrs().unwrap();
+    let ds_attrs = crate::reader::attrs_map(file.dataset("nested/ds").unwrap().attrs().unwrap());
     assert_eq!(ds_attrs["ds_old"], AttrValue::I64(3));
     assert_eq!(
         ds_attrs["ds_new"],
@@ -596,10 +599,13 @@ fn attribute_commit_supports_compact_dense_transitions_and_vlen_strings(#[case] 
     file.commit().unwrap();
     assert_eq!(ds.header_address().unwrap(), target_addr.get());
     assert_eq!(
-        ds.attrs().unwrap()["k0"],
+        crate::reader::attrs_map(ds.attrs().unwrap())["k0"],
         AttrValue::VarLenString("updated_zero".into())
     );
-    assert_eq!(ds.attrs().unwrap()["k10"], AttrValue::I64(100));
+    assert_eq!(
+        crate::reader::attrs_map(ds.attrs().unwrap())["k10"],
+        AttrValue::I64(100)
+    );
     assert!(file.file_size() >= dense_bytes_before_update);
 
     for i in 0..9 {
@@ -607,7 +613,7 @@ fn attribute_commit_supports_compact_dense_transitions_and_vlen_strings(#[case] 
     }
     file.commit().unwrap();
     assert_eq!(ds.header_address().unwrap(), target_addr.get());
-    let compact_attrs = ds.attrs().unwrap();
+    let compact_attrs = crate::reader::attrs_map(ds.attrs().unwrap());
     assert_eq!(compact_attrs.len(), 3);
     assert_eq!(compact_attrs["seed"], AttrValue::I32(0));
     assert_eq!(
@@ -744,7 +750,10 @@ fn attribute_commit_relocates_undersized_v2_and_keeps_v1_and_mixed_commits_fixed
     let old_root = file.superblock().root_group_address();
     file.root().set_attr("k", AttrValue::I32(5)).unwrap();
     file.commit().unwrap();
-    assert_eq!(file.root().attrs().unwrap()["k"], AttrValue::I32(5));
+    assert_eq!(
+        crate::reader::attrs_map(file.root().attrs().unwrap())["k"],
+        AttrValue::I32(5)
+    );
     file.close().unwrap();
     assert_ne!(
         File::open(&undersized_path)
@@ -792,7 +801,10 @@ fn attribute_commit_relocates_undersized_v2_and_keeps_v1_and_mixed_commits_fixed
     let v1_old_root = v1_file.superblock().root_group_address();
     v1_file.root().set_attr("v1_ok", AttrValue::I32(9)).unwrap();
     v1_file.commit().unwrap();
-    assert_eq!(v1_file.root().attrs().unwrap()["v1_ok"], AttrValue::I32(9));
+    assert_eq!(
+        crate::reader::attrs_map(v1_file.root().attrs().unwrap())["v1_ok"],
+        AttrValue::I32(9)
+    );
     v1_file.close().unwrap();
     assert_eq!(
         File::open(&v1_path)
@@ -884,7 +896,10 @@ fn fixed_header_attribute_edit_preserves_stored_object_references_across_commits
         panic!("expected dereferenced dataset, got {deref:?}");
     };
     assert_eq!(ds.read::<i32>().unwrap(), vec![10, 20, 30]);
-    assert_eq!(ds.attrs().unwrap()["tag"], AttrValue::I32(2));
+    assert_eq!(
+        crate::reader::attrs_map(ds.attrs().unwrap())["tag"],
+        AttrValue::I32(2)
+    );
 }
 
 #[test]
@@ -1233,10 +1248,13 @@ fn attribute_commit_split_preserves_dataspace_in_chunk_zero_and_allows_immediate
         vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     );
     assert_eq!(
-        ds.attrs().unwrap()["large_meta"],
+        crate::reader::attrs_map(ds.attrs().unwrap())["large_meta"],
         AttrValue::String("m".repeat(320))
     );
-    assert_eq!(ds.attrs().unwrap()["after_append"], AttrValue::I64(99));
+    assert_eq!(
+        crate::reader::attrs_map(ds.attrs().unwrap())["after_append"],
+        AttrValue::I64(99)
+    );
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1407,9 +1425,11 @@ fn attribute_commit_power_loss_replay_preserves_per_object_atomicity(
 
         let first_attrs = first
             .attrs()
+            .and_then(crate::reader::collect_attrs)
             .map_err(|error| format!("first attrs failed: {error:?}"))?;
         let second_attrs = second
             .attrs()
+            .and_then(crate::reader::collect_attrs)
             .map_err(|error| format!("second attrs failed: {error:?}"))?;
 
         match scenario {
@@ -1613,7 +1633,7 @@ fn attribute_commit_on_close_preserves_ordered_kill_states_and_reclaims_freed_bl
         let second = file.dataset("second").unwrap();
         assert_eq!(first.read::<i32>().unwrap(), vec![10, 20, 30]);
         assert_eq!(second.read::<i32>().unwrap(), vec![40, 50]);
-        let attrs = first.attrs().unwrap();
+        let attrs = crate::reader::attrs_map(first.attrs().unwrap());
         observed_first.insert(attrs.len());
     }
     if matches!(scenario, PowerLossScenario::DenseTransition) {
@@ -1652,11 +1672,11 @@ fn attribute_commit_works_under_session_write_buffering_and_reopens_cleanly() {
     let ds = reopened.dataset("data").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), vec![10, 20, 30, 40]);
     assert_eq!(
-        ds.attrs().unwrap()["tag"],
+        crate::reader::attrs_map(ds.attrs().unwrap())["tag"],
         AttrValue::String("beta_2".into())
     );
     assert_eq!(
-        ds.attrs().unwrap()["grown"],
+        crate::reader::attrs_map(ds.attrs().unwrap())["grown"],
         AttrValue::String("g".repeat(320))
     );
 }

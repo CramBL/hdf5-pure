@@ -49,7 +49,7 @@ fn root_vlen_attr_past_the_limit_moves_to_heap_storage() {
 
     let file = File::from_bytes(bytes).unwrap();
     assert_eq!(
-        attr::string_array(&file.root().attrs().unwrap(), "labels"),
+        attr::string_array(&attr::attrs_map(file.root().attrs().unwrap()), "labels"),
         expected
     );
 }
@@ -80,9 +80,9 @@ fn fixed_width_attrs_past_the_limit_move_to_heap_storage() {
 
     let file = File::from_bytes(bytes).unwrap();
     for attrs in [
-        file.root().attrs().unwrap(),
-        file.dataset("x").unwrap().attrs().unwrap(),
-        file.group("g").unwrap().attrs().unwrap(),
+        attr::attrs_map(file.root().attrs().unwrap()),
+        attr::attrs_map(file.dataset("x").unwrap().attrs().unwrap()),
+        attr::attrs_map(file.group("g").unwrap().attrs().unwrap()),
     ] {
         match attrs.get("big") {
             Some(AttrValue::StringArray(v)) => assert_eq!(*v, expected),
@@ -147,7 +147,7 @@ fn a_small_vlen_attribute_swept_into_the_heap_keeps_its_values() {
     assert!(fractal_heap::has_fractal_heap(&bytes));
 
     let file = File::from_bytes(bytes).unwrap();
-    let attrs = file.root().attrs().unwrap();
+    let attrs = attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(attrs.len(), 2);
     assert_eq!(attr::string_array(&attrs, "labels"), ["a", "b"]);
 }
@@ -200,9 +200,9 @@ fn large_but_fitting_attrs_still_round_trip() {
     // were never resolved comes back *present* and empty in some readers, so a
     // length check alone would pass on data that had been lost.
     for attrs in [
-        file.root().attrs().unwrap(),
-        file.dataset("x").unwrap().attrs().unwrap(),
-        file.group("g").unwrap().attrs().unwrap(),
+        attr::attrs_map(file.root().attrs().unwrap()),
+        attr::attrs_map(file.dataset("x").unwrap().attrs().unwrap()),
+        attr::attrs_map(file.group("g").unwrap().attrs().unwrap()),
     ] {
         assert_eq!(attrs.len(), 1);
         assert_eq!(attr::string_array(&attrs, "labels"), expected);

@@ -353,8 +353,8 @@ fn assert_native_metadata_tree(
         let group_path = format!("group{group:02}");
         let pure_group = output.group(&group_path).unwrap();
         assert_eq!(
-            pure_group.attrs().unwrap(),
-            source.group(&group_path).unwrap().attrs().unwrap()
+            test_util_hdf5::attr::attrs_map(pure_group.attrs().unwrap()),
+            test_util_hdf5::attr::attrs_map(source.group(&group_path).unwrap().attrs().unwrap())
         );
         let native_group = native.group(&group_path).unwrap();
         assert_eq!(
@@ -395,7 +395,10 @@ fn assert_native_metadata_tree(
                 source.dataset(&path).unwrap().filter_pipeline().unwrap()
             );
             assert_eq!(dataset.fill_value::<i32>().unwrap(), Some(7));
-            assert_eq!(dataset.attrs().unwrap()["index"], AttrValue::I32(index));
+            assert_eq!(
+                test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap())["index"],
+                AttrValue::I32(index)
+            );
             assert_eq!(dataset.chunks().unwrap().len(), expected.len() / 4);
             let native_dataset = native.dataset(&path).unwrap();
             assert_eq!(native_dataset.read_raw::<i32>().unwrap(), expected);

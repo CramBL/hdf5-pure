@@ -51,24 +51,38 @@ fn benchmark_listings(criterion: &mut Criterion, fixtures: &[AttributeFixture]) 
             let file = fixture.open(backing);
             let root = file.root();
 
+            let collect_attrs = || {
+                root.attrs()
+                    .unwrap()
+                    .map(|attr| {
+                        let attr = attr.unwrap();
+                        (attr.name().to_owned(), attr.value().unwrap())
+                    })
+                    .collect::<BTreeMap<String, AttrValue>>()
+            };
             let attrs_case_name = benchmark_case_name!("attrs", workload, backing);
             assert_eq!(
-                root.attrs().unwrap(),
+                collect_attrs(),
                 fixture.expected_attrs,
                 "{attrs_case_name} attrs",
             );
             group.throughput(workload.attrs_throughput());
             group.bench_function(&attrs_case_name, |bencher| {
-                bencher.iter_batched(
-                    || (),
-                    |()| root.attrs().unwrap(),
-                    workload.attrs_batch_size(),
-                );
+                bencher.iter_batched(|| (), |()| collect_attrs(), workload.attrs_batch_size());
             });
 
+            let collect_datatypes = || {
+                root.attrs()
+                    .unwrap()
+                    .map(|attr| {
+                        let attr = attr.unwrap();
+                        (attr.name().to_owned(), attr.datatype().clone())
+                    })
+                    .collect::<BTreeMap<String, Datatype>>()
+            };
             let datatypes_case_name = benchmark_case_name!("attr_datatypes", workload, backing);
             assert_eq!(
-                root.attr_datatypes().unwrap(),
+                collect_datatypes(),
                 fixture.expected_datatypes,
                 "{datatypes_case_name} attr_datatypes",
             );
@@ -78,7 +92,7 @@ fn benchmark_listings(criterion: &mut Criterion, fixtures: &[AttributeFixture]) 
             group.bench_function(&datatypes_case_name, |bencher| {
                 bencher.iter_batched(
                     || (),
-                    |()| root.attr_datatypes().unwrap(),
+                    |()| collect_datatypes(),
                     workload.datatypes_batch_size(),
                 );
             });

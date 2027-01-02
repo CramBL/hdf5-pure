@@ -41,21 +41,18 @@ fn libhdf5_reads_and_edits_continued_chunk_zero_group_and_dataset_across_widths_
 
     let pure = File::open(&path).unwrap();
     assert_eq!(
-        pure.root().attrs().unwrap().get("root_initial"),
+        test_util_hdf5::attr::attrs_map(pure.root().attrs().unwrap()).get("root_initial"),
         Some(&AttrValue::U32(11))
     );
     assert_eq!(
-        pure.group("sub")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(pure.group("sub").unwrap().attrs().unwrap())
             .get("group_initial"),
         Some(&AttrValue::U32(22))
     );
     let pure_dataset = pure.dataset("data").unwrap();
     assert_eq!(pure_dataset.read::<u32>().unwrap(), DATASET_VALUES);
     assert_eq!(
-        pure_dataset.attrs().unwrap().get("dataset_initial"),
+        test_util_hdf5::attr::attrs_map(pure_dataset.attrs().unwrap()).get("dataset_initial"),
         Some(&AttrValue::U32(33))
     );
     drop(pure_dataset);
@@ -151,25 +148,22 @@ fn libhdf5_reads_and_edits_continued_chunk_zero_group_and_dataset_across_widths_
 
     let pure = File::open(&path).unwrap();
     assert_eq!(
-        pure.root().attrs().unwrap().get("root_added"),
+        test_util_hdf5::attr::attrs_map(pure.root().attrs().unwrap()).get("root_added"),
         Some(&AttrValue::U32(101))
     );
     assert_eq!(
-        pure.group("sub")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(pure.group("sub").unwrap().attrs().unwrap())
             .get("group_added"),
         Some(&AttrValue::U32(202))
     );
     let pure_dataset = pure.dataset("data").unwrap();
     assert_eq!(pure_dataset.read::<u32>().unwrap(), DATASET_VALUES);
     assert_eq!(
-        pure_dataset.attrs().unwrap().get("dataset_initial"),
+        test_util_hdf5::attr::attrs_map(pure_dataset.attrs().unwrap()).get("dataset_initial"),
         Some(&AttrValue::U32(33))
     );
     assert_eq!(
-        pure_dataset.attrs().unwrap().get("dataset_added"),
+        test_util_hdf5::attr::attrs_map(pure_dataset.attrs().unwrap()).get("dataset_added"),
         Some(&AttrValue::U32(303))
     );
     drop(pure_dataset);
@@ -221,11 +215,11 @@ fn libhdf5_reads_and_edits_continued_chunk_zero_with_kept_dataspace_and_creation
     let pure_dataset = pure.dataset("data").unwrap();
     assert_eq!(pure_dataset.read::<u32>().unwrap(), DATASET_VALUES);
     assert_eq!(
-        pure_dataset.attrs().unwrap().get("dataset_initial"),
+        test_util_hdf5::attr::attrs_map(pure_dataset.attrs().unwrap()).get("dataset_initial"),
         Some(&AttrValue::U32(33))
     );
     assert_eq!(
-        pure_dataset.attrs().unwrap().get("dataset_added"),
+        test_util_hdf5::attr::attrs_map(pure_dataset.attrs().unwrap()).get("dataset_added"),
         Some(&AttrValue::U32(404))
     );
     drop(pure_dataset);
@@ -330,11 +324,11 @@ fn libhdf5_reads_and_edits_continued_chunk_zero_after_targeted_switch_range_patc
     let pure_dataset = pure.dataset("data").unwrap();
     assert_eq!(pure_dataset.read::<u32>().unwrap(), DATASET_VALUES);
     assert_eq!(
-        pure_dataset.attrs().unwrap().get("switched"),
+        test_util_hdf5::attr::attrs_map(pure_dataset.attrs().unwrap()).get("switched"),
         Some(&AttrValue::U32(777))
     );
     assert_eq!(
-        pure_dataset.attrs().unwrap().get("after_switch"),
+        test_util_hdf5::attr::attrs_map(pure_dataset.attrs().unwrap()).get("after_switch"),
         Some(&AttrValue::U32(888))
     );
     drop(pure_dataset);

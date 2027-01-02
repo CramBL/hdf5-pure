@@ -141,7 +141,7 @@ fn page_commit_memory_accounts_for_extension_reads(#[case] chunks: usize) {
         [1, 2, 3, 4]
     );
     assert_eq!(
-        file.dataset("keep").unwrap().attrs().unwrap(),
+        test_util_hdf5::attr::attrs_map(file.dataset("keep").unwrap().attrs().unwrap()),
         alloc::collections::BTreeMap::from([("audit".to_owned(), AttrValue::I32(7))]),
     );
     file.close().unwrap();

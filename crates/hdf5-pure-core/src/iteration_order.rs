@@ -2,8 +2,9 @@
 
 /// The traversal order for iterating an HDF5 collection.
 ///
-/// Pass a variant to a collection iteration method, such as `hdf5_pure::Group::links_in_order`,
-/// to select the traversal order. The default is [`Self::Native`].
+/// Pass a variant to a collection iteration method, such as `hdf5_pure::Group::links_in_order` or
+/// `hdf5_pure::Group::attrs_in_order`, to select the traversal order. The default is
+/// [`Self::Native`].
 ///
 /// # Examples
 ///
@@ -16,7 +17,8 @@
 pub enum IterationOrder {
     /// Entry creation order, by ascending creation-order index.
     CreationOrder,
-    /// Lexicographical order by raw entry name bytes.
+    /// Lexicographical order by raw entry name bytes for links, and by decoded name string for
+    /// attributes.
     Name,
     /// Native on-disk storage order.
     #[default]

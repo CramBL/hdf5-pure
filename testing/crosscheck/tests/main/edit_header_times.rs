@@ -174,8 +174,8 @@ fn an_in_place_edit_keeps_a_headers_times_and_phase_change_thresholds() {
     // file that quietly lost its attributes.
     let f = File::open(&p).unwrap();
     for attrs in [
-        f.group("g").unwrap().attrs().unwrap(),
-        f.dataset("d").unwrap().attrs().unwrap(),
+        test_util_hdf5::attr::attrs_map(f.group("g").unwrap().attrs().unwrap()),
+        test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap()),
     ] {
         assert_eq!(attrs.get("added"), Some(&AttrValue::I64(7)));
         assert_eq!(attrs.get("kept"), Some(&AttrValue::I32(1)));
@@ -233,9 +233,9 @@ fn attribute_lifecycles_preserve_timestamps_through_repack() {
             let native = libhdf5::File::open(&destination).unwrap();
             for object in OBJECTS {
                 let attributes = if object == "/g" {
-                    pure.group(object).unwrap().attrs().unwrap()
+                    test_util_hdf5::attr::attrs_map(pure.group(object).unwrap().attrs().unwrap())
                 } else {
-                    pure.dataset(object).unwrap().attrs().unwrap()
+                    test_util_hdf5::attr::attrs_map(pure.dataset(object).unwrap().attrs().unwrap())
                 };
                 let expected: BTreeMap<_, _> = core::iter::once(("kept".into(), AttrValue::I32(1)))
                     .chain((1..count).map(|index| {

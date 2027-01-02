@@ -33,7 +33,7 @@ fn c_writes(write: impl FnOnce(&libhdf5::File)) -> File {
 
 /// Write attributes with the C library, then read them all back with this crate.
 fn c_writes_then_pure_reads(write: impl FnOnce(&libhdf5::File)) -> BTreeMap<String, AttrValue> {
-    c_writes(write).root().attrs().expect("attrs")
+    test_util_hdf5::attr::attrs_map(c_writes(write).root().attrs().expect("attrs"))
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn a_bool_attribute_sits_alongside_the_rest() {
 /// also what makes `true` and `1i8` indistinguishable in the value alone — both
 /// arrive as `AttrValue::I8(1)`, which the last assertion here states rather
 /// than assumes. `H5T_NATIVE_HBOOL`'s `enum[FALSE, TRUE]` over one byte is the
-/// only record of which was written, and `attr_datatypes` is the only way to
+/// only record of which was written, and `Attribute::datatype` is the only way to
 /// read it. This is the shape a consumer matches on to map an h5py `np.bool_`
 /// attribute onto a boolean column.
 #[test]
@@ -109,7 +109,8 @@ fn a_c_written_bool_attribute_keeps_its_enumeration_in_the_datatype_channel() {
             .write_scalar(&1i8)
             .expect("write attribute");
     });
-    let datatypes = file.root().attr_datatypes().expect("attr_datatypes");
+    let datatypes =
+        test_util_hdf5::attr::attr_datatypes_map(file.root().attrs().expect("attr_datatypes"));
 
     let Some(Datatype::Enumeration(datatype)) = datatypes.get("flag") else {
         panic!(
@@ -143,7 +144,7 @@ fn a_c_written_bool_attribute_keeps_its_enumeration_in_the_datatype_channel() {
         "expected a plain 8-bit integer for the i8, got {:?}",
         datatypes.get("count")
     );
-    let values = file.root().attrs().expect("attrs");
+    let values = test_util_hdf5::attr::attrs_map(file.root().attrs().expect("attrs"));
     assert_eq!(
         values.get("flag"),
         values.get("count"),

@@ -619,9 +619,12 @@ fn combined_overwrite_multiple_staged_appends_and_attributes_merge_into_one_head
         series.read::<i32>().unwrap(),
         vec![100, 200, 300, 400, 500, 600, 700, 800, 900]
     );
-    assert_eq!(series.attrs().unwrap()["tag"], AttrValue::I64(2));
     assert_eq!(
-        series.attrs().unwrap()["note"],
+        crate::reader::attrs_map(series.attrs().unwrap())["tag"],
+        AttrValue::I64(2)
+    );
+    assert_eq!(
+        crate::reader::attrs_map(series.attrs().unwrap())["note"],
         AttrValue::String("merged".into())
     );
     assert_eq!(
@@ -944,7 +947,7 @@ fn immediate_append_and_buffered_appender_on_split_chunk_zero_dataspace_update_c
     let ds = reopened.dataset("data").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), expected);
     assert_eq!(
-        ds.attrs().unwrap()["split_pad"],
+        crate::reader::attrs_map(ds.attrs().unwrap())["split_pad"],
         AttrValue::String("x".repeat(320))
     );
     reopened.close().unwrap();
@@ -1465,7 +1468,7 @@ fn staged_append_keeps_mixed_commits_fixed_and_relocates_only_undersized_group()
     let reopened = File::open(&undersized_path).unwrap();
     assert_eq!(reopened.superblock().root_group_address(), old_root);
     assert_eq!(
-        reopened.group("g").unwrap().attrs().unwrap()["k"],
+        crate::reader::attrs_map(reopened.group("g").unwrap().attrs().unwrap())["k"],
         AttrValue::I32(1)
     );
     assert_eq!(

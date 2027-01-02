@@ -237,9 +237,9 @@ fn repack_preserves_multi_collection_vlen_dataset() {
 fn assert_string_attrs(file: &File, expected: &[(&str, String, Vec<String>)]) {
     for (path, name, value) in expected {
         let attrs = match *path {
-            "/" => file.root().attrs().unwrap(),
-            "g" => file.group("g").unwrap().attrs().unwrap(),
-            _ => file.dataset(path).unwrap().attrs().unwrap(),
+            "/" => test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap()),
+            "g" => test_util_hdf5::attr::attrs_map(file.group("g").unwrap().attrs().unwrap()),
+            _ => test_util_hdf5::attr::attrs_map(file.dataset(path).unwrap().attrs().unwrap()),
         };
         match attrs.get(name) {
             Some(hdf5_pure::AttrValue::VarLenStringArray(read)) => {
@@ -353,7 +353,7 @@ fn a_vlen_attribute_past_the_compact_message_size_is_stored_in_a_heap() {
     }
 
     let file = File::open(&path).unwrap();
-    match file.root().attrs().unwrap().get("labels") {
+    match test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap()).get("labels") {
         Some(hdf5_pure::AttrValue::VarLenAsciiCharArray(read)) => assert_eq!(*read, values),
         other => panic!("expected the variable-length attribute back, got {other:?}"),
     }

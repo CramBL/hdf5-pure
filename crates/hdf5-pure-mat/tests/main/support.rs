@@ -10,12 +10,12 @@ pub(crate) fn open_verified(bytes: Vec<u8>) -> File {
 }
 
 pub(crate) fn dataset_class(file: &File, path: &str) -> String {
-    let attrs = file.dataset(path).unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.dataset(path).unwrap().attrs().unwrap());
     string_attr(&attrs, "MATLAB_class")
 }
 
 pub(crate) fn group_class(file: &File, path: &str) -> String {
-    let attrs = file.group(path).unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.group(path).unwrap().attrs().unwrap());
     string_attr(&attrs, "MATLAB_class")
 }
 

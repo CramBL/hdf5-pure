@@ -7,14 +7,7 @@
 //! cargo run --example groups_and_attributes
 //! ```
 
-#![expect(
-    clippy::std_instead_of_alloc,
-    reason = "users copy the examples into programs that use `std`"
-)]
-
-use std::collections::BTreeMap;
-
-use hdf5_pure::{AttrValue, Error, File, FileBuilder};
+use hdf5_pure::{AttrValue, Attrs, Error, File, FileBuilder, IterationOrder};
 
 #[expect(
     clippy::panic_in_result_fn,
@@ -50,14 +43,14 @@ fn main() -> Result<(), Error> {
     // ---- Walk the hierarchy --------------------------------------------
     let root = file.root();
     println!("root attributes:");
-    print_attrs(&root.attrs()?);
+    print_attrs(root.attrs_in_order(IterationOrder::Name)?)?;
 
     let sensors = file.group("sensors")?;
     println!("\n/sensors");
     println!("  child groups:   {:?}", sorted(sensors.groups()?));
     println!("  datasets:       {:?}", sorted(sensors.datasets()?));
     println!("  attributes:");
-    print_attrs_indented(&sensors.attrs()?, "    ");
+    print_attrs_indented(sensors.attrs_in_order(IterationOrder::Name)?, "    ")?;
 
     // Datasets are addressable by full path from the file, or by name from
     // their parent group.
@@ -76,12 +69,14 @@ fn sorted(mut v: Vec<String>) -> Vec<String> {
     v
 }
 
-fn print_attrs(attrs: &BTreeMap<String, AttrValue>) {
-    print_attrs_indented(attrs, "  ");
+fn print_attrs(attrs: Attrs) -> Result<(), Error> {
+    print_attrs_indented(attrs, "  ")
 }
 
-fn print_attrs_indented(attrs: &BTreeMap<String, AttrValue>, indent: &str) {
-    for (name, value) in attrs {
-        println!("{indent}{name} = {value:?}");
+fn print_attrs_indented(attrs: Attrs, indent: &str) -> Result<(), Error> {
+    for attr in attrs {
+        let attr = attr?;
+        println!("{indent}{} = {:?}", attr.name(), attr.value()?);
     }
+    Ok(())
 }

@@ -95,7 +95,7 @@ fn provenance_hashes_final_unfiltered_element_bytes(
             ["alpha", "beta", "gamma"]
         );
     }
-    let attrs = dataset.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap());
     assert_eq!(attrs.len(), if dense { 13 } else { 5 });
     assert_eq!(attrs["note"], AttrValue::VarLenString("preserved".into()));
     assert_eq!(
@@ -343,7 +343,13 @@ fn verify_provenance_ignores_unrelated_damaged_attribute(
     let file = File::from_bytes(image).unwrap();
     let dataset = file.dataset("data").unwrap();
 
-    assert_attribute_error(&dataset.attrs().unwrap_err(), &expected_attrs_error);
+    assert_attribute_error(
+        &dataset
+            .attrs()
+            .and_then(test_util_hdf5::attr::collect_attrs)
+            .unwrap_err(),
+        &expected_attrs_error,
+    );
     assert_eq!(dataset.verify_provenance().unwrap(), VerifyResult::Ok);
 }
 
@@ -356,7 +362,10 @@ fn verify_provenance_returns_no_hash_with_unrelated_undecodable_attribute() {
     let dataset = file.dataset("data").unwrap();
 
     assert_attribute_error(
-        &dataset.attrs().unwrap_err(),
+        &dataset
+            .attrs()
+            .and_then(test_util_hdf5::attr::collect_attrs)
+            .unwrap_err(),
         &Error::AttributeDecode {
             name: "unrelated".into(),
             source: FormatError::VlDataError(
@@ -388,7 +397,10 @@ fn verify_provenance_returns_mismatch_with_unrelated_undecodable_attribute() {
     let dataset = file.dataset("data").unwrap();
 
     assert_attribute_error(
-        &dataset.attrs().unwrap_err(),
+        &dataset
+            .attrs()
+            .and_then(test_util_hdf5::attr::collect_attrs)
+            .unwrap_err(),
         &Error::AttributeDecode {
             name: "unrelated".into(),
             source: FormatError::VlDataError(

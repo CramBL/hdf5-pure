@@ -13,12 +13,18 @@ fn repack_accepts_the_independent_attribute_metadata_control() {
         ("a".into(), AttrValue::F64(71.0)),
         ("b".into(), AttrValue::F64(73.0)),
     ]);
-    assert_eq!(source.root().attrs().unwrap(), expected);
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(source.root().attrs().unwrap()),
+        expected
+    );
     let mut output = Vec::new();
     hdf5_pure::repack_into(&source, &mut output, &RepackOptions::new()).unwrap();
     source.close().unwrap();
     let file = File::from_bytes(output).unwrap();
-    assert_eq!(file.root().attrs().unwrap(), expected);
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap()),
+        expected
+    );
 }
 
 #[rstest]

@@ -49,7 +49,7 @@ fn an_attribute_past_the_managed_object_limit_becomes_a_huge_object() {
     assert_eq!(fractal_heap::huge_object_count(&past), 1);
 
     let file = File::from_bytes(past).unwrap();
-    let attrs = file.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(attrs.len(), 9);
     let big = text(&attrs, "big");
     assert_eq!(big.len(), payload + 1);
@@ -84,7 +84,7 @@ fn one_large_attribute_forces_dense_storage_on_its_own() {
         );
 
         let file = File::from_bytes(bytes).unwrap();
-        let attrs = file.root().attrs().unwrap();
+        let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
         assert_eq!(attrs.len(), others + 1);
         assert_eq!(text(&attrs, "big").len(), 100_000);
     }
@@ -133,7 +133,7 @@ fn the_reported_shape_round_trips_through_huge_storage() {
     assert_eq!(fractal_heap::huge_object_count(&bytes), 9);
 
     let file = File::open(&path).unwrap();
-    let attrs = file.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(attrs.len(), 9);
     for i in 0..9 {
         assert_eq!(text(&attrs, &format!("a{i}")).len(), 100_000);
@@ -173,7 +173,7 @@ fn a_mixed_managed_and_huge_set_round_trips() {
     );
 
     let file = File::from_bytes(bytes).unwrap();
-    let attrs = file.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(attrs.len(), 9);
     for i in 0..6 {
         let s = text(&attrs, &format!("small{i}"));
@@ -245,7 +245,7 @@ fn managed_attributes_span_as_many_blocks_as_they_need() {
         );
 
         let file = File::from_bytes(bytes).unwrap();
-        let attrs = file.root().attrs().unwrap();
+        let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
         assert_eq!(attrs.len(), count);
         for i in 0..count {
             let expected = char::from(b'a' + (i % 26) as u8)
@@ -277,7 +277,7 @@ fn the_attribute_count_has_no_bound_at_the_old_single_leaf_limit() {
             .finish()
             .unwrap_or_else(|e| panic!("{count} attributes should be writable, got {e:?}"));
         let file = File::from_bytes(bytes).unwrap();
-        let attrs = file.root().attrs().unwrap();
+        let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
         assert_eq!(attrs.len(), count);
         // Reading every name back proves the tree's in-order traversal reached
         // every leaf, not just that the count in the header was right.
@@ -324,7 +324,7 @@ fn an_attribute_name_too_long_for_its_length_field_is_refused() {
         }
         builder.create_dataset("x").with_data::<f64>(&[1.0]);
     });
-    let attrs = file.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(attrs.len(), 9);
     assert!(attrs.contains_key(&name));
 }
@@ -419,7 +419,7 @@ fn colliding_name_hashes_are_indexed_in_name_order() {
     );
 
     let file = File::from_bytes(bytes).unwrap();
-    let attrs = file.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(attrs.len(), 10);
     assert_eq!(attrs.get(FIRST), Some(&AttrValue::I64(11)));
     assert_eq!(attrs.get(SECOND), Some(&AttrValue::I64(22)));

@@ -65,9 +65,9 @@ fn replaced_attributes_discard_unresolved_committed_paths(
     }
     assert_eq!(
         [
-            file.root().attrs().unwrap(),
-            file.group("group").unwrap().attrs().unwrap(),
-            file.dataset("data").unwrap().attrs().unwrap(),
+            test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap()),
+            test_util_hdf5::attr::attrs_map(file.group("group").unwrap().attrs().unwrap()),
+            test_util_hdf5::attr::attrs_map(file.dataset("data").unwrap().attrs().unwrap()),
         ],
         [expected.clone(), expected.clone(), expected]
     );

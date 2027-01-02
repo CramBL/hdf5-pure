@@ -238,8 +238,14 @@ fn the_handles_of_a_repeated_group_creation_address_one_creation_after_a_rejecte
         ("first".to_owned(), AttrValue::I64(1)),
         ("repeated".to_owned(), AttrValue::I64(2)),
     ]);
-    assert_eq!(first.attrs().unwrap(), attributes);
-    assert_eq!(repeated.attrs().unwrap(), attributes);
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(first.attrs().unwrap()),
+        attributes
+    );
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(repeated.attrs().unwrap()),
+        attributes
+    );
 }
 
 #[test]
@@ -785,7 +791,7 @@ impl Handle {
         match self {
             Self::Dataset(dataset) => assert_eq!(dataset.read::<i32>().unwrap(), values),
             Self::Group(group) => assert_eq!(
-                group.attrs().unwrap(),
+                test_util_hdf5::attr::attrs_map(group.attrs().unwrap()),
                 BTreeMap::from_iter(label.map(|value| ("label".to_owned(), AttrValue::I32(value))))
             ),
         }

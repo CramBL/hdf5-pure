@@ -352,7 +352,6 @@ mod tests {
 
                     #[cfg(not(miri))]
                     {
-                        use hdf5_pure_core::AttrValue;
                         use hdf5_pure_engine::File;
 
                         #[derive(Serialize)]
@@ -385,10 +384,12 @@ mod tests {
                         assert_eq!(dataset.shape().unwrap(), &shape);
                         assert_eq!(
                             dataset
-                                .attrs()
+                                .attr("MATLAB_class")
                                 .unwrap()
-                                .get("MATLAB_class")
-                                .and_then(AttrValue::as_str),
+                                .unwrap()
+                                .value()
+                                .unwrap()
+                                .as_str(),
                             Some($class),
                         );
                         let expected_bytes: Vec<u8> = expected

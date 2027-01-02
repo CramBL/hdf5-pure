@@ -182,7 +182,9 @@ fn staged_edit_operations_commit_and_read_back() {
     let ds = file.dataset("d").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), vec![9, 9, 9, 9]);
     assert_eq!(
-        ds.attrs().unwrap().get("units").map(|v| format!("{v:?}")),
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())
+            .get("units")
+            .map(|v| format!("{v:?}")),
         Some(format!("{:?}", AttrValue::String("m".into())))
     );
     assert_eq!(

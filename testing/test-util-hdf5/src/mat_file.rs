@@ -59,6 +59,7 @@ pub fn class(file: &File, path: &str) -> Option<String> {
     let attrs = file
         .dataset(path)
         .and_then(|dataset| dataset.attrs())
+        .and_then(crate::attr::collect_supported_attrs)
         .unwrap_or_else(|e| panic!("read the attributes of {path:?}: {e}"));
     class_in(&attrs)
 }
@@ -73,6 +74,7 @@ pub fn group_class(file: &File, path: &str) -> Option<String> {
     let attrs = file
         .group(path)
         .and_then(|group| group.attrs())
+        .and_then(crate::attr::collect_supported_attrs)
         .unwrap_or_else(|e| panic!("read the attributes of {path:?}: {e}"));
     class_in(&attrs)
 }
@@ -279,6 +281,7 @@ fn walk(file: &File, path: &str, found: &mut Vec<Object>) {
         let attrs = file
             .dataset(&dataset_path)
             .and_then(|dataset| dataset.attrs())
+            .and_then(crate::attr::collect_supported_attrs)
             .unwrap_or_else(|e| panic!("read the attributes of {dataset_path:?}: {e}"));
         found.push(Object {
             path: dataset_path,
@@ -294,6 +297,7 @@ fn walk(file: &File, path: &str, found: &mut Vec<Object>) {
         let attrs = file
             .group(&group_path)
             .and_then(|group| group.attrs())
+            .and_then(crate::attr::collect_supported_attrs)
             .unwrap_or_else(|e| panic!("read the attributes of {group_path:?}: {e}"));
         found.push(Object {
             path: group_path.clone(),

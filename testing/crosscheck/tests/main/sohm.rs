@@ -232,7 +232,8 @@ fn assert_reads_back(path: &Path, count: usize) {
             let group = file
                 .group(&format!("g{i}"))
                 .unwrap_or_else(|e| panic!("{label} group g{i}: {e}"));
-            let attrs = group.attrs().expect("read group attributes");
+            let attrs =
+                test_util_hdf5::attr::attrs_map(group.attrs().expect("read group attributes"));
             assert_eq!(
                 attrs.get(SHARED_ATTR),
                 Some(&AttrValue::I64(SHARED_ATTR_VALUE)),
@@ -289,7 +290,7 @@ fn the_streaming_backend_resolves_shared_messages_too() {
     for i in 0..3i32 {
         let group = file.group(&format!("g{i}")).unwrap();
         assert_eq!(
-            group.attrs().unwrap().get(SHARED_ATTR),
+            test_util_hdf5::attr::attrs_map(group.attrs().unwrap()).get(SHARED_ATTR),
             Some(&AttrValue::I64(SHARED_ATTR_VALUE))
         );
         let dataset = file.dataset(&format!("d{i}")).unwrap();
@@ -607,10 +608,7 @@ fn dense_shared_attribute_records_read_from_the_shared_heap(
     }
     let file = backend.open(&path).unwrap();
     assert_eq!(
-        file.group("g")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(file.group("g").unwrap().attrs().unwrap())
             .into_iter()
             .collect::<BTreeMap<_, _>>(),
         expected
@@ -858,10 +856,7 @@ fn assert_shared_committed_messages(file: &File) {
         ])
         .collect();
     assert_eq!(
-        file.group("g0")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(file.group("g0").unwrap().attrs().unwrap())
             .into_iter()
             .collect::<BTreeMap<_, _>>(),
         expected

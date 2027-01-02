@@ -143,8 +143,8 @@ let ds = file.dataset("temperature").unwrap();
 println!("shape: {:?}", ds.shape().unwrap());    // [3]
 println!("data:  {:?}", ds.read::<f64>().unwrap());  // [22.5, 23.1, 21.8]
 
-let attrs = file.root().attrs().unwrap();
-println!("version: {:?}", attrs.get("version"));  // Some(I64(2))
+let version = file.root().attr("version").unwrap().unwrap().value().unwrap();
+println!("version: {version:?}");  // I64(2)
 ```
 
 ### Generic over the element type

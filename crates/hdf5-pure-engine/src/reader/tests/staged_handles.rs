@@ -10,12 +10,12 @@ use crate::reader::session_observer;
 use crate::reader::test_util as reader_test_util;
 
 #[rstest]
-#[case::file_dataset(|file: &File| file.dataset("dataset")?.attrs())]
-#[case::file_group(|file: &File| file.group("group")?.attrs())]
-#[case::group_dataset(|file: &File| file.root().dataset("dataset")?.attrs())]
-#[case::group_group(|file: &File| file.root().group("group")?.attrs())]
-#[case::iter_datasets(|file: &File| file.root().iter_datasets()?.next().unwrap().1.attrs())]
-#[case::iter_groups(|file: &File| file.root().iter_groups()?.next().unwrap().1.attrs())]
+#[case::file_dataset(|file: &File| collect_attrs(file.dataset("dataset")?.attrs()?))]
+#[case::file_group(|file: &File| collect_attrs(file.group("group")?.attrs()?))]
+#[case::group_dataset(|file: &File| collect_attrs(file.root().dataset("dataset")?.attrs()?))]
+#[case::group_group(|file: &File| collect_attrs(file.root().group("group")?.attrs()?))]
+#[case::iter_datasets(|file: &File| collect_attrs(file.root().iter_datasets()?.next().unwrap().1.attrs()?))]
+#[case::iter_groups(|file: &File| collect_attrs(file.root().iter_groups()?.next().unwrap().1.attrs()?))]
 fn a_handle_opened_onto_a_staged_object_reads_it_after_a_commit(
     #[case] read: fn(&File) -> Result<BTreeMap<String, AttrValue>, Error>,
 ) {
@@ -38,8 +38,8 @@ fn a_handle_opened_onto_a_staged_object_reads_it_after_a_commit(
 }
 
 #[rstest]
-#[case::dataset(|file: &File| create_dataset(file).attrs())]
-#[case::group(|file: &File| create_group(file).attrs())]
+#[case::dataset(|file: &File| collect_attrs(create_dataset(file).attrs()?))]
+#[case::group(|file: &File| collect_attrs(create_group(file).attrs()?))]
 fn a_handle_returned_by_a_creation_reads_the_object_after_a_commit(
     #[case] read: fn(&File) -> Result<BTreeMap<String, AttrValue>, Error>,
 ) {

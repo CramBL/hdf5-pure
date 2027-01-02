@@ -60,24 +60,24 @@ use crate::fallible_alloc;
 ///
 /// # Reading attributes back
 ///
-/// Reading attributes yields the same enum, a `BTreeMap<String, AttrValue>` from
-/// `Dataset::attrs`. What the reader normalizes is the layout inside a value's
-/// width: every numeric variant is little-endian at its full precision and, for a float, in IEEE
-/// 754 layout, so a big-endian attribute reads correctly and would be rewritten in this crate's own
-/// layout. An integer width with no Rust integer of its own, 3 bytes say, comes back as
-/// [`I64`](Self::I64) / [`U64`](Self::U64). An enumeration attribute decodes through its integer
-/// base type, the same view the numeric readers take of an enum dataset, so its codes arrive and
-/// its member names do not, which is how an h5py `np.bool_` attribute, stored as `enum[FALSE,
-/// TRUE]`, reads back as `0` or `1`. `repack` does not go through `AttrValue`,
-/// so an attribute keeps whatever encoding it had when copied.
+/// Decoding an attribute through `Attribute::value` yields the same enum. What the reader
+/// normalizes is the layout inside a value's width: every numeric variant is little-endian at its
+/// full precision and, for a float, in IEEE 754 layout, so a big-endian attribute reads correctly
+/// and would be rewritten in this crate's own layout. An integer width with no Rust integer of its
+/// own, 3 bytes say, comes back as [`I64`](Self::I64) / [`U64`](Self::U64). An enumeration
+/// attribute decodes through its integer base type, the same view the numeric readers take of an
+/// enum dataset, so its codes arrive and its member names do not, which is how an h5py `np.bool_`
+/// attribute, stored as `enum[FALSE, TRUE]`, reads back as `0` or `1`. `repack` does not go
+/// through `AttrValue`, so an attribute keeps whatever encoding it had when copied.
 ///
-/// `Dataset::attr_datatypes` reports what that normalization drops: the
-/// [`Datatype`](crate::Datatype) of every attribute, including the ones `Dataset::attrs` omits for
-/// having no `AttrValue` at all. It reports for an attribute what `Dataset::datatype` reports for
-/// a dataset, and it is what identifies a `np.bool_` attribute as boolean, where `AttrValue` gives
-/// an ordinary one-byte integer. As `Dataset::datatype` does, it resolves a committed (shared)
-/// datatype to the type it refers to, though neither reports that type's name, and neither
-/// accessor exposes an attribute's rank.
+/// `Attribute::datatype` reports what that normalization drops: the
+/// [`Datatype`](crate::Datatype) of every attribute yielded by `Group::attrs`, `Dataset::attrs`,
+/// `Group::attr`, or `Dataset::attr`, including attributes whose datatypes have no `AttrValue`
+/// representation. It reports for an attribute what `Dataset::datatype` reports for a dataset, and
+/// it is what identifies a `np.bool_` attribute as boolean, where `AttrValue` gives an ordinary
+/// one-byte integer. As `Dataset::datatype` does, it resolves a committed (shared) datatype to the
+/// type it refers to, though neither reports that type's name. `Attribute::dataspace` exposes the
+/// attribute's [`Dataspace`](crate::Dataspace) and rank.
 ///
 /// # Examples
 ///

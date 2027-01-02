@@ -123,7 +123,7 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder, state: State) {
             BTreeMap::from([("probe".to_owned(), AttrValue::I32(9))])
         }
     };
-    assert_eq!(root.attrs().unwrap(), expected);
+    assert_eq!(crate::attr::attrs_map(root.attrs().unwrap()), expected);
     let info = file.file_space_info().unwrap().unwrap();
     assert_eq!(info.strategy(), FileSpaceStrategy::Page);
     assert!(info.persist());
@@ -151,11 +151,11 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder, state: State) {
         }
     ));
     assert_eq!(
-        dataset.attrs().unwrap(),
+        crate::attr::attrs_map(dataset.attrs().unwrap()),
         BTreeMap::from([("big_attr".to_owned(), AttrValue::I64Array(vec![7; 512]))])
     );
     assert_eq!(
-        dataset.attr_datatypes().unwrap(),
+        crate::attr::attr_datatypes_map(dataset.attrs().unwrap()),
         BTreeMap::from([(
             "big_attr".to_owned(),
             Datatype::FixedPoint(FixedPointType::new(8, order, true, 0, 64).unwrap())

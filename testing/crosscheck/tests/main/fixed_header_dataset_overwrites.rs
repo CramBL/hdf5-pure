@@ -523,9 +523,12 @@ fn libhdf5_reads_combined_hard_link_overwrites_and_unchanged_object_and_region_r
         panic!("expected dataset reference, got {:?}", objects[1]);
     };
     assert_eq!(ds_shared.read::<i32>().unwrap(), shared_final);
-    assert_eq!(ds_shared.attrs().unwrap()["from_a"], AttrValue::I64(1));
     assert_eq!(
-        ds_shared.attrs().unwrap()["from_b"],
+        test_util_hdf5::attr::attrs_map(ds_shared.attrs().unwrap())["from_a"],
+        AttrValue::I64(1)
+    );
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(ds_shared.attrs().unwrap())["from_b"],
         AttrValue::String("x".repeat(320))
     );
     drop(objects);

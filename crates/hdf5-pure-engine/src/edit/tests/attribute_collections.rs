@@ -75,10 +75,13 @@ fn attribute_retirement_preserves_shared_and_unresolved_collections(#[case] surv
     let file = File::open(&path).unwrap();
     let target = file.dataset("target").unwrap();
     assert_eq!(target.read::<i32>().unwrap(), [23]);
-    assert_eq!(target.attrs().unwrap()["changed"], AttrValue::I64(19));
+    assert_eq!(
+        crate::reader::attrs_map(target.attrs().unwrap())["changed"],
+        AttrValue::I64(19)
+    );
     if matches!(survivor, Survivor::Attribute) {
         assert_eq!(
-            target.attrs().unwrap()["kept"],
+            crate::reader::attrs_map(target.attrs().unwrap())["kept"],
             AttrValue::VarLenAsciiString("before".into())
         );
     }
@@ -156,7 +159,7 @@ fn incomplete_attribute_liveness_preserves_exclusive_dataset_overwrite_retiremen
         ["second"]
     );
     assert_eq!(
-        file.group("owner").unwrap().attrs().unwrap()["changed"],
+        crate::reader::attrs_map(file.group("owner").unwrap().attrs().unwrap())["changed"],
         AttrValue::I64(19)
     );
 }

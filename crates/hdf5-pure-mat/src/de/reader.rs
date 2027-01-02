@@ -15,7 +15,7 @@ use std::path::Path;
 use hdf5_pure_core::{
     AttrValue, Datatype, FormatError, NumericKind, ReferenceKind, VariableLengthType,
 };
-use hdf5_pure_engine::{Dataset, File, Group, Object};
+use hdf5_pure_engine::{Dataset, Error as Hdf5Error, File, Group, Object};
 #[cfg(feature = "fs")]
 use hdf5_pure_fs::__private::{self as file_io, FileError, LockMode};
 use serde::de::DeserializeOwned;
@@ -204,11 +204,7 @@ fn is_struct_array(group: &Group) -> Result<bool, MatError> {
         ) {
             return Ok(false);
         }
-        if ds
-            .attrs()
-            .map_err(MatError::Hdf5)?
-            .contains_key("MATLAB_class")
-        {
+        if ds.attr("MATLAB_class").map_err(MatError::Hdf5)?.is_some() {
             return Ok(false);
         }
     }
@@ -403,9 +399,10 @@ fn enum_indices_to_usize(value: &MatValue) -> Result<Vec<usize>, MatError> {
 }
 
 fn enum_class_from_attr(group: &Group) -> Option<String> {
-    let attrs = group.attrs().ok()?;
-    let class = mcos_reader::raw_matlab_class(&attrs)?;
-    (class != "struct").then_some(class)
+    let attr = group.attr("MATLAB_class").ok()??;
+    let value = attr.value().ok()?;
+    let class = value.as_str()?;
+    (class != "struct").then(|| String::from(class))
 }
 
 fn read_dataset(
@@ -417,7 +414,7 @@ fn read_dataset(
     if depth > MAX_NESTING_DEPTH {
         return Err(MatError::Format(FormatError::NestingDepthExceeded));
     }
-    let attrs = ds.attrs().map_err(MatError::Hdf5)?;
+    let attrs = read_dataset_attrs(ds)?;
 
     if let Some(decode) = mcos_reader::matlab_object_decode(&attrs) {
         return decode_opaque(ds, &attrs, decode, mcos, depth);
@@ -498,6 +495,21 @@ fn read_dataset(
         ))),
         MatClass::Cell => read_cell(ds, mcos, in_heap, depth),
     }
+}
+
+fn read_dataset_attrs(ds: &Dataset) -> Result<BTreeMap<String, AttrValue>, MatError> {
+    let mut attrs = BTreeMap::new();
+    for attr in ds.attrs().map_err(MatError::Hdf5)? {
+        let attr = attr.map_err(MatError::Hdf5)?;
+        match attr.value() {
+            Ok(value) => {
+                attrs.insert(String::from(attr.name()), value);
+            }
+            Err(Hdf5Error::AttributeDatatypeUnsupported { .. }) => {}
+            Err(error) => return Err(MatError::Hdf5(error)),
+        }
+    }
+    Ok(attrs)
 }
 
 fn read_cell(

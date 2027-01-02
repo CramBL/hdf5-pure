@@ -161,7 +161,7 @@ fn native_complex_editing_applies_ceilings_to_copies(
         );
         assert_eq!(copied.read_raw().unwrap(), Component::F32Le.values());
         assert_eq!(
-            copied.attr_datatypes().unwrap(),
+            test_util_hdf5::attr::attr_datatypes_map(copied.attrs().unwrap()),
             [("values".into(), datatype(Component::F32Le, container))].into()
         );
         drop(copied);
@@ -234,15 +234,27 @@ fn native_complex_public_inspection_preserves_type_and_extent(
         dataset.read_raw_rows(0..1).unwrap()
     );
     assert_eq!(
-        dataset.attr_datatypes().unwrap(),
+        test_util_hdf5::attr::attr_datatypes_map(dataset.attrs().unwrap()),
         [("values".into(), expected.clone())].into()
     );
     assert_eq!(
-        file.root().attr_datatypes().unwrap(),
-        [("values".into(), expected)].into()
+        test_util_hdf5::attr::attr_datatypes_map(file.root().attrs().unwrap()),
+        [("values".into(), expected.clone())].into()
     );
-    assert!(dataset.attrs().unwrap().is_empty());
-    assert!(file.root().attrs().unwrap().is_empty());
+    for attr in [
+        dataset.attrs().unwrap().next().unwrap().unwrap(),
+        file.root().attrs().unwrap().next().unwrap().unwrap(),
+    ] {
+        assert_eq!(attr.name(), "values");
+        assert_eq!(attr.datatype(), &expected);
+        assert_eq!(attr.raw_data(), component.values().as_slice());
+        let err = attr.value().unwrap_err();
+        let Error::AttributeDatatypeUnsupported { name, datatype } = &err else {
+            panic!("expected AttributeDatatypeUnsupported, got {err:?}");
+        };
+        assert_eq!(name, "values");
+        assert_eq!(datatype, &expected);
+    }
     drop(dataset);
     file.close().unwrap();
 }
@@ -346,11 +358,11 @@ fn native_complex_edits_preserve_datatypes_and_attributes(
     assert_eq!(dataset.datatype().unwrap(), expected);
     assert_eq!(dataset.read_raw().unwrap(), replacement);
     assert_eq!(
-        dataset.attrs().unwrap(),
+        test_util_hdf5::attr::supported_attrs_map(dataset.attrs().unwrap()),
         [("label".into(), AttrValue::I32(7))].into()
     );
     assert_eq!(
-        file.root().attrs().unwrap(),
+        test_util_hdf5::attr::supported_attrs_map(file.root().attrs().unwrap()),
         [("label".into(), AttrValue::I32(8))].into()
     );
     assert_attribute_bytes(&file, &image, &expected, &component.values());

@@ -80,7 +80,7 @@ pub fn assert_tree_state(file: &File, expected: &TreeState) {
         );
 
         assert_eq!(
-            group.attrs().unwrap(),
+            crate::attr::attrs_map(group.attrs().unwrap()),
             expected_group.attrs,
             "attributes of group {path:?}"
         );
@@ -195,7 +195,7 @@ fn assert_dataset_state(file: &File, path: &str, expected: &DatasetState) {
         }
     }
     assert_eq!(
-        dataset.attrs().unwrap(),
+        crate::attr::attrs_map(dataset.attrs().unwrap()),
         expected.attrs,
         "attributes of dataset {path:?}"
     );

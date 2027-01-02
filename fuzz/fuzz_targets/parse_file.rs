@@ -5,6 +5,7 @@ use libfuzzer_sys::fuzz_target;
 
 const MAX_GROUP_DEPTH: usize = 3;
 const MAX_CHILDREN_PER_GROUP: usize = 16;
+const MAX_ATTRIBUTES_PER_OBJECT: usize = 64;
 const MAX_READ_ELEMENTS: u64 = 64;
 /// Upper bound on the bytes a single exercised read may materialize. The element
 /// count alone does not bound the allocation: a crafted datatype can declare a
@@ -23,7 +24,7 @@ fuzz_target!(|data: &[u8]| {
 });
 
 fn exercise_group(file: &File, group: &Group, path: &str, depth: usize) {
-    group.attrs().ok();
+    exercise_attrs(group.attrs());
 
     if let Ok(datasets) = group.datasets() {
         for name in datasets.iter().take(MAX_CHILDREN_PER_GROUP) {
@@ -55,7 +56,7 @@ fn exercise_group(file: &File, group: &Group, path: &str, depth: usize) {
 fn exercise_dataset(dataset: &Dataset) {
     let shape = dataset.shape();
     let datatype = dataset.datatype();
-    dataset.attrs().ok();
+    exercise_attrs(dataset.attrs());
     std::hint::black_box(dataset.chunk_cache_stats());
 
     let Ok(shape) = shape else {
@@ -121,6 +122,16 @@ fn exercise_dataset(dataset: &Dataset) {
         }
     } else if matches!(datatype, Datatype::String(_)) {
         dataset.read_string().ok();
+    }
+}
+
+fn exercise_attrs(attrs: Result<hdf5_pure::Attrs, hdf5_pure::Error>) {
+    if let Ok(attrs) = attrs {
+        for attr in attrs.take(MAX_ATTRIBUTES_PER_OBJECT) {
+            if let Ok(attr) = attr {
+                attr.value().ok();
+            }
+        }
     }
 }
 

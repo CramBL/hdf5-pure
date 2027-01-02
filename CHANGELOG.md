@@ -11,6 +11,9 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Breaking changes
 
+- `Group::attrs` and the matching dataset method replace `BTreeMap` with a lazy `Attrs`
+  iterator, and `attr_datatypes` is removed
+  ([#1850](https://github.com/hdf5-pure/hdf5-pure/pull/1850)).
 - `Attribute::value` rejects earlier variable-length string attribute handles with elements using
   `Error::StaleHandle` after a commit or a committing `File::close_weak`
   ([#1849](https://github.com/hdf5-pure/hdf5-pure/pull/1849)).
@@ -30,6 +33,8 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Added
 
+- `Group::attrs_in_order` and the matching dataset method iterate attributes in a selected
+  `IterationOrder` ([#1850](https://github.com/hdf5-pure/hdf5-pure/pull/1850)).
 - `Attribute::raw_data` and the matching name and creation-order accessors inspect an opened
   attribute's stored bytes, name, and creation-order index
   ([#1849](https://github.com/hdf5-pure/hdf5-pure/pull/1849)).

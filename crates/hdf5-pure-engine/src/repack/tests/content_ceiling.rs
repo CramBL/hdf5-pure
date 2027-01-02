@@ -94,9 +94,13 @@ fn native_complex_attribute_repack_honors_explicit_content_ceilings(
         crate::repack(&source, &destination, &options).unwrap();
         let file = File::open(&destination).unwrap();
         let datatypes = match owner {
-            AttributeOwner::Dataset => file.dataset("data").unwrap().attr_datatypes().unwrap(),
-            AttributeOwner::Group => file.group("group").unwrap().attr_datatypes().unwrap(),
-            AttributeOwner::Root => file.root().attr_datatypes().unwrap(),
+            AttributeOwner::Dataset => {
+                crate::reader::attr_datatypes_map(file.dataset("data").unwrap().attrs().unwrap())
+            }
+            AttributeOwner::Group => {
+                crate::reader::attr_datatypes_map(file.group("group").unwrap().attrs().unwrap())
+            }
+            AttributeOwner::Root => crate::reader::attr_datatypes_map(file.root().attrs().unwrap()),
         };
         assert_eq!(datatypes.get("complex"), Some(&datatype));
         assert_eq!(datatypes.len(), if dense { 11 } else { 1 });

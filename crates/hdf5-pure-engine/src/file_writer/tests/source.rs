@@ -98,7 +98,7 @@ fn empty_index_source_output_reads_back_datasets_and_extensible_arrays(
             assert_eq!(dataset.read::<i32>().unwrap(), Vec::<i32>::new());
             assert_eq!(dataset.chunks().unwrap(), []);
             assert_eq!(
-                dataset.attrs().unwrap()["index"],
+                crate::reader::attrs_map(dataset.attrs().unwrap())["index"],
                 AttrValue::I32(i32::try_from(index).unwrap())
             );
             let layout = dataset.parsed_data_layout().unwrap();
@@ -150,7 +150,7 @@ fn dense_attribute_source_output_reads_back_all_groups_and_attributes(#[case] co
         let group = file.group(&format!("g{index:04}")).unwrap();
         assert_eq!(group.datasets().unwrap(), Vec::<String>::new());
         assert_eq!(group.groups().unwrap(), Vec::<String>::new());
-        let attributes = group.attrs().unwrap();
+        let attributes = crate::reader::attrs_map(group.attrs().unwrap());
         assert_eq!(attributes.len(), 9);
         for attribute in 0..9 {
             assert_eq!(

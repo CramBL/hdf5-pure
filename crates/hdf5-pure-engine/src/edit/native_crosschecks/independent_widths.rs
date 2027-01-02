@@ -175,9 +175,7 @@ fn dense_metadata_copies_and_heaps_preserve_native_values_and_widths(
         )])
         .collect::<BTreeMap<_, _>>();
     assert_eq!(
-        group
-            .attrs()
-            .unwrap()
+        crate::reader::attrs_map(group.attrs().unwrap())
             .into_iter()
             .collect::<BTreeMap<_, _>>(),
         expected
@@ -248,9 +246,7 @@ fn dense_metadata_copies_and_heaps_preserve_native_values_and_widths(
     assert_dense(&file, false);
     assert_eq!(group.datasets().unwrap(), ["child_0"]);
     assert_eq!(
-        group
-            .attrs()
-            .unwrap()
+        crate::reader::attrs_map(group.attrs().unwrap())
             .into_iter()
             .collect::<BTreeMap<_, _>>(),
         BTreeMap::from([("number_0".into(), AttrValue::U32(0))])
@@ -595,11 +591,7 @@ fn failed_narrow_commits_keep_the_published_root_and_live_values(
     datasets.sort();
     assert_eq!(datasets, ["series", "shared", "shared_alias"]);
     assert_eq!(
-        reopened
-            .group("g")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        crate::reader::attrs_map(reopened.group("g").unwrap().attrs().unwrap())
             .into_iter()
             .collect::<BTreeMap<_, _>>(),
         BTreeMap::from([("counter".into(), AttrValue::U32(0))])

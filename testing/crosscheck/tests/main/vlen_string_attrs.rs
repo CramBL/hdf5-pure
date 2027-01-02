@@ -166,8 +166,16 @@ fn the_c_library_reads_every_variant_as_a_variable_length_string() {
     assert_c_reads_the_cases(&d, "dataset");
 
     let f = File::open(&path).unwrap();
-    assert_pure_reads_the_cases(&f.root().attrs().unwrap(), 0, "root group");
-    assert_pure_reads_the_cases(&f.dataset("d").unwrap().attrs().unwrap(), 0, "dataset");
+    assert_pure_reads_the_cases(
+        &test_util_hdf5::attr::attrs_map(f.root().attrs().unwrap()),
+        0,
+        "root group",
+    );
+    assert_pure_reads_the_cases(
+        &test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap()),
+        0,
+        "dataset",
+    );
 }
 
 /// The strings of every variable-length attribute share the file's global heap
@@ -243,7 +251,7 @@ fn the_matlab_shape_keeps_its_own_datatype() {
     );
 
     let f = File::open(&path).unwrap();
-    let attrs = f.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.root().attrs().unwrap());
     assert_eq!(
         attrs.get("matlab"),
         Some(&AttrValue::VarLenAsciiCharArray(words.clone()))
@@ -272,7 +280,7 @@ fn an_empty_variable_length_string_round_trips() {
     b.write(&path).unwrap();
 
     let f = File::open(&path).unwrap();
-    let attrs = f.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.root().attrs().unwrap());
     assert_eq!(
         attrs.get("empty"),
         Some(&AttrValue::VarLenString(String::new()))
@@ -321,7 +329,7 @@ fn an_edit_session_writes_the_standard_datatype() {
 
     let f = File::open(&path).unwrap();
     assert_pure_reads_the_cases(
-        &f.dataset("d").unwrap().attrs().unwrap(),
+        &test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap()),
         0,
         "edited dataset",
     );
@@ -378,7 +386,7 @@ fn a_dense_rebuild_keeps_the_standard_datatype() {
 
     let f = File::open(&path).unwrap();
     assert_pure_reads_the_cases(
-        &f.dataset("d").unwrap().attrs().unwrap(),
+        &test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap()),
         8,
         "dense dataset",
     );
@@ -422,9 +430,13 @@ fn repack_keeps_the_standard_datatype() {
     hdf5_pure::repack(&src, &dst, &hdf5_pure::RepackOptions::default()).unwrap();
 
     let f = File::open(&dst).unwrap();
-    assert_pure_reads_the_cases(&f.root().attrs().unwrap(), 0, "repacked root");
     assert_pure_reads_the_cases(
-        &f.dataset("d").unwrap().attrs().unwrap(),
+        &test_util_hdf5::attr::attrs_map(f.root().attrs().unwrap()),
+        0,
+        "repacked root",
+    );
+    assert_pure_reads_the_cases(
+        &test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap()),
         0,
         "repacked dataset",
     );
@@ -492,7 +504,7 @@ fn a_committed_datatype_attribute_stages_its_heap() {
     b.write(&path).unwrap();
 
     let f = File::open(&path).unwrap();
-    let attrs = f.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.root().attrs().unwrap());
     assert_eq!(
         attrs.get("units"),
         Some(&AttrValue::VarLenString("m/s".into())),

@@ -47,7 +47,7 @@ fn from_bytes_and_from_source_read_groups_datasets_typed_elements_and_attributes
     assert_eq!(root.groups().unwrap(), vec!["sensors"]);
     assert_eq!(root.datasets().unwrap(), vec!["tags", "chunks"]);
     assert_eq!(
-        root.attrs().unwrap(),
+        super::attrs_map(root.attrs().unwrap()),
         BTreeMap::from([
             (
                 String::from("title"),
@@ -59,7 +59,7 @@ fn from_bytes_and_from_source_read_groups_datasets_typed_elements_and_attributes
 
     let sensors = file.group("sensors").unwrap();
     assert_eq!(
-        sensors.attrs().unwrap(),
+        super::attrs_map(sensors.attrs().unwrap()),
         BTreeMap::from([(String::from("count"), AttrValue::I32(2))])
     );
 
@@ -67,7 +67,7 @@ fn from_bytes_and_from_source_read_groups_datasets_typed_elements_and_attributes
     assert_eq!(readings.read::<f64>().unwrap(), vec![1.5, 2.5, 3.5]);
     assert_eq!(readings.fill_value::<f64>().unwrap(), Some(-1.0));
     assert_eq!(
-        readings.attrs().unwrap(),
+        super::attrs_map(readings.attrs().unwrap()),
         BTreeMap::from([(String::from("unit"), AttrValue::String(String::from("m/s")))])
     );
 

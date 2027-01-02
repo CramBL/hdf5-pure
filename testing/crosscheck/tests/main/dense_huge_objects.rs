@@ -183,7 +183,7 @@ fn reads_dense_attributes_stored_as_huge_objects() {
     let ds = f.dataset("data").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), vec![7]);
 
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(attrs.len(), 30, "all dense attributes resolved");
     for (name, value) in &attrs {
         // Name is "a{i}_yyyy..."; the value written was `i`.

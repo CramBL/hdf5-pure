@@ -307,7 +307,7 @@ fn libhdf5_earliest_symbol_table_conversions_stay_fixed_and_libhdf5_reads_and_ed
         [777, 888]
     );
     assert_eq!(
-        pure.group("group_by_libhdf5").unwrap().attrs().unwrap()["c_attr"],
+        test_util_hdf5::attr::attrs_map(pure.group("group_by_libhdf5").unwrap().attrs().unwrap())["c_attr"],
         AttrValue::I32(55)
     );
     assert_eq!(
@@ -318,7 +318,7 @@ fn libhdf5_earliest_symbol_table_conversions_stay_fixed_and_libhdf5_reads_and_ed
         [123, 456]
     );
     assert_eq!(
-        pure.group("nested").unwrap().attrs().unwrap()["nested_added_attr"],
+        test_util_hdf5::attr::attrs_map(pure.group("nested").unwrap().attrs().unwrap())["nested_added_attr"],
         AttrValue::String("converted".into())
     );
     pure.close().unwrap();

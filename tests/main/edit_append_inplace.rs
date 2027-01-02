@@ -408,7 +408,7 @@ fn interleave_append_stage_commit_append() {
     );
 
     let f = File::open(&p).unwrap();
-    let attrs = f.group("run2").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.group("run2").unwrap().attrs().unwrap());
     assert_eq!(attrs.get("count"), Some(&AttrValue::I64(7)));
     test_util_hdf5::assertion::path_not_found(f.dataset("doomed").unwrap_err(), "doomed");
 }

@@ -133,11 +133,13 @@ fn a_libhdf5_attribute_remains_readable_before_an_implied_free_tail(
     assert_eq!(found, objects[0]);
     assert_eq!(lookup.parse_range(), None);
     assert_eq!(
-        hdf5_pure::File::from_bytes(image_bytes)
-            .unwrap()
-            .root()
-            .attrs()
-            .unwrap(),
+        test_util_hdf5::attr::attrs_map(
+            hdf5_pure::File::from_bytes(image_bytes)
+                .unwrap()
+                .root()
+                .attrs()
+                .unwrap()
+        ),
         BTreeMap::from([(
             "tail".to_owned(),
             hdf5_pure::AttrValue::VarLenString(payload)

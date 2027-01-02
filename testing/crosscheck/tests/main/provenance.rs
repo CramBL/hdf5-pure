@@ -58,7 +58,7 @@ fn c_reads_values_and_final_provenance(
     let rust = File::open(&path).unwrap();
     let dataset = rust.dataset("data").unwrap();
     assert_eq!(dataset.verify_provenance().unwrap(), VerifyResult::Ok);
-    let attrs = dataset.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap());
     let AttrValue::String(hash) = &attrs["_provenance_sha256"] else {
         panic!(
             "expected a string digest, got {:?}",
@@ -280,7 +280,7 @@ fn staged_dense_attributes_finalize_provenance_after_appends(
     let dataset = rust.dataset("data").unwrap();
     assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3, 4]);
     assert_eq!(dataset.verify_provenance().unwrap(), VerifyResult::Ok);
-    let attrs = dataset.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap());
     assert_eq!(attrs.len(), 12);
     assert_eq!(attrs["note"], AttrValue::VarLenString("staged".into()));
     let AttrValue::String(hash) = &attrs["_provenance_sha256"] else {

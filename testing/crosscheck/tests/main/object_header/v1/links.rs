@@ -172,7 +172,7 @@ fn a_sibling_edit_preserves_the_link_messages_of_a_version_1_header(
     }
     assert_eq!(file.dataset("g/added").unwrap().read::<i32>().unwrap(), [3]);
     assert_eq!(
-        file.group("g").unwrap().attrs().unwrap()["units"],
+        test_util_hdf5::attr::attrs_map(file.group("g").unwrap().attrs().unwrap())["units"],
         AttrValue::I32(7)
     );
     let error = file.dataset("g/external").unwrap_err();

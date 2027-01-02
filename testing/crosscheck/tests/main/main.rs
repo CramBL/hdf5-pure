@@ -18,6 +18,7 @@ mod attr_width;
 mod attribute_access;
 mod attribute_names;
 mod attribute_replacement;
+mod attrs_iteration;
 mod bounded_append;
 mod buffered_append;
 mod c_absence_predicate;

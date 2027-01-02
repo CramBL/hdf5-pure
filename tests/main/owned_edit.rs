@@ -58,7 +58,7 @@ fn set_and_remove_attr() {
             .unwrap();
     }
     file.commit().unwrap();
-    let attrs = file.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(attrs.get("count"), Some(&AttrValue::I64(42)));
     assert_eq!(attrs.get("unit"), Some(&AttrValue::String("m/s".into())));
 
@@ -68,11 +68,7 @@ fn set_and_remove_attr() {
     }
     file.commit().unwrap();
     assert!(
-        !file
-            .dataset("d")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        !test_util_hdf5::attr::attrs_map(file.dataset("d").unwrap().attrs().unwrap())
             .contains_key("count")
     );
 }

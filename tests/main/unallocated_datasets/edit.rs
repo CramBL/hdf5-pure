@@ -60,7 +60,7 @@ fn edited_schemas_read_fill_without_element_storage(
         vec![expected_fill; shape.iter().product::<u64>() as usize]
     );
     assert_eq!(
-        dataset.attrs().unwrap()["units"],
+        test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap())["units"],
         AttrValue::String("counts".into())
     );
     if chunked {

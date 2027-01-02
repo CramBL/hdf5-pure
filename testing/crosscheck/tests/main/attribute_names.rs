@@ -108,9 +108,9 @@ fn attribute_name_punctuation_whitespace_and_maximum_length_round_trip(
         .collect();
     assert_eq!(
         [
-            file.root().attrs().unwrap(),
-            file.group("group").unwrap().attrs().unwrap(),
-            file.dataset("data").unwrap().attrs().unwrap()
+            test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap()),
+            test_util_hdf5::attr::attrs_map(file.group("group").unwrap().attrs().unwrap()),
+            test_util_hdf5::attr::attrs_map(file.dataset("data").unwrap().attrs().unwrap())
         ],
         [expected.clone(), expected.clone(), expected]
     );
@@ -230,9 +230,9 @@ fn staged_attribute_names_declare_encoding_independently_of_value_type(
     }
     let file = File::open(&path).unwrap();
     for attributes in [
-        file.root().attrs().unwrap(),
-        file.group("group").unwrap().attrs().unwrap(),
-        file.dataset("data").unwrap().attrs().unwrap(),
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap()),
+        test_util_hdf5::attr::attrs_map(file.group("group").unwrap().attrs().unwrap()),
+        test_util_hdf5::attr::attrs_map(file.dataset("data").unwrap().attrs().unwrap()),
     ] {
         assert_eq!(attributes.get(name), Some(&value));
     }

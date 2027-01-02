@@ -201,17 +201,23 @@ fn libhdf5_reads_multi_hard_link_attribute_edits_staged_through_distinct_paths_i
     let pure = File::open(&path).unwrap();
     for ds_name in ["ds_a", "ds_b"] {
         let ds = pure.dataset(ds_name).unwrap();
-        assert_eq!(ds.attrs().unwrap()["shared"], AttrValue::I64(2));
         assert_eq!(
-            ds.attrs().unwrap()["extra"],
+            test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())["shared"],
+            AttrValue::I64(2)
+        );
+        assert_eq!(
+            test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())["extra"],
             AttrValue::String("from_a".into())
         );
     }
     for grp_name in ["grp_a", "grp_b"] {
         let grp = pure.group(grp_name).unwrap();
-        assert_eq!(grp.attrs().unwrap()["gkey"], AttrValue::I64(20));
         assert_eq!(
-            grp.attrs().unwrap()["gextra"],
+            test_util_hdf5::attr::attrs_map(grp.attrs().unwrap())["gkey"],
+            AttrValue::I64(20)
+        );
+        assert_eq!(
+            test_util_hdf5::attr::attrs_map(grp.attrs().unwrap())["gextra"],
             AttrValue::String("g".repeat(300))
         );
     }
@@ -327,15 +333,21 @@ fn libhdf5_reads_stored_object_and_region_references_unchanged_after_fixed_heade
         panic!("expected dataset reference, got {:?}", objects[0]);
     };
     assert_eq!(ds.read::<i32>().unwrap(), vec![7, 11, 13, 17]);
-    assert_eq!(ds.attrs().unwrap()["step1"], AttrValue::I64(1));
     assert_eq!(
-        ds.attrs().unwrap()["switch_payload"],
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())["step1"],
+        AttrValue::I64(1)
+    );
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())["switch_payload"],
         AttrValue::String("t".repeat(420))
     );
     let Object::Group(ref grp) = objects[1] else {
         panic!("expected group reference, got {:?}", objects[1]);
     };
-    assert_eq!(grp.attrs().unwrap()["state"], AttrValue::I32(2));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(grp.attrs().unwrap())["state"],
+        AttrValue::I32(2)
+    );
     drop(objects);
     pure.close().unwrap();
 

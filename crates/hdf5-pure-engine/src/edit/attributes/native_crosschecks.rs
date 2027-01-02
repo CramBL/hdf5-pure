@@ -180,7 +180,7 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
     }
     let reopened = crate::File::from_bytes(bytes).unwrap();
     assert_eq!(
-        reopened.root().attrs().unwrap()["added"],
+        crate::reader::attrs_map(reopened.root().attrs().unwrap())["added"],
         AttrValue::VarLenStringArray(vec!["delta".into(), String::new(), "ζ".into()])
     );
     reopened.close().unwrap();

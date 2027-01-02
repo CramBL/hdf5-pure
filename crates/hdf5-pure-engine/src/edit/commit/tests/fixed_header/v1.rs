@@ -444,7 +444,10 @@ fn v1_split_continuation_chunk_in_place_matches_count_and_falls_back_to_continua
         if ds.read::<i32>().map_err(|e| format!("{e:?}"))? != [5, 6, 7] {
             return Err("dataset values corrupted".into());
         }
-        let attrs = ds.attrs().map_err(|e| format!("{e:?}"))?;
+        let attrs = ds
+            .attrs()
+            .and_then(crate::reader::collect_attrs)
+            .map_err(|e| format!("{e:?}"))?;
         if attrs.get("tag") != Some(&AttrValue::String("bb".into())) {
             return Err("tag attribute corrupted".into());
         }
@@ -565,7 +568,12 @@ fn v1_first_split_and_chunked_overwrite_survive_power_loss() {
         if ds.read::<i32>().map_err(|e| format!("{e:?}"))? != [10, 20, 30, 40] {
             return Err("values corrupted during first split".into());
         }
-        let attr = match ds.attrs().map_err(|e| format!("{e:?}"))?.get("long_attr") {
+        let attr = match ds
+            .attrs()
+            .and_then(crate::reader::collect_attrs)
+            .map_err(|e| format!("{e:?}"))?
+            .get("long_attr")
+        {
             None => None,
             Some(AttrValue::String(value)) => Some(value.clone()),
             other => return Err(format!("unexpected long_attr value: {other:?}")),
@@ -1039,11 +1047,11 @@ fn undersized_v1_non_root_relocates_once_under_v2_parent_and_rejects_multi_link_
     let reopened = File::open(&single_path).unwrap();
     let sub = reopened.group("sub").unwrap();
     assert_eq!(
-        sub.attrs().unwrap().get("tag"),
+        crate::reader::attrs_map(sub.attrs().unwrap()).get("tag"),
         Some(&AttrValue::String("relocated_v1".into()))
     );
     assert_eq!(
-        sub.attrs().unwrap().get("second"),
+        crate::reader::attrs_map(sub.attrs().unwrap()).get("second"),
         Some(&AttrValue::I32(99))
     );
     drop(sub);
@@ -1190,7 +1198,7 @@ fn undersized_v1_root_relocates_once_and_stays_fixed(#[case] version: Superblock
 
     let reopened = File::open(&path).unwrap();
     assert_eq!(reopened.superblock().root_group_address(), relocated_root);
-    let attrs = reopened.root().attrs().unwrap();
+    let attrs = crate::reader::attrs_map(reopened.root().attrs().unwrap());
     assert_eq!(
         attrs.get("first"),
         Some(&AttrValue::String("relocate_v1_root".into()))
@@ -1364,11 +1372,7 @@ fn symbol_table_v1_group_routes_attribute_edits_link_mutations_and_deletions_fix
     );
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened
-            .group("legacy_group")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        crate::reader::attrs_map(reopened.group("legacy_group").unwrap().attrs().unwrap())
             .get("added"),
         Some(&AttrValue::I32(2))
     );
@@ -1505,7 +1509,7 @@ fn symbol_table_v1_group_routes_attribute_edits_link_mutations_and_deletions_fix
     );
     let reopened = File::open(&entry_path).unwrap();
     assert_eq!(
-        reopened.dataset("entry").unwrap().attrs().unwrap().get("k"),
+        crate::reader::attrs_map(reopened.dataset("entry").unwrap().attrs().unwrap()).get("k"),
         Some(&AttrValue::I32(5))
     );
     reopened.close().unwrap();

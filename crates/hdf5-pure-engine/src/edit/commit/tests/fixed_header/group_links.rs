@@ -383,7 +383,7 @@ fn creating_nested_groups_and_diverse_datasets_places_sector_contained_headers_w
         [1, 2, 3, 4]
     );
     assert_eq!(
-        file.dataset("nested/a/b/chunked").unwrap().attrs().unwrap()["created_attr"],
+        crate::reader::attrs_map(file.dataset("nested/a/b/chunked").unwrap().attrs().unwrap())["created_attr"],
         AttrValue::I32(7)
     );
     assert_eq!(
@@ -394,11 +394,11 @@ fn creating_nested_groups_and_diverse_datasets_places_sector_contained_headers_w
         ["alpha", "beta"]
     );
     assert_eq!(
-        file.group("nested/a").unwrap().attrs().unwrap()["label"],
+        crate::reader::attrs_map(file.group("nested/a").unwrap().attrs().unwrap())["label"],
         AttrValue::I64(42)
     );
     assert_eq!(
-        file.group("nested/a/b").unwrap().attrs().unwrap()["second_commit"],
+        crate::reader::attrs_map(file.group("nested/a/b").unwrap().attrs().unwrap())["second_commit"],
         AttrValue::I32(99)
     );
     let resolved_path_refs = file.dataset("path_refs").unwrap().dereference().unwrap();
@@ -751,6 +751,7 @@ fn same_commit_replacement_switches_atomically_under_power_loss_and_reclaims_old
                 .map_err(|error| format!("target absent in crash state: {error:?}"))?;
             let attrs = group
                 .attrs()
+                .and_then(crate::reader::collect_attrs)
                 .map_err(|error| format!("new group attrs unreadable: {error:?}"))?;
             if attrs.get("kind") != Some(&AttrValue::I32(123)) {
                 return Err(format!("unexpected new group attrs: {attrs:?}"));
@@ -844,7 +845,7 @@ fn same_commit_replacement_of_shared_target_decrements_count_after_switch_and_me
             if alias.read::<i32>().unwrap() != [500, 600] {
                 return Err("replacement alias data mismatch".into());
             }
-            let slot_attrs = slot.attrs().unwrap();
+            let slot_attrs = crate::reader::attrs_map(slot.attrs().unwrap());
             if !slot_attrs.is_empty() && slot_attrs.get("edited") != Some(&AttrValue::I32(8)) {
                 return Err(format!("unexpected slot attrs: {slot_attrs:?}"));
             }
@@ -1114,7 +1115,8 @@ fn multi_stage_revision_reclaims_intermediate_continuation_chunk_past_pre_phase_
     drop(engine);
 
     let file = File::open(&path).unwrap();
-    let attrs: BTreeMap<_, _> = file.dataset("slot").unwrap().attrs().unwrap();
+    let attrs: BTreeMap<_, _> =
+        crate::reader::attrs_map(file.dataset("slot").unwrap().attrs().unwrap());
     assert_eq!(attrs["large_attr"], AttrValue::U8Array(vec![0xAB; 2_500]));
     drop(file);
 }

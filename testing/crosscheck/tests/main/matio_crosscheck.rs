@@ -879,7 +879,7 @@ fn hdf5_pure_reads_complex_int16_written_by_matio() {
     // And so are the attribute conventions: the class names the component,
     // and no `MATLAB_int_decode` accompanies a numeric class (matio writes
     // that one only for `logical` and `char`).
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(
         attrs
             .get("MATLAB_class")
@@ -955,7 +955,7 @@ fn empty_struct_array_agrees_with_matio_and_across_both_emitters() {
     let ds = f.dataset("maybe").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![2]);
     assert_eq!(ds.read::<u64>().unwrap(), vec![0, 0]);
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(
         attrs
             .get("MATLAB_class")

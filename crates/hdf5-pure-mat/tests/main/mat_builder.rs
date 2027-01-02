@@ -57,7 +57,7 @@ fn struct_with_fields() {
         mat_file::group_class(&f, "payload").as_deref(),
         Some("struct")
     );
-    let attrs = f.group("payload").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.group("payload").unwrap().attrs().unwrap());
     let fields = attrs["MATLAB_fields"]
         .as_strings()
         .expect("MATLAB_fields must hold strings");
@@ -146,7 +146,7 @@ fn string_object_emits_subsystem() {
     let f = File::from_bytes(bytes).unwrap();
     assert_eq!(mat_file::class(&f, "greeting").as_deref(), Some("string"));
     let ds = f.dataset("greeting").unwrap();
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(attrs["MATLAB_object_decode"], AttrValue::I32(3));
     // Subsystem must be present.
     let sub = f.dataset("#subsystem#/MCOS").unwrap();
@@ -207,7 +207,7 @@ fn empty_marker_data_as_dims_default() {
     let ds = f.dataset("empty").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![2]);
     assert_eq!(ds.read::<u64>().unwrap(), vec![0, 0]);
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(attrs["MATLAB_empty"], AttrValue::U32(1));
 }
 

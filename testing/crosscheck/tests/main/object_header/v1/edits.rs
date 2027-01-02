@@ -158,20 +158,17 @@ fn libhdf5_earliest_v1_attributes_and_contiguous_compact_overwrites_keep_address
         assert_eq!(pure.superblock().version(), SuperblockVersion::Zero);
         assert_eq!(pure.superblock().root_group_address(), root_before);
         assert_eq!(
-            pure.root().attrs().unwrap().get("root_note"),
+            test_util_hdf5::attr::attrs_map(pure.root().attrs().unwrap()).get("root_note"),
             Some(&AttrValue::String("edited_root".into()))
         );
         assert_eq!(
-            pure.group("sub")
-                .unwrap()
-                .attrs()
-                .unwrap()
+            test_util_hdf5::attr::attrs_map(pure.group("sub").unwrap().attrs().unwrap())
                 .get("group_note"),
             Some(&AttrValue::I32(123))
         );
         let contig = pure.dataset("contig").unwrap();
         assert_eq!(contig.read::<f64>().unwrap(), [11.25, 22.5, 33.75, 44.0]);
-        let contig_attrs = contig.attrs().unwrap();
+        let contig_attrs = test_util_hdf5::attr::attrs_map(contig.attrs().unwrap());
         assert!(!contig_attrs.contains_key("remove_me"));
         for index in 0..10_i32 {
             assert_eq!(
@@ -254,20 +251,12 @@ fn libhdf5_earliest_v1_attributes_and_contiguous_compact_overwrites_keep_address
         [55.0, 66.0, 77.0, 88.0]
     );
     assert_eq!(
-        verified
-            .dataset("contig")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(verified.dataset("contig").unwrap().attrs().unwrap())
             .get("from_libhdf5"),
         Some(&AttrValue::I32(999))
     );
     assert_eq!(
-        verified
-            .group("sub")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(verified.group("sub").unwrap().attrs().unwrap())
             .get("sub_libhdf5"),
         Some(&AttrValue::I32(456))
     );
@@ -424,11 +413,7 @@ fn libhdf5_earliest_v1_chunked_deflate_overwrite_and_staged_immediate_buffered_a
 
     let verified = File::open(&path).unwrap();
     assert_eq!(
-        verified
-            .dataset("sub/ext")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(verified.dataset("sub/ext").unwrap().attrs().unwrap())
             .get("native_after_append"),
         Some(&AttrValue::I32(777))
     );
