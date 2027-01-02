@@ -83,6 +83,22 @@ impl Message {
         Self::new(MessageType::OBJECT_REFERENCE_COUNT, &body)
     }
 
+    /// Returns a version 1 Object Modification Time message (`0x0012`) storing `seconds`.
+    pub fn modification_time(seconds: u32) -> Self {
+        let [b0, b1, b2, b3] = seconds.to_le_bytes();
+        Self::new(
+            MessageType::OBJECT_MODIFICATION_TIME,
+            &[MODIFICATION_TIME_VERSION, 0, 0, 0, b0, b1, b2, b3],
+        )
+    }
+
+    /// Returns an Object Modification Time (Old) message (`0x000E`) storing 14 UTC digits.
+    pub fn modification_time_old(digits: &[u8; MODIFICATION_TIME_OLD_DIGITS_LEN]) -> Self {
+        let mut body = [0; MODIFICATION_TIME_OLD_LEN];
+        body[..MODIFICATION_TIME_OLD_DIGITS_LEN].copy_from_slice(digits);
+        Self::new(MessageType::OBJECT_MODIFICATION_TIME_OLD, &body)
+    }
+
     /// Sets the message flags byte.
     #[must_use]
     pub fn with_flags(mut self, flags: MessageFlags) -> Self {
@@ -210,3 +226,12 @@ impl core::ops::BitOr for MessageFlags {
 const REFERENCE_COUNT_VERSION: u8 = 0;
 const REFERENCE_COUNT_PREFIX_LEN: usize = 1;
 const REFERENCE_COUNT_LEN: usize = 5;
+
+// Section `subsubsec_fmt4_dataobject_hdr_msg_mod`, version 4.0, defines version 1 with three
+// reserved bytes and a 32-bit little-endian Unix timestamp.
+const MODIFICATION_TIME_VERSION: u8 = 1;
+
+// Section `subsubsec_fmt4_dataobject_hdr_msg_omodified`, version 4.0, defines 14 ASCII UTC
+// calendar digits followed by two reserved bytes.
+const MODIFICATION_TIME_OLD_DIGITS_LEN: usize = 14;
+const MODIFICATION_TIME_OLD_LEN: usize = 16;

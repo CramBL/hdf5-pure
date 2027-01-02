@@ -107,6 +107,7 @@ mod object_header_continuation;
 mod object_open;
 mod object_path;
 mod object_references;
+mod object_timestamps;
 mod opaque_tags;
 mod overwrite;
 mod owned_append;

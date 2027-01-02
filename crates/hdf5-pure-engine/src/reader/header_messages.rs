@@ -4,15 +4,17 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 
 use hdf5_pure_core::Dataspace;
+use hdf5_pure_core::LegacyModificationTime;
 use hdf5_pure_core::MessageType;
+use hdf5_pure_core::ObjectTimestamps;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::BodyOrigin;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::DataspaceRecord;
-use hdf5_pure_format::__private::DecodeFrame as _;
-use hdf5_pure_format::__private::DecodePrefix as _;
+use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FillValueMessage;
 use hdf5_pure_format::__private::FillValueView;
 use hdf5_pure_format::__private::FormatWidths;
@@ -21,6 +23,8 @@ use hdf5_pure_format::__private::HeaderMessage;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
+use hdf5_pure_format::__private::ObjectModificationTimeMessage;
+use hdf5_pure_format::__private::ObjectModificationTimeOldMessage;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 
@@ -295,6 +299,32 @@ impl<'a> HeaderMessages<'a> {
         Ok(u32::from_le_bytes([body[1], body[2], body[3], body[4]]))
     }
 
+    pub(super) fn timestamps(&self) -> Result<Option<ObjectTimestamps>, Error> {
+        let mut legacy_messages = self.header.message_bodies().filter_map(|(message, body)| {
+            let kind = match message.msg_type {
+                MessageType::OBJECT_MODIFICATION_TIME => LegacyTimestampKind::EpochSeconds,
+                MessageType::OBJECT_MODIFICATION_TIME_OLD => LegacyTimestampKind::OldUtc,
+                _ => return None,
+            };
+            Some((kind, (message, body)))
+        });
+        if let Some(times) = self.header.prefix.and_then(|prefix| prefix.times) {
+            if legacy_messages.next().is_some() {
+                return Err(FormatError::ConflictingObjectTimestamps.into());
+            }
+            return Ok(Some(ObjectTimestamps::V2(times)));
+        }
+        let Some((kind, entry)) = legacy_messages.next() else {
+            return Ok(None);
+        };
+        if legacy_messages.next().is_some() {
+            return Err(FormatError::DuplicateObjectModificationTime.into());
+        }
+        let resolved = self.message_body(entry)?;
+        let legacy = decode_legacy_modification_time(kind, resolved.as_body())?;
+        Ok(Some(ObjectTimestamps::Legacy(legacy)))
+    }
+
     /// Whether a parser stopped at a shared message because it has no section to read it in.
     pub(super) const fn needs_section(&self) -> bool {
         self.needs_section.get()
@@ -314,5 +344,41 @@ impl<'a> HeaderMessages<'a> {
             return Err(Error::MissingMessage(message.msg_type));
         };
         section.shared_message_body(message.msg_type, body)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum LegacyTimestampKind {
+    EpochSeconds,
+    OldUtc,
+}
+
+fn decode_legacy_modification_time(
+    kind: LegacyTimestampKind,
+    body: BorrowedBody<'_>,
+) -> Result<LegacyModificationTime, FormatError> {
+    Ok(match kind {
+        LegacyTimestampKind::EpochSeconds => LegacyModificationTime::EpochSeconds(
+            decode_for_origin::<ObjectModificationTimeMessage>(body)?.seconds(),
+        ),
+        LegacyTimestampKind::OldUtc => LegacyModificationTime::OldUtc(
+            decode_for_origin::<ObjectModificationTimeOldMessage>(body)?.timestamp(),
+        ),
+    })
+}
+
+fn decode_for_origin<'a, T>(body: BorrowedBody<'a>) -> Result<T, FormatError>
+where
+    T: DecodePrefix<'a, Context = (), Error = FormatError>
+        + DecodeFrame<'a, Context = (), Error = FormatError>,
+{
+    match body.origin() {
+        BodyOrigin::ObjectHeaderRecord {
+            version: ObjectHeaderVersion::One,
+        } => Ok(T::decode_prefix(body.bytes(), ())?.into_value()),
+        BodyOrigin::ObjectHeaderRecord {
+            version: ObjectHeaderVersion::Two,
+        }
+        | BodyOrigin::ExactObject => T::decode_frame(body.bytes(), ()),
     }
 }

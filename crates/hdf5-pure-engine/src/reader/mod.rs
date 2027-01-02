@@ -38,6 +38,7 @@ use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 #[cfg(not(feature = "std"))]
 use hdf5_pure_core::MetadataBytes;
+use hdf5_pure_core::ObjectTimestamps;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
@@ -4622,6 +4623,36 @@ impl Group {
         })
     }
 
+    /// Returns the timestamps stored on this group's object header, or [`None`] if absent.
+    ///
+    /// Returns [`ObjectTimestamps::V2`] when a version 2 object header stores timestamps in its
+    /// prefix, including when all four fields are zero, and [`ObjectTimestamps::Legacy`] when an
+    /// Object Modification Time message (`0x0012` or `0x000E`, inline or shared) is present.
+    /// `H5Oget_info` reports zero fields both when timestamps are omitted and when stored as zero
+    /// (`H5O_get_info` in `H5Oint.c`, HDF5 2.2.0).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] for a staged group before [`File::commit`],
+    /// [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] for an invalidated handle reached by reference,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotAGroup`] if the resolved object is not a group.
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::ConflictingObjectTimestamps`] if the header
+    /// stores both version 2 prefix timestamps and an Object Modification Time message,
+    /// [`FormatError::DuplicateObjectModificationTime`] if the header stores more than one
+    /// Object Modification Time message, or another [`FormatError`] variant for malformed
+    /// metadata or a source read failure. Path resolution errors are propagated.
+    pub fn timestamps(&self) -> Result<Option<ObjectTimestamps>, Error> {
+        self.with_header(|section, header| {
+            if !header.is_group() {
+                return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
+            }
+            section.messages(header).timestamps()
+        })
+    }
+
     /// Returns the direct link `name` in this group, or [`None`] if absent.
     ///
     /// Accepts a single link-name component, without `'/'`, and inspects the group's link metadata
@@ -5015,6 +5046,42 @@ impl Group {
             path,
             |_, staged_path| Err(Error::NotCommitted(staged_path.to_string())),
             |section, header| section.messages(header).reference_count(),
+        )
+    }
+
+    /// Returns the timestamps stored on the committed (`H5Tcommit`) datatype `path` names, or
+    /// [`None`] if absent.
+    ///
+    /// Resolves `path` as [`named_datatype`](Self::named_datatype) does. Returns
+    /// [`ObjectTimestamps::V2`] when a version 2 object header stores timestamps in its prefix,
+    /// including when all four fields are zero, and [`ObjectTimestamps::Legacy`] when an Object
+    /// Modification Time message (`0x0012` or `0x000E`, inline or shared) is present.
+    /// `H5Oget_info` reports zero fields both when timestamps are omitted and when stored as zero
+    /// (`H5O_get_info` in `H5Oint.c`, HDF5 2.2.0).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if this group is staged before [`File::commit`], or if
+    /// `path` identifies a staged committed datatype or identifies or traverses a staged symbolic
+    /// link before [`File::commit`]. Returns [`Error::CreationDiscarded`] if this handle's staged
+    /// creation was discarded (even for an absolute `path`), [`Error::StaleHandle`] for an
+    /// invalidated handle reached by reference, [`Error::FileClosed`] if the file was closed with
+    /// [`File::close`], [`Error::NotAGroup`] if this handle or an intermediate component of `path`
+    /// is not a group, or [`Error::NotANamedDatatype`] if `path` identifies a staged group or
+    /// dataset or a stored object of another kind.
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::InvalidLinkName`] if any component of `path`
+    /// contains a NUL byte, [`FormatError::PathNotFound`] if a component of `path` is missing or
+    /// identifies a user-defined link, [`FormatError::ConflictingObjectTimestamps`] if the header
+    /// stores both version 2 prefix timestamps and an Object Modification Time message,
+    /// [`FormatError::DuplicateObjectModificationTime`] if the header stores more than one
+    /// Object Modification Time message, or another [`FormatError`] variant for malformed
+    /// metadata or a source read failure.
+    pub fn named_datatype_timestamps(&self, path: &str) -> Result<Option<ObjectTimestamps>, Error> {
+        self.with_named_datatype(
+            path,
+            |_, staged_path| Err(Error::NotCommitted(staged_path.to_string())),
+            |section, header| section.messages(header).timestamps(),
         )
     }
 
@@ -8970,6 +9037,35 @@ impl Dataset {
             reason = "method item fixes the DatasetMessages lifetime and fails the higher-ranked bound"
         )]
         self.with_messages(|messages| messages.attribute_creation_order())
+    }
+
+    /// Returns the timestamps stored on this dataset's object header, or [`None`] if absent.
+    ///
+    /// Returns [`ObjectTimestamps::V2`] when a version 2 object header stores timestamps in its
+    /// prefix, including when all four fields are zero, and [`ObjectTimestamps::Legacy`] when an
+    /// Object Modification Time message (`0x0012` or `0x000E`, inline or shared) is present.
+    /// `H5Oget_info` reports zero fields both when timestamps are omitted and when stored as zero
+    /// (`H5O_get_info` in `H5Oint.c`, HDF5 2.2.0).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] for a staged dataset before [`File::commit`],
+    /// [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] for an invalidated handle reached by reference,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotADataset`] if the resolved object is not a dataset.
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::ConflictingObjectTimestamps`] if the header
+    /// stores both version 2 prefix timestamps and an Object Modification Time message,
+    /// [`FormatError::DuplicateObjectModificationTime`] if the header stores more than one
+    /// Object Modification Time message, or another [`FormatError`] variant for malformed
+    /// metadata or a source read failure. Path resolution errors are propagated.
+    pub fn timestamps(&self) -> Result<Option<ObjectTimestamps>, Error> {
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "method item fixes the DatasetMessages lifetime and fails the higher-ranked bound"
+        )]
+        self.with_messages(|messages| messages.timestamps())
     }
 
     /// Opens the attribute named `name` on this dataset, or returns `None` if absent.
