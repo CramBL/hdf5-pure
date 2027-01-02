@@ -667,7 +667,7 @@ fn native_byte_order() -> DatatypeByteOrder {
     }
 }
 
-fn native_i32_datatype() -> Datatype {
+pub(super) fn native_i32_datatype() -> Datatype {
     Datatype::FixedPoint(FixedPointType::new(4, native_byte_order(), true, 0, 32).unwrap())
 }
 
@@ -729,7 +729,7 @@ impl FloatSpec {
     }
 }
 
-fn create_c_opaque(size: usize, tag: &str) -> CDatatype {
+pub(super) fn create_c_opaque(size: usize, tag: &str) -> CDatatype {
     let datatype = CDatatype::opaque(size).unwrap();
     let tag = CString::new(tag).unwrap();
     libhdf5::sync::sync(|| {
@@ -740,7 +740,7 @@ fn create_c_opaque(size: usize, tag: &str) -> CDatatype {
     datatype
 }
 
-fn create_c_compound_i32_u32() -> CDatatype {
+pub(super) fn create_c_compound_i32_u32() -> CDatatype {
     let a = CDatatype::from_type::<i32>()
         .unwrap()
         .with_byte_order(ByteOrder::LittleEndian)
@@ -767,7 +767,12 @@ fn create_c_compound_i32_u32() -> CDatatype {
     .unwrap()
 }
 
-fn write_raw_c_attr(location: &Location, name: &str, dtype: &CDatatype, raw_bytes: &[u8]) {
+pub(super) fn write_raw_c_attr(
+    location: &Location,
+    name: &str,
+    dtype: &CDatatype,
+    raw_bytes: &[u8],
+) {
     assert_eq!(dtype.size(), raw_bytes.len());
     let attr = location
         .new_attr_builder()
