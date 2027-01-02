@@ -3585,13 +3585,6 @@ impl File {
         })
     }
 
-    /// Returns a handle to the group whose object header is at `header`, which `path` identifies
-    /// from the root group.
-    pub(crate) fn group_at(&self, header: PhysicalAddress, path: ObjectPathBuf) -> Group {
-        let at = self.inner.revisions().at(header.get());
-        Group::new(Shared::clone(&self.inner), at, Some(path))
-    }
-
     /// Returns a handle to the dataset whose object header is at `header`, which `path`
     /// identifies from the root group.
     ///
@@ -3865,6 +3858,33 @@ impl fmt::Debug for Attribute {
             .field("datatype", &self.message.datatype)
             .field("dataspace", &self.message.dataspace)
             .finish_non_exhaustive()
+    }
+}
+
+pub(crate) struct AttributeValueDecoder<'a> {
+    file: &'a FileInner,
+    committed_revision: u64,
+    global_heap_cache: CachedState<CachedGlobalHeapCollection>,
+}
+
+impl<'a> AttributeValueDecoder<'a> {
+    pub(crate) fn new(file: &'a File) -> Self {
+        Self {
+            file: &file.inner,
+            committed_revision: file.inner.committed_revision(),
+            global_heap_cache: CachedState::empty(),
+        }
+    }
+
+    pub(crate) fn decode(&self, attr: &AttributeMessage) -> Result<AttrValue, Error> {
+        if self.file.is_read_closed() {
+            return Err(Error::FileClosed);
+        }
+        self.file.decode_attribute_value(
+            attr,
+            self.committed_revision,
+            Some(&self.global_heap_cache),
+        )
     }
 }
 
