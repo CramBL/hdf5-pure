@@ -33,6 +33,8 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Added
 
+- `Group::timestamps` and the matching dataset and named-datatype methods read stored object
+  header timestamps as `ObjectTimestamps` ([#1855](https://github.com/hdf5-pure/hdf5-pure/pull/1855)).
 - `Group::attrs_in_order` and the matching dataset method iterate attributes in a selected
   `IterationOrder` ([#1850](https://github.com/hdf5-pure/hdf5-pure/pull/1850)).
 - `Attribute::raw_data` and the matching name and creation-order accessors inspect an opened
