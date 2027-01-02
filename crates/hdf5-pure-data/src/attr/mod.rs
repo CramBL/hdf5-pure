@@ -5,6 +5,7 @@ mod encode;
 #[cfg(test)]
 mod tests;
 
+pub use self::decode::AttrValueDecodeError;
 pub use self::decode::DecodedAttrValue;
 pub use self::decode::decode_stored_attr_value;
 pub use self::encode::EncodedAttrValue;

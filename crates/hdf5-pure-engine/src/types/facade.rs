@@ -6,7 +6,7 @@ use alloc::string::String;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::Source;
-use hdf5_pure_data::__private::{self as data, DecodedAttrValue};
+use hdf5_pure_data::__private::{self as data, AttrValueDecodeError, DecodedAttrValue};
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_io::__private::SourceReader;
@@ -102,4 +102,7 @@ pub(super) fn decode_attr_value(
             )
         },
     )
+    .map_err(|error| match error {
+        AttrValueDecodeError::Format(error) | AttrValueDecodeError::Resolve(error) => error,
+    })
 }

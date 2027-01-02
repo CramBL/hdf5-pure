@@ -4,6 +4,7 @@
 
 pub use hdf5_pure_core::__private::checked_fixed_width;
 
+pub use crate::attr::AttrValueDecodeError;
 pub use crate::attr::DecodedAttrValue;
 pub use crate::attr::EncodedAttrValue;
 pub use crate::attr::decode_stored_attr_value;
