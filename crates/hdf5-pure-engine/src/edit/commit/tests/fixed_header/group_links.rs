@@ -8,8 +8,8 @@ use hdf5_pure_core::__private::{FileRange, PHYSICAL_SECTOR_SIZE};
 #[cfg(feature = "deflate")]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::{
-    AttrValue, BaseAddress, CharacterSet, ExternalLink, FileSpaceSettings, LinkOrder, MaxExtent,
-    MessageType, PhysicalAddress, SoftLink, UserblockSize,
+    AttrValue, BaseAddress, CharacterSet, ExternalLink, FileSpaceSettings, IterationOrder,
+    MaxExtent, MessageType, PhysicalAddress, SoftLink, UserblockSize,
 };
 use hdf5_pure_format::__private::{
     DecodeFrame as _, LinkInfoMessage, MessageFlags, ObjectHeaderContinuedChunkZero, write,
@@ -1228,7 +1228,7 @@ fn tracked_groups_emit_mixed_links_in_staging_order_and_untracked_groups_keep_pl
         ]
     );
     let tracked_by_order: Vec<(String, Option<u64>)> = tracked_existing
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap()
         .map(|entry| {
             let link = entry.unwrap();

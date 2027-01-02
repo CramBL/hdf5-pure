@@ -1,12 +1,12 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
-use hdf5_pure::{CharacterSet, Error, File as PureFile, Link, LinkOrder, LinkTarget};
+use hdf5_pure::{CharacterSet, Error, File as PureFile, IterationOrder, Link, LinkTarget};
 use libhdf5::File as CFile;
 use libhdf5::GroupStorageType;
 use libhdf5::LinkType;
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::link_create::CharEncoding;
-use libhdf5::{IndexType, IterationOrder};
+use libhdf5::{IndexType, IterationOrder as CIterationOrder};
 use rstest::rstest;
 use test_util_hdf5::native::dense_links::GroupOrder;
 
@@ -95,7 +95,7 @@ fn pure_group_link_and_links_match_libhdf5_across_compact_dense_and_filtered_gro
         let group = pure.group(group_name).unwrap();
 
         let pure_by_name: Vec<ObservedLink> = group
-            .links_in_order(LinkOrder::Name)
+            .links_in_order(IterationOrder::Name)
             .unwrap()
             .map(|entry| ObservedLink::from_pure(&entry.unwrap()))
             .collect();
@@ -112,14 +112,16 @@ fn pure_group_link_and_links_match_libhdf5_across_compact_dense_and_filtered_gro
         match expected_by_creation {
             Some(expected) => {
                 let pure_by_creation: Vec<ObservedLink> = group
-                    .links_in_order(LinkOrder::CreationOrder)
+                    .links_in_order(IterationOrder::CreationOrder)
                     .unwrap()
                     .map(|entry| ObservedLink::from_pure(&entry.unwrap()))
                     .collect();
                 assert_eq!(&pure_by_creation, expected);
             }
             None => {
-                let err = group.links_in_order(LinkOrder::CreationOrder).unwrap_err();
+                let err = group
+                    .links_in_order(IterationOrder::CreationOrder)
+                    .unwrap_err();
                 let Error::CreationOrderNotTracked(reported) = err else {
                     panic!("expected CreationOrderNotTracked, got {err:?}");
                 };
@@ -154,7 +156,7 @@ fn pure_group_link_and_links_match_libhdf5_across_compact_dense_and_filtered_gro
 
     let filtered = pure.group("filtered").unwrap();
     let pure_filtered: Vec<ObservedLink> = filtered
-        .links_in_order(LinkOrder::Name)
+        .links_in_order(IterationOrder::Name)
         .unwrap()
         .map(|entry| ObservedLink::from_pure(&entry.unwrap()))
         .collect();
@@ -222,14 +224,14 @@ fn pure_group_link_and_links_match_libhdf5_on_v1_symbol_table_group() {
     assert_eq!(pure_native, expected);
 
     let pure_by_name: Vec<ObservedLink> = v1_group
-        .links_in_order(LinkOrder::Name)
+        .links_in_order(IterationOrder::Name)
         .unwrap()
         .map(|entry| ObservedLink::from_pure(&entry.unwrap()))
         .collect();
     assert_eq!(pure_by_name, expected);
 
     let err = v1_group
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap_err();
     let Error::CreationOrderNotTracked(reported) = err else {
         panic!("expected CreationOrderNotTracked, got {err:?}");
@@ -290,7 +292,7 @@ impl ObservedLink {
 fn observe_c_links(file: &CFile, group_path: &str, index: IndexType) -> Vec<ObservedLink> {
     let group = file.group(group_path).unwrap();
     group
-        .links(index, IterationOrder::Increasing)
+        .links(index, CIterationOrder::Increasing)
         .unwrap()
         .into_iter()
         .map(|(name, info)| {

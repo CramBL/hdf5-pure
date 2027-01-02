@@ -30,9 +30,9 @@ use hdf5_pure_core::FilterId;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::H5Compound;
 use hdf5_pure_core::Hyperslab;
+use hdf5_pure_core::IterationOrder;
 use hdf5_pure_core::Link;
 use hdf5_pure_core::LinkName;
-use hdf5_pure_core::LinkOrder;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 #[cfg(not(feature = "std"))]
@@ -3794,7 +3794,7 @@ impl StagedGroup<'_> {
     /// # Examples
     ///
     /// ```
-    /// # use hdf5_pure_core::{Link, LinkOrder};
+    /// # use hdf5_pure_core::{IterationOrder, Link};
     /// # use hdf5_pure_engine::{CreationOrder, Error, File, FileBuilder};
     /// # let directory = tempfile::tempdir()?;
     /// # let path = directory.path().join("staged-creation-order.h5");
@@ -3816,7 +3816,7 @@ impl StagedGroup<'_> {
     /// let ordered = reopened.group("ordered")?;
     /// assert_eq!(ordered.link_creation_order()?, CreationOrder::Indexed);
     /// let by_creation: Vec<Link> = ordered
-    ///     .links_in_order(LinkOrder::CreationOrder)?
+    ///     .links_in_order(IterationOrder::CreationOrder)?
     ///     .collect::<Result<_, Error>>()?;
     /// assert_eq!(by_creation[0].name().as_str(), Ok("second"));
     /// assert_eq!(by_creation[1].name().as_str(), Ok("first"));
@@ -4508,9 +4508,9 @@ impl Group {
 
     /// Returns a lazy iterator over the direct links in this group in native storage order.
     ///
-    /// Equivalent to calling [`links_in_order(LinkOrder::Native)`](Self::links_in_order). Inspects
-    /// link entries without opening target objects, and reflects staged creations visible in the
-    /// current editing session.
+    /// Equivalent to calling [`links_in_order(IterationOrder::Native)`](Self::links_in_order).
+    /// Inspects link entries without opening target objects, and reflects staged creations visible
+    /// in the current editing session.
     ///
     /// # Errors
     ///
@@ -4542,27 +4542,27 @@ impl Group {
     /// # Ok::<(), Error>(())
     /// ```
     pub fn links(&self) -> Result<Links, Error> {
-        self.links_in_order(LinkOrder::Native)
+        self.links_in_order(IterationOrder::Native)
     }
 
     /// Returns a lazy iterator over the direct links in this group in the requested `order`.
     ///
     /// Inspects link metadata without opening target objects, and reflects staged creations
     /// visible in the current editing session.
-    /// [`LinkOrder::Native`] follows the group's on-disk
-    /// storage order, [`LinkOrder::Name`] orders links
+    /// [`IterationOrder::Native`] follows the group's on-disk
+    /// storage order, [`IterationOrder::Name`] orders links
     /// lexicographically by raw name bytes, and
-    /// [`LinkOrder::CreationOrder`] orders stored links
+    /// [`IterationOrder::CreationOrder`] orders stored links
     /// by their creation-order index with staged creations yielded afterward.
     ///
     /// # Errors
     ///
     /// Returns [`Error::CreationOrderNotTracked`] if `order` is
-    /// [`LinkOrder::CreationOrder`] and the group is a
+    /// [`IterationOrder::CreationOrder`] and the group is a
     /// version 1 symbol-table group or does not track link creation order.
     ///
     /// Returns [`Error::NotCommitted`] if `order` is
-    /// [`LinkOrder::CreationOrder`] on a staged group
+    /// [`IterationOrder::CreationOrder`] on a staged group
     /// before [`File::commit`].
     ///
     /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
@@ -4579,7 +4579,7 @@ impl Group {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::{Link, LinkOrder};
+    /// use hdf5_pure_core::{IterationOrder, Link};
     /// use hdf5_pure_engine::{CreationOrder, Error, File, FileBuilder};
     ///
     /// let mut builder = FileBuilder::new();
@@ -4592,19 +4592,19 @@ impl Group {
     /// let ordered = file.group("ordered")?;
     ///
     /// let by_creation: Vec<Link> = ordered
-    ///     .links_in_order(LinkOrder::CreationOrder)?
+    ///     .links_in_order(IterationOrder::CreationOrder)?
     ///     .collect::<Result<_, Error>>()?;
     /// assert_eq!(by_creation[0].name().as_str(), Ok("second"));
     /// assert_eq!(by_creation[1].name().as_str(), Ok("first"));
     ///
     /// let by_name: Vec<Link> = ordered
-    ///     .links_in_order(LinkOrder::Name)?
+    ///     .links_in_order(IterationOrder::Name)?
     ///     .collect::<Result<_, Error>>()?;
     /// assert_eq!(by_name[0].name().as_str(), Ok("first"));
     /// assert_eq!(by_name[1].name().as_str(), Ok("second"));
     /// # Ok::<(), Error>(())
     /// ```
-    pub fn links_in_order(&self, order: LinkOrder) -> Result<Links, Error> {
+    pub fn links_in_order(&self, order: IterationOrder) -> Result<Links, Error> {
         Links::open(self, order)
     }
 

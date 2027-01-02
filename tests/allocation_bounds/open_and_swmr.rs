@@ -1,6 +1,6 @@
 use hdf5_pure::{
     CreationOrder, File, FileAccessProperties, FileBuilder, FileCreateProperties,
-    FileSpaceSettings, Link, LinkOrder, LinkPhaseChange, MaxExtent, SyncPolicy,
+    FileSpaceSettings, IterationOrder, Link, LinkPhaseChange, MaxExtent, SyncPolicy,
 };
 use test_util::allocation;
 
@@ -492,7 +492,7 @@ fn compact_and_tracked_links_in_order_sort_in_place() {
 
     let (compact_by_name, compact_name_measured) =
         allocation::measure("compact_links_name_open", || {
-            compact_root.links_in_order(LinkOrder::Name).unwrap()
+            compact_root.links_in_order(IterationOrder::Name).unwrap()
         });
     assert!(
         compact_name_measured.blocks <= compact_native_measured.blocks + 4,
@@ -507,7 +507,7 @@ fn compact_and_tracked_links_in_order_sort_in_place() {
     let (compact_creation, compact_creation_measured) =
         allocation::measure("compact_links_creation_order_open", || {
             compact_root
-                .links_in_order(LinkOrder::CreationOrder)
+                .links_in_order(IterationOrder::CreationOrder)
                 .unwrap()
         });
     let expected_creation_names: Vec<String> = (0..LINKS)
@@ -569,13 +569,15 @@ fn compact_and_tracked_links_in_order_sort_in_place() {
 
     let (dense_by_name, dense_name_measured) =
         allocation::measure("dense_tracked_links_name_open", || {
-            dense_root.links_in_order(LinkOrder::Name).unwrap()
+            dense_root.links_in_order(IterationOrder::Name).unwrap()
         });
     assert_eq!(dense_by_name.count(), LINKS);
 
     let (dense_by_creation, dense_creation_measured) =
         allocation::measure("dense_tracked_links_creation_order_open", || {
-            dense_root.links_in_order(LinkOrder::CreationOrder).unwrap()
+            dense_root
+                .links_in_order(IterationOrder::CreationOrder)
+                .unwrap()
         });
     assert!(
         dense_creation_measured.blocks <= dense_name_measured.blocks + 2,

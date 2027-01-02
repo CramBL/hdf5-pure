@@ -1139,7 +1139,7 @@ fn swmr_links_retries_transient_checksum_mismatch_without_skipping_and_fuses_on_
     };
     let orders: Vec<u64> = transient_file
         .root()
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap()
         .map(|entry| entry.unwrap().creation_order().unwrap())
         .collect();
@@ -1166,7 +1166,7 @@ fn swmr_links_retries_transient_checksum_mismatch_without_skipping_and_fuses_on_
     };
     let mut links = permanent_file
         .root()
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap();
     let mut terminal_error = None;
     for entry in links.by_ref() {

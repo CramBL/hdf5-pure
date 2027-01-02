@@ -628,8 +628,10 @@ pub use hdf5_pure_core::SuperblockVersion;
 #[doc(inline)]
 pub use hdf5_pure_core::Hyperslab;
 #[doc(inline)]
+pub use hdf5_pure_core::IterationOrder;
+#[doc(inline)]
 pub use hdf5_pure_core::{
-    ExternalLink, Link, LinkName, LinkOrder, LinkTarget, SoftLink, UserDefinedLink, UserLinkKind,
+    ExternalLink, Link, LinkName, LinkTarget, SoftLink, UserDefinedLink, UserLinkKind,
 };
 #[cfg(feature = "std")]
 #[doc(inline)]

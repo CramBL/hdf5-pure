@@ -4,7 +4,7 @@ use std::panic;
 
 use hdf5_pure::{
     CreationOrder, Datatype, Error, ExternalLink, File, FileBuilder, FileCreateProperties,
-    FileSpaceSettings, FormatError, LengthWidth, LibVer, Link, LinkOrder, LinkPhaseChange,
+    FileSpaceSettings, FormatError, IterationOrder, LengthWidth, LibVer, Link, LinkPhaseChange,
     LinkTarget, MessageType, Object, OffsetWidth, SoftLink, SuperblockVersion, UserblockSize,
 };
 use hdf5_pure_format::__private::{AccessMode, FormatWidths, LinkInfoMessage};
@@ -437,7 +437,7 @@ fn creation_order_preserves_interleaved_call_order_with_symbolic_links(
     assert_eq!(group.link_creation_order().unwrap(), order);
 
     let ordered: Vec<(String, Option<u64>)> = group
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap()
         .map(|entry| {
             let link = entry.unwrap();

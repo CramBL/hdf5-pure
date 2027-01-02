@@ -8,7 +8,7 @@ use std::collections::hash_map::DefaultHasher;
 
 use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::{
-    CharacterSet, ExternalLink, FormatError, LinkName, LinkOrder, LinkTarget, SoftLink,
+    CharacterSet, ExternalLink, FormatError, IterationOrder, LinkName, LinkTarget, SoftLink,
     UserDefinedLink, UserLinkKind,
 };
 use rstest::rstest;
@@ -278,9 +278,13 @@ fn link_accessors_and_into_methods_return_stored_fields() {
 }
 
 #[test]
-fn link_order_defaults_to_native_and_hashes_consistently() {
-    assert_eq!(LinkOrder::default(), LinkOrder::Native);
-    for order in [LinkOrder::CreationOrder, LinkOrder::Name, LinkOrder::Native] {
+fn iteration_order_defaults_to_native_and_hashes_consistently() {
+    assert_eq!(IterationOrder::default(), IterationOrder::Native);
+    for order in [
+        IterationOrder::CreationOrder,
+        IterationOrder::Name,
+        IterationOrder::Native,
+    ] {
         let copied = order;
         assert_eq!(order, copied);
         let mut left = DefaultHasher::new();
