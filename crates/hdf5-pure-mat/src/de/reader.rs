@@ -204,11 +204,7 @@ fn is_struct_array(group: &Group) -> Result<bool, MatError> {
         ) {
             return Ok(false);
         }
-        if ds
-            .attrs()
-            .map_err(MatError::Hdf5)?
-            .contains_key("MATLAB_class")
-        {
+        if ds.attr("MATLAB_class").map_err(MatError::Hdf5)?.is_some() {
             return Ok(false);
         }
     }
@@ -403,9 +399,10 @@ fn enum_indices_to_usize(value: &MatValue) -> Result<Vec<usize>, MatError> {
 }
 
 fn enum_class_from_attr(group: &Group) -> Option<String> {
-    let attrs = group.attrs().ok()?;
-    let class = mcos_reader::raw_matlab_class(&attrs)?;
-    (class != "struct").then_some(class)
+    let attr = group.attr("MATLAB_class").ok()??;
+    let value = attr.value().ok()?;
+    let class = value.as_str()?;
+    (class != "struct").then(|| String::from(class))
 }
 
 fn read_dataset(
