@@ -458,18 +458,6 @@ impl fmt::Display for UserLinkKind {
     }
 }
 
-/// The traversal order for links in a group.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub enum IterationOrder {
-    /// Orders links by creation order.
-    CreationOrder,
-    /// Orders links by link name.
-    Name,
-    /// Uses the group's native storage order.
-    #[default]
-    Native,
-}
-
 #[must_use]
 pub const fn link_from_parts(
     name: LinkName,
