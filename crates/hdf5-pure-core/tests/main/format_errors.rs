@@ -321,6 +321,43 @@ fn group_resolution_diagnostics_format_their_messages_without_sources(
     assert!(Error::source(&error).is_none());
 }
 
+#[rstest::rstest]
+#[case::indexed_without_tracking(
+    FormatError::AttributeCreationOrderIndexedWithoutTracking,
+    "Attribute Info message enables creation-order indexing without tracking"
+)]
+#[case::metadata_mismatch(
+    FormatError::AttributeCreationOrderMetadataMismatch,
+    "object header attribute creation-order flags disagree with Attribute Info message"
+)]
+#[case::creation_order_out_of_range(
+    FormatError::AttributeCreationOrderOutOfRange(65_536),
+    "dense attribute creation order 65536 exceeds maximum 65535"
+)]
+#[case::duplicate_attribute_info(
+    FormatError::DuplicateAttributeInfo,
+    "duplicate Attribute Info message"
+)]
+#[case::missing_attribute_creation_order(
+    FormatError::MissingAttributeCreationOrder,
+    "attribute in an object tracking creation order has no creation order"
+)]
+#[case::missing_dense_attribute_creation_order_index(
+    FormatError::MissingDenseAttributeCreationOrderIndex,
+    "Attribute Info message for dense attributes has no version 2 B-tree attribute creation-order index address"
+)]
+#[case::missing_dense_attribute_name_index(
+    FormatError::MissingDenseAttributeNameIndex,
+    "Attribute Info message for dense attributes has no version 2 B-tree attribute name index address"
+)]
+fn attribute_resolution_diagnostics_format_their_messages_without_sources(
+    #[case] error: FormatError,
+    #[case] expected: &str,
+) {
+    assert_eq!(error.to_string(), expected);
+    assert!(Error::source(&error).is_none());
+}
+
 #[test]
 fn invalid_complex_parent_formats_hyphenated_floating_point() {
     assert_eq!(
