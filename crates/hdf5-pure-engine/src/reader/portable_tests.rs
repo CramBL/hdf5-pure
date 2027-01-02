@@ -17,8 +17,9 @@ use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::DataLayout;
 use rstest::rstest;
 
+use super::sync::Shared;
 #[cfg(feature = "std")]
-use super::{Dataset, DatasetAccessProperties, Group, Object};
+use super::{Attribute, Dataset, DatasetAccessProperties, Group, Object};
 use super::{File, FileAccessProperties};
 use crate::LinkPhaseChange;
 use crate::chunk_cache::ChunkCacheConfig;
@@ -785,6 +786,104 @@ fn file_create_properties_round_trips_and_rejects_closed_handle_in_no_std(
     assert!(matches!(closed_err, Error::FileClosed), "{closed_err:?}");
 }
 
+#[test]
+fn committed_revision_tracks_only_committed_layout_changes() {
+    let mut source_builder = FileBuilder::new();
+    source_builder
+        .create_dataset("copied_src")
+        .with_data(&[99_i32]);
+    let copy_source = File::from_bytes(source_builder.finish().unwrap()).unwrap();
+
+    let mut builder = FileBuilder::new();
+    builder.set_attr("existing", AttrValue::I32(1));
+    builder
+        .create_dataset("log")
+        .with_data(&[1_i32, 2])
+        .with_chunks(&[4])
+        .with_maxshape(&[MaxExtent::unlimited()]);
+    builder.create_dataset("plain").with_data(&[10_i32, 20]);
+    builder
+        .create_dataset("staged_append")
+        .with_data(&[3_i32, 4])
+        .with_chunks(&[4])
+        .with_maxshape(&[MaxExtent::unlimited()]);
+    builder.create_group("doomed");
+    let initial = builder.finish().unwrap();
+
+    let engine = WriteEngine::open_storage(
+        InMemoryBackend::from_vec(initial),
+        MetadataCacheConfig::default(),
+        PersistedFreeSpacePolicy::Strict,
+    )
+    .unwrap();
+    let file = File::from_test_edit_session(engine, FileAccessProperties::new()).unwrap();
+    let root = file.root();
+    let mut log = file.dataset("log").unwrap();
+    let mut plain = file.dataset("plain").unwrap();
+    let mut staged_append = file.dataset("staged_append").unwrap();
+
+    assert_eq!(file.inner.committed_revision(), 0);
+
+    root.set_attr("staged_attr", AttrValue::I32(2)).unwrap();
+    root.remove_attr("existing").unwrap();
+    root.create_group("new_group").unwrap();
+    root.create_dataset("new_ds", |ds| {
+        ds.with_data(&[7_i32]);
+    })
+    .unwrap();
+    root.delete("doomed").unwrap();
+    plain.write(&[30_i32, 40]).unwrap();
+    plain
+        .write_staged(|ds| {
+            ds.with_data(&[50_i32, 60]);
+        })
+        .unwrap();
+    staged_append
+        .append_staged(|append| {
+            append.append(&[5_i32, 6]);
+        })
+        .unwrap();
+    file.copy("plain", "plain_copy").unwrap();
+    file.copy_from(&copy_source, "copied_src", "from_other")
+        .unwrap();
+    assert_eq!(file.inner.committed_revision(), 0);
+    assert!(file.inner.address_revision() > 0);
+    assert!(file.inner.content_revision() > 0);
+
+    file.discard_staged_edits().unwrap();
+    assert_eq!(file.inner.committed_revision(), 0);
+
+    file.sync().unwrap();
+    assert_eq!(file.inner.committed_revision(), 0);
+
+    let before_append_content = file.inner.content_revision();
+    log.append(&[3_i32, 4]).unwrap();
+    assert_eq!(file.inner.content_revision(), before_append_content + 1);
+    assert_eq!(file.inner.committed_revision(), 0);
+
+    root.set_attr("committed_attr", AttrValue::I32(9)).unwrap();
+    assert_eq!(file.inner.committed_revision(), 0);
+    file.commit().unwrap();
+    assert_eq!(file.inner.committed_revision(), 1);
+
+    let surviving = file.clone();
+    file.close_weak().unwrap();
+    assert_eq!(surviving.inner.committed_revision(), 2);
+
+    let closed_inner = Shared::clone(&surviving.inner);
+    surviving.close().unwrap();
+    assert_eq!(closed_inner.committed_revision(), 3);
+
+    let read_only = open_image(sample_image(), OpenMode::Bytes).unwrap();
+    let ro_clone = read_only.clone();
+    assert_eq!(read_only.inner.committed_revision(), 0);
+    read_only.close_weak().unwrap();
+    assert_eq!(ro_clone.inner.committed_revision(), 0);
+    let ro_inner = Shared::clone(&ro_clone.inner);
+    ro_clone.close().unwrap();
+    assert_eq!(ro_inner.committed_revision(), 1);
+}
+
 #[cfg(feature = "std")]
 #[test]
 fn reader_handles_and_properties_implement_send_and_sync() {
@@ -793,6 +892,7 @@ fn reader_handles_and_properties_implement_send_and_sync() {
     assert_send_sync::<File>();
     assert_send_sync::<Group>();
     assert_send_sync::<Dataset>();
+    assert_send_sync::<Attribute>();
     assert_send_sync::<Object>();
     assert_send_sync::<FileAccessProperties>();
     assert_send_sync::<DatasetAccessProperties>();

@@ -354,10 +354,15 @@ impl<T> CachedState<T> {
     where
         T: Clone,
     {
-        self.read_guard()
+        self.read_with_at(revision, Clone::clone)
+    }
+
+    pub(super) fn read_with_at<R>(&self, revision: u64, f: impl FnOnce(&T) -> R) -> Option<R> {
+        let guard = self.read_guard();
+        guard
             .as_ref()
             .filter(|entry| entry.revision == revision)
-            .map(|entry| entry.value.clone())
+            .map(|entry| f(&entry.value))
     }
 
     pub(super) fn store_if_current_or_newer(&self, revision: u64, value: T) {
@@ -620,6 +625,19 @@ mod tests {
     }
 
     #[test]
+    fn cached_state_read_with_at_borrows_non_clone_value_at_matching_revision() {
+        struct NonClone(u32);
+
+        let state = CachedState::<NonClone>::empty();
+        assert_eq!(state.read_with_at(0, |value| value.0), None);
+
+        state.store_if_current_or_newer(7, NonClone(42));
+        assert_eq!(state.read_with_at(6, |value| value.0), None);
+        assert_eq!(state.read_with_at(7, |value| value.0), Some(42));
+        assert_eq!(state.read_with_at(8, |value| value.0), None);
+    }
+
+    #[test]
     fn cached_state_clone_copies_entry_independently_and_take_clears_slot() {
         let state = CachedState::new(4, 40);
         let cloned = state.clone();
@@ -657,6 +675,8 @@ mod tests {
         assert_eq!(state.load(), Some(20));
         assert_eq!(state.load_at(2), Some(20));
         assert_eq!(state.load_at(1), None);
+        assert_eq!(state.read_with_at(2, |value| *value * 2), Some(40));
+        assert_eq!(state.read_with_at(1, |value| *value * 2), None);
         assert_eq!(state.clone().load_at(2), Some(20));
 
         state.store_if_current_or_newer(1, 10);

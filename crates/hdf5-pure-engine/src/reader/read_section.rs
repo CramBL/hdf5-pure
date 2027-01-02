@@ -5,7 +5,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::string::ToString as _;
 use alloc::vec::Vec;
-use core::num::NonZeroU64;
+use core::num::{NonZeroU16, NonZeroU64};
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Link;
@@ -19,14 +19,20 @@ use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::GlobalHeapPayloadRef;
 use hdf5_pure_format::__private::MessageFilter;
 use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::SharedMessageRef;
 use hdf5_pure_format::__private::SharedResolver as _;
 use hdf5_pure_format::__private::SohmTable;
-use hdf5_pure_metadata::__private::attribute;
+use hdf5_pure_format::__private::VariableLengthDescriptor;
+use hdf5_pure_metadata::__private::ImageFormat;
+use hdf5_pure_metadata::__private::attribute::{self, StoredAttribute};
 use hdf5_pure_metadata::__private::chunk_index::{self, ChunkInfo};
+use hdf5_pure_metadata::__private::global_heap::{
+    self, CachedGlobalHeapCollection, GlobalHeapCollectionCache,
+};
 use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use hdf5_pure_metadata::__private::group::v1::{GroupEntry, V1GroupLinkCursor};
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
@@ -44,6 +50,7 @@ use super::BackendKind;
 use super::Group;
 use super::dataset_state::DatasetState;
 use super::header_messages::HeaderMessages;
+use super::sync::CachedState;
 use super::{Backend, FileInner, FoundObject, Resolution, Revisions, StagedChildren};
 use crate::chunk_cache::{CachePass, ChunkCache};
 use crate::data_read;
@@ -358,9 +365,9 @@ impl<'a> ReadSection<'a> {
         &self,
         header: &ObjectHeader,
         attr_name: &str,
-    ) -> Result<Option<AttributeMessage>, FormatError> {
+    ) -> Result<Option<StoredAttribute>, FormatError> {
         let physical = self.source.physical_view();
-        let found = match physical.resident() {
+        match physical.resident() {
             Some(bytes) => attribute::find_attribute_from_bytes(
                 bytes.stored()?,
                 self.access_mode,
@@ -368,16 +375,15 @@ impl<'a> ReadSection<'a> {
                 self.format_widths(),
                 self.sohm_table,
                 attr_name,
-            )?,
+            ),
             None => attribute::find_attribute(
                 physical,
                 self.access_mode,
                 header,
                 self.sohm_table,
                 attr_name,
-            )?,
-        };
-        Ok(found.map(|stored| stored.message))
+            ),
+        }
     }
 
     /// Reads an object's compact and dense attributes, resolving shared messages.
@@ -417,6 +423,7 @@ impl<'a> ReadSection<'a> {
     }
 
     /// Decodes `attr` into an [`AttrValue`], resolving variable-length payloads from this section.
+    #[cfg(feature = "provenance")]
     pub(super) fn attribute_value(&self, attr: &AttributeMessage) -> Result<AttrValue, Error> {
         types::attr_to_value(
             attr,
@@ -424,6 +431,37 @@ impl<'a> ReadSection<'a> {
             self.format_widths(),
             self.source.address_map(),
         )
+    }
+
+    pub(super) fn resolve_vlen_payloads(
+        &self,
+        descriptors: &[VariableLengthDescriptor],
+        global_heap_cache: Option<&CachedState<CachedGlobalHeapCollection>>,
+        mut visit: impl FnMut(Option<Vec<u8>>),
+    ) -> Result<(), FormatError> {
+        let reader = SourceReader::new(&self.source);
+        let format = ImageFormat::new(self.format_widths(), self.source.address_map());
+        match global_heap_cache {
+            Some(state) => {
+                let mut cache = SharedGlobalHeapCache {
+                    state,
+                    revision: self.revisions().committed,
+                };
+                global_heap::visit_descriptor_payloads_cached(
+                    &reader,
+                    format,
+                    descriptors,
+                    1,
+                    &mut cache,
+                    |payload| visit(payload.into_bytes()),
+                )
+            }
+            None => {
+                global_heap::visit_descriptor_payloads(&reader, format, descriptors, 1, |payload| {
+                    visit(payload.into_bytes())
+                })
+            }
+        }
     }
 
     /// Reads attributes in name order with checked reconstruction metadata.
@@ -730,6 +768,28 @@ impl<'a> ReadSection<'a> {
                 })
             })
             .unwrap_or_default()
+    }
+}
+
+struct SharedGlobalHeapCache<'a> {
+    state: &'a CachedState<CachedGlobalHeapCollection>,
+    revision: u64,
+}
+
+impl GlobalHeapCollectionCache for SharedGlobalHeapCache<'_> {
+    fn lookup(
+        &self,
+        collection: PhysicalAddress,
+        index: NonZeroU16,
+    ) -> Option<Result<GlobalHeapPayloadRef, FormatError>> {
+        self.state.read_with_at(self.revision, |cached| {
+            (cached.address() == collection).then(|| cached.lookup(index))
+        })?
+    }
+
+    fn store(&mut self, collection: CachedGlobalHeapCollection) {
+        self.state
+            .store_if_current_or_newer(self.revision, collection);
     }
 }
 

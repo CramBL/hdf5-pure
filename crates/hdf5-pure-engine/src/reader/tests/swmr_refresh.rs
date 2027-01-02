@@ -148,6 +148,7 @@ fn swmr_refresh_retries_transient_superblock_parse_failures(#[case] fault: Super
     assert_eq!(attempts.load(Ordering::Relaxed), 4);
     assert_eq!(file.inner.content_revision(), 1);
     assert_eq!(file.inner.address_revision(), 1);
+    assert_eq!(file.inner.committed_revision(), 1);
     let after_stats = file.metadata_cache_stats().unwrap();
     assert_eq!(after_stats.entries(), 0);
     assert_eq!(after_stats.bytes(), 0);
@@ -206,6 +207,7 @@ fn swmr_refresh_preserves_previous_state_after_exhausted_superblock_parse_retrie
     assert_eq!(file.metadata_cache_stats().unwrap(), before_stats);
     assert_eq!(file.inner.content_revision(), 0);
     assert_eq!(file.inner.address_revision(), 0);
+    assert_eq!(file.inner.committed_revision(), 0);
     assert_eq!(
         file.dataset("values").unwrap().read::<i32>().unwrap(),
         (0..8).collect::<Vec<_>>()
@@ -1191,6 +1193,28 @@ fn swmr_links_retries_transient_checksum_mismatch_without_skipping_and_fuses_on_
     assert_eq!(links.size_hint(), (0, Some(0)));
     drop(links);
     permanent_file.close().unwrap();
+}
+
+#[test]
+fn swmr_writer_weak_close_preserves_committed_revision() {
+    let path = temp::temp_path("swmr-writer-weak-close-committed-rev.h5");
+    Unlimited::new("values", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&path);
+
+    let writer = File::open_swmr_writer(&path).unwrap();
+    writer
+        .dataset("values")
+        .unwrap()
+        .append(&(4..8).collect::<Vec<i32>>())
+        .unwrap();
+    assert_eq!(writer.inner.committed_revision(), 0);
+
+    let surviving = writer.clone();
+    writer.close_weak().unwrap();
+    assert_eq!(surviving.inner.committed_revision(), 0);
+
+    let inner = Arc::clone(&surviving.inner);
+    surviving.close().unwrap();
+    assert_eq!(inner.committed_revision(), 1);
 }
 
 #[derive(Clone, Copy)]
