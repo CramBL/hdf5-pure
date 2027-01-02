@@ -492,12 +492,10 @@ fn root_chunk_encoding_rejects_short_unrepresentable_and_oversized_lengths() {
     assert_eq!(empty.root_chunk_encoding(15).unwrap().encoded_len(), 15);
 }
 
-const SAMPLE_TIMES: ObjectTimes = ObjectTimes {
-    access: 10,
-    modification: 20,
-    change: 30,
-    birth: 40,
-};
+const SAMPLE_TIMES: ObjectTimes = ObjectTimes::at(10)
+    .with_modification(20)
+    .with_change(30)
+    .with_birth(40);
 
 const SAMPLE_PHASE: AttributePhaseChange = AttributePhaseChange {
     max_compact: 12,

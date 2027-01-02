@@ -83,7 +83,7 @@ impl ParsedObjectHeaderPrefix {
         let times = (flags & OH_FLAG_STORE_TIMES != 0)
             .then(|| cursor.array())
             .transpose()?
-            .map(ObjectTimes::parse);
+            .map(parse_object_times);
         let attribute_phase_change = (flags & OH_FLAG_ATTRIBUTE_PHASE_CHANGE != 0)
             .then(|| cursor.array())
             .transpose()?
@@ -159,10 +159,10 @@ impl ParsedObjectHeaderPrefix {
             messages,
             reference_count: None,
             flags: self.flags,
-            access_time: times.map(|times| times.access),
-            modification_time: times.map(|times| times.modification),
-            change_time: times.map(|times| times.change),
-            birth_time: times.map(|times| times.birth),
+            access_time: times.map(ObjectTimes::access),
+            modification_time: times.map(ObjectTimes::modification),
+            change_time: times.map(ObjectTimes::change),
+            birth_time: times.map(ObjectTimes::birth),
         }
     }
 }
@@ -189,65 +189,87 @@ const OH_FLAG_ATTRIBUTE_PHASE_CHANGE: u8 = 0x10;
 /// [`MessageRecordLayout`]. libhdf5 calls it `H5O_HDR_STORE_TIMES`.
 const OH_FLAG_STORE_TIMES: u8 = 0x20;
 
-/// The access, modification, change, and birth times a version 2 object header prefix stores,
-/// each in seconds since the Unix epoch.
-///
-/// The prefix stores them where bit 5 of its flags is set. libhdf5 sets that bit on every
-/// version 2 header it writes by default: `H5O_CRT_OHDR_FLAGS_DEF` is `H5O_HDR_STORE_TIMES`
-/// (`H5Opkg.h`, HDF5 2.2.0).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct ObjectTimes {
-    /// The time the raw data of the object was last read or written.
-    pub access: u32,
-    /// The time the raw data of the object was last written.
-    pub modification: u32,
-    /// The time the metadata of the object was last changed.
-    pub change: u32,
-    /// The time the object was created.
-    pub birth: u32,
+    access: u32,
+    modification: u32,
+    change: u32,
+    birth: u32,
 }
 
 impl ObjectTimes {
-    /// The length in bytes of the four times in a prefix.
-    pub(super) const LEN: usize = 16;
-
-    fn parse(block: [u8; Self::LEN]) -> Self {
-        let [access, modification, change, birth] = [0, 1, 2, 3].map(|field| {
-            let at = 4 * field;
-            u32::from_le_bytes([block[at], block[at + 1], block[at + 2], block[at + 3]])
-        });
+    #[must_use]
+    pub const fn at(unix_seconds: u32) -> Self {
         Self {
-            access,
-            modification,
-            change,
-            birth,
+            access: unix_seconds,
+            modification: unix_seconds,
+            change: unix_seconds,
+            birth: unix_seconds,
         }
     }
 
-    /// Returns the four times as the prefix stores them.
-    pub(super) fn to_bytes(self) -> [u8; Self::LEN] {
-        let mut out = [0u8; Self::LEN];
-        out[0..4].copy_from_slice(&self.access.to_le_bytes());
-        out[4..8].copy_from_slice(&self.modification.to_le_bytes());
-        out[8..12].copy_from_slice(&self.change.to_le_bytes());
-        out[12..16].copy_from_slice(&self.birth.to_le_bytes());
-        out
+    #[must_use]
+    pub const fn with_access(self, access: u32) -> Self {
+        Self { access, ..self }
     }
 
-    /// Returns the times with the modification and change times set to `now`, for a rewrite of
-    /// the header.
-    ///
-    /// The access and birth times keep their values. On a version 2 header, `H5O_touch_oh` sets
-    /// the access and change times, with a source comment that the modification time needs code to
-    /// update it (`H5Oint.c`, HDF5 2.2.0).
     #[must_use]
-    pub fn touched(self, now: u32) -> Self {
+    pub const fn with_modification(self, modification: u32) -> Self {
         Self {
-            modification: now,
-            change: now,
+            modification,
             ..self
         }
     }
+
+    #[must_use]
+    pub const fn with_change(self, change: u32) -> Self {
+        Self { change, ..self }
+    }
+
+    #[must_use]
+    pub const fn with_birth(self, birth: u32) -> Self {
+        Self { birth, ..self }
+    }
+
+    #[must_use]
+    pub const fn access(self) -> u32 {
+        self.access
+    }
+
+    #[must_use]
+    pub const fn modification(self) -> u32 {
+        self.modification
+    }
+
+    #[must_use]
+    pub const fn change(self) -> u32 {
+        self.change
+    }
+
+    #[must_use]
+    pub const fn birth(self) -> u32 {
+        self.birth
+    }
+}
+
+fn parse_object_times(block: [u8; OBJECT_TIMES_LEN]) -> ObjectTimes {
+    let [access, modification, change, birth] = [0, 1, 2, 3].map(|field| {
+        let at = 4 * field;
+        u32::from_le_bytes([block[at], block[at + 1], block[at + 2], block[at + 3]])
+    });
+    ObjectTimes::at(access)
+        .with_modification(modification)
+        .with_change(change)
+        .with_birth(birth)
+}
+
+pub(super) fn encode_object_times(times: ObjectTimes) -> [u8; OBJECT_TIMES_LEN] {
+    let mut out = [0u8; OBJECT_TIMES_LEN];
+    out[0..4].copy_from_slice(&times.access().to_le_bytes());
+    out[4..8].copy_from_slice(&times.modification().to_le_bytes());
+    out[8..12].copy_from_slice(&times.change().to_le_bytes());
+    out[12..16].copy_from_slice(&times.birth().to_le_bytes());
+    out
 }
 
 /// The attribute phase change values a version 2 object header prefix stores, which
@@ -356,8 +378,8 @@ impl ObjectHeaderPrefix {
         let (version_flags, mut buf) = buf.split_at_mut(2);
         version_flags.copy_from_slice(&[OBJECT_HEADER_VERSION, self.flags_byte(width)]);
         if let Some(times) = self.times {
-            let (field, rest) = buf.split_at_mut(ObjectTimes::LEN);
-            field.copy_from_slice(&times.to_bytes());
+            let (field, rest) = buf.split_at_mut(OBJECT_TIMES_LEN);
+            field.copy_from_slice(&encode_object_times(times));
             buf = rest;
         }
         if let Some(phase) = self.attribute_phase_change {
@@ -387,7 +409,7 @@ impl ObjectHeaderPrefix {
     /// Returns the length in bytes the optional blocks add to the prefix.
     pub(super) const fn optional_len(self) -> usize {
         let times = if self.times.is_some() {
-            ObjectTimes::LEN
+            OBJECT_TIMES_LEN
         } else {
             0
         };
@@ -407,6 +429,9 @@ const OBJECT_HEADER_VERSION: u8 = 2;
 // "Version 2 Data Object Header Prefix" of the format specification, version 4.0, places the
 // signature, the version and the flags before every optional field.
 pub(super) const FIXED_LEN: usize = OHDR_SIGNATURE.len() + 2;
+
+// Section `subsubsec_fmt4_dataobject_hdr_prefix_two`, version 4.0, stores four 32-bit timestamps.
+pub(super) const OBJECT_TIMES_LEN: usize = 16;
 
 #[cfg(test)]
 #[path = "tests/prefix.rs"]

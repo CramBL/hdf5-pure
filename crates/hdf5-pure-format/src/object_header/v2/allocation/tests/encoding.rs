@@ -189,7 +189,10 @@ fn prefix_growth_uses_owned_capacity(
 fn padding_keeps_optional_fields_and_discards_old_nil_records(
     #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)] layout: MessageRecordLayout,
     #[values(false, true)] separated: bool,
-    #[values(None, Some(ObjectTimes { access: 1, modification: 2, change: 3, birth: 4 }))]
+    #[values(
+        None,
+        Some(ObjectTimes::at(1).with_modification(2).with_change(3).with_birth(4))
+    )]
     times: Option<ObjectTimes>,
     #[values(None, Some(AttributePhaseChange { max_compact: 8, min_dense: 6 }))] phase: Option<
         AttributePhaseChange,

@@ -126,30 +126,30 @@ fn public_copy_and_delete_commits_preserve_native_count_owners(#[case] edit: Edi
         .prefix()
         .times
         .expect("committed datatype v2 header preserves timestamps");
-    assert_eq!(after_times.access, original_times.access);
-    assert_eq!(after_times.birth, original_times.birth);
-    assert_eq!(after_times.modification, after_times.change);
+    assert_eq!(after_times.access(), original_times.access());
+    assert_eq!(after_times.birth(), original_times.birth());
+    assert_eq!(after_times.modification(), after_times.change());
     assert!(
-        after_times.modification >= original_times.modification,
+        after_times.modification() >= original_times.modification(),
         "modification time regressed: {after_times:?} vs {original_times:?}"
     );
     assert!(
-        after_times.change >= original_times.change,
+        after_times.change() >= original_times.change(),
         "change time regressed: {after_times:?} vs {original_times:?}"
     );
     assert!(
-        after_times.modification <= commit_end.max(original_times.modification),
+        after_times.modification() <= commit_end.max(original_times.modification()),
         "modification time exceeded commit bound {commit_end}: {after_times:?}"
     );
     bytes::set_slice_at(
         &mut expected,
         address + V2_MODIFICATION_TIME_OFFSET,
-        &after_times.modification.to_le_bytes(),
+        &after_times.modification().to_le_bytes(),
     );
     bytes::set_slice_at(
         &mut expected,
         address + V2_CHANGE_TIME_OFFSET,
-        &after_times.change.to_le_bytes(),
+        &after_times.change().to_le_bytes(),
     );
     checksum::restamp(&mut expected, address, end - address);
     assert_eq!(&after[address..padded], &expected[address..padded]);

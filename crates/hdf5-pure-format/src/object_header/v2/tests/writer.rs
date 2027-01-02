@@ -51,12 +51,12 @@ fn supplied_prefix_and_record_metadata_match_independent_bytes(
 ) {
     let prefix = ObjectHeaderPrefix {
         layout: MessageRecordLayout::from_header_flags(flags.0),
-        times: times.then_some(ObjectTimes {
-            access: 1,
-            modification: 2,
-            change: 3,
-            birth: 4,
-        }),
+        times: times.then_some(
+            ObjectTimes::at(1)
+                .with_modification(2)
+                .with_change(3)
+                .with_birth(4),
+        ),
         attribute_phase_change: phase_change.then_some(AttributePhaseChange {
             max_compact: 32,
             min_dense: 24,
@@ -278,12 +278,12 @@ fn finalized_writer_encode_matches_serialize_and_checks_output_bounds(
             layout: MessageRecordLayout::from_header_flags(
                 v2_bytes::HeaderFlags::TRACKS_CREATION_ORDER.0,
             ),
-            times: Some(ObjectTimes {
-                access: 10,
-                modification: 20,
-                change: 30,
-                birth: 40,
-            }),
+            times: Some(
+                ObjectTimes::at(10)
+                    .with_modification(20)
+                    .with_change(30)
+                    .with_birth(40),
+            ),
             attribute_phase_change: Some(AttributePhaseChange {
                 max_compact: 16,
                 min_dense: 8,

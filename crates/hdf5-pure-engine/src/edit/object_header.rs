@@ -1818,9 +1818,9 @@ impl TimestampUpdate {
             Self::Touch(now) => Some(now),
         };
         ObjectHeaderPrefix {
-            times: prefix
-                .times
-                .map(|times| now.map_or(times, |now| times.touched(now))),
+            times: prefix.times.map(|times| {
+                now.map_or(times, |now| times.with_modification(now).with_change(now))
+            }),
             ..prefix
         }
     }
@@ -1961,12 +1961,12 @@ mod tests {
             .unwrap();
         let props = ObjectHeaderPrefix {
             layout,
-            times: Some(ObjectTimes {
-                access: 1,
-                modification: 2,
-                change: 3,
-                birth: 4,
-            }),
+            times: Some(
+                ObjectTimes::at(1)
+                    .with_modification(2)
+                    .with_change(3)
+                    .with_birth(4),
+            ),
             attribute_phase_change: Some(AttributePhaseChange {
                 max_compact: 12,
                 min_dense: 5,
@@ -2044,9 +2044,9 @@ mod tests {
             props.attribute_phase_change
         );
         let times = actual_props.times.unwrap();
-        assert_eq!((times.access, times.birth), (1, 4));
-        assert!(times.modification >= 2);
-        assert!(times.change >= 3);
+        assert_eq!((times.access(), times.birth()), (1, 4));
+        assert!(times.modification() >= 2);
+        assert!(times.change() >= 3);
     }
 
     #[rstest]

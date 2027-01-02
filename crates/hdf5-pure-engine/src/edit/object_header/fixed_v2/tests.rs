@@ -32,12 +32,10 @@ use crate::edit::object_header::{self, OhChunk, OhRegion, TimestampUpdate};
 use crate::error::{Error, FormatError};
 use crate::source::BytesSource;
 
-const SAMPLE_TIMES: ObjectTimes = ObjectTimes {
-    access: 100,
-    modification: 200,
-    change: 300,
-    birth: 400,
-};
+const SAMPLE_TIMES: ObjectTimes = ObjectTimes::at(100)
+    .with_modification(200)
+    .with_change(300)
+    .with_birth(400);
 
 const TRACKED: MessageRecordLayout =
     MessageRecordLayout::from_header_flags(HeaderFlags::TRACKS_CREATION_ORDER.0);
@@ -93,10 +91,10 @@ fn single_sector_single_chunk_header_fitting_in_place_plans_option_a() {
     let widths = FormatWidths::EIGHT;
     let root_bytes = independent::Header::new()
         .timestamps(Timestamps {
-            access: SAMPLE_TIMES.access,
-            modification: SAMPLE_TIMES.modification,
-            change: SAMPLE_TIMES.change,
-            birth: SAMPLE_TIMES.birth,
+            access: SAMPLE_TIMES.access(),
+            modification: SAMPLE_TIMES.modification(),
+            change: SAMPLE_TIMES.change(),
+            birth: SAMPLE_TIMES.birth(),
         })
         .message(Message::new(RecordType::DATATYPE, &[1; 16]))
         .message(Message::new(RecordType::ATTRIBUTE, &[2; 16]))
@@ -131,7 +129,7 @@ fn single_sector_single_chunk_header_fitting_in_place_plans_option_a() {
     let (parsed, _) = ObjectHeaderRootChunk::parse_prefix(write.bytes()).unwrap();
     assert_eq!(
         parsed.prefix().prefix().times,
-        Some(SAMPLE_TIMES.touched(999))
+        Some(SAMPLE_TIMES.with_modification(999).with_change(999))
     );
 }
 
@@ -279,10 +277,10 @@ fn single_sector_split_header_with_timestamp_update_plans_continuation_chunk_and
     );
     let root_bytes = independent::Header::new()
         .timestamps(Timestamps {
-            access: SAMPLE_TIMES.access,
-            modification: SAMPLE_TIMES.modification,
-            change: SAMPLE_TIMES.change,
-            birth: SAMPLE_TIMES.birth,
+            access: SAMPLE_TIMES.access(),
+            modification: SAMPLE_TIMES.modification(),
+            change: SAMPLE_TIMES.change(),
+            birth: SAMPLE_TIMES.birth(),
         })
         .message(Message::continuation(
             continuation_rel,
@@ -329,7 +327,7 @@ fn single_sector_split_header_with_timestamp_update_plans_continuation_chunk_and
     assert_eq!(consumed, root_timestamp.bytes().len());
     assert_eq!(
         parsed_root.prefix().prefix().times,
-        Some(SAMPLE_TIMES.touched(999))
+        Some(SAMPLE_TIMES.with_modification(999).with_change(999))
     );
     assert_eq!(
         parsed_root.frame().records_region(),
@@ -348,10 +346,10 @@ fn split_header_with_timestamp_update_plans_continuation_switch_when_chunk_strad
     );
     let root_bytes = independent::Header::new()
         .timestamps(Timestamps {
-            access: SAMPLE_TIMES.access,
-            modification: SAMPLE_TIMES.modification,
-            change: SAMPLE_TIMES.change,
-            birth: SAMPLE_TIMES.birth,
+            access: SAMPLE_TIMES.access(),
+            modification: SAMPLE_TIMES.modification(),
+            change: SAMPLE_TIMES.change(),
+            birth: SAMPLE_TIMES.birth(),
         })
         .message(Message::continuation(
             continuation_rel,
@@ -387,7 +385,7 @@ fn split_header_with_timestamp_update_plans_continuation_switch_when_chunk_strad
     };
     assert_eq!(
         switch_plan.new_prefix.times,
-        Some(SAMPLE_TIMES.touched(999))
+        Some(SAMPLE_TIMES.with_modification(999).with_change(999))
     );
     assert_eq!(
         switch_plan.superseded_continuations(),
@@ -397,10 +395,10 @@ fn split_header_with_timestamp_update_plans_continuation_switch_when_chunk_strad
     let straddling_continuation_rel = 1_016u64;
     let straddling_continuation_root = independent::Header::new()
         .timestamps(Timestamps {
-            access: SAMPLE_TIMES.access,
-            modification: SAMPLE_TIMES.modification,
-            change: SAMPLE_TIMES.change,
-            birth: SAMPLE_TIMES.birth,
+            access: SAMPLE_TIMES.access(),
+            modification: SAMPLE_TIMES.modification(),
+            change: SAMPLE_TIMES.change(),
+            birth: SAMPLE_TIMES.birth(),
         })
         .message(Message::continuation(
             straddling_continuation_rel,
@@ -482,10 +480,10 @@ fn single_sector_split_header_with_retained_dataspace_and_timestamp_update_rewri
     );
     let root_bytes = independent::Header::new()
         .timestamps(Timestamps {
-            access: SAMPLE_TIMES.access,
-            modification: SAMPLE_TIMES.modification,
-            change: SAMPLE_TIMES.change,
-            birth: SAMPLE_TIMES.birth,
+            access: SAMPLE_TIMES.access(),
+            modification: SAMPLE_TIMES.modification(),
+            change: SAMPLE_TIMES.change(),
+            birth: SAMPLE_TIMES.birth(),
         })
         .message(Message::new(RecordType::DATASPACE, &[0x11; 16]))
         .message(Message::continuation(
