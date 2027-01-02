@@ -8,7 +8,7 @@ use std::fs;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::{
     AttrValue, CharacterSet, ComplexType, Datatype, FileSpaceSettings, FloatingPointType,
-    LinkOrder, MaxExtent, MessageType as CoreMessageType, OffsetWidth, PhysicalAddress,
+    IterationOrder, MaxExtent, MessageType as CoreMessageType, OffsetWidth, PhysicalAddress,
     RelativeAddress, SoftLink, StringPadding, VariableLengthType,
 };
 use hdf5_pure_format::__private::{
@@ -62,7 +62,7 @@ fn commit_datatype_interleaves_with_tracked_and_indexed_link_creation_order_and_
     let names: Vec<String> = reopened
         .group("ordered")
         .unwrap()
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap()
         .map(|link| link.unwrap().name().as_str().unwrap().to_owned())
         .collect();

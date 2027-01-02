@@ -3,8 +3,9 @@ use std::fs;
 
 use hdf5_pure::{
     BaseAddress, CharacterSet, CreationOrder, Error, File, FileAccessProperties, FileBuilder,
-    FileCreateProperties, FormatError, LibVer, Link, LinkOrder, LinkPhaseChange, LinkTarget, Links,
-    MaxExtent, MessageType as CoreMessageType, Object, OffsetWidth, RelativeAddress, UserLinkKind,
+    FileCreateProperties, FormatError, IterationOrder, LibVer, Link, LinkPhaseChange, LinkTarget,
+    Links, MaxExtent, MessageType as CoreMessageType, Object, OffsetWidth, RelativeAddress,
+    UserLinkKind,
 };
 use hdf5_pure_format::__private::{
     AccessMode, BTreeV2Header, DenseLinkPlan, FormatWidths, GroupLinkStorage,
@@ -240,7 +241,7 @@ fn group_links_in_order_handles_v2_policies_and_orders(
     assert_eq!(native_names, expected_sorted);
 
     let by_name: Vec<String> = root
-        .links_in_order(LinkOrder::Name)
+        .links_in_order(IterationOrder::Name)
         .unwrap()
         .map(|link| link.unwrap().name().as_str().unwrap().to_owned())
         .collect();
@@ -248,7 +249,9 @@ fn group_links_in_order_handles_v2_policies_and_orders(
 
     match policy {
         CreationOrder::Untracked => {
-            let err = root.links_in_order(LinkOrder::CreationOrder).unwrap_err();
+            let err = root
+                .links_in_order(IterationOrder::CreationOrder)
+                .unwrap_err();
             let Error::CreationOrderNotTracked(reported) = err else {
                 panic!("expected CreationOrderNotTracked, got {err:?}");
             };
@@ -256,7 +259,7 @@ fn group_links_in_order_handles_v2_policies_and_orders(
         }
         CreationOrder::Tracked | CreationOrder::Indexed => {
             let ordered: Vec<Link> = root
-                .links_in_order(LinkOrder::CreationOrder)
+                .links_in_order(IterationOrder::CreationOrder)
                 .unwrap()
                 .collect::<Result<_, _>>()
                 .unwrap();
@@ -290,13 +293,15 @@ fn v1_symbol_table_links_support_native_and_name_and_reject_creation_order() {
     assert_eq!(native, expected);
 
     let by_name: Vec<String> = root
-        .links_in_order(LinkOrder::Name)
+        .links_in_order(IterationOrder::Name)
         .unwrap()
         .map(|entry| entry.unwrap().name().as_str().unwrap().to_owned())
         .collect();
     assert_eq!(by_name, expected);
 
-    let err = root.links_in_order(LinkOrder::CreationOrder).unwrap_err();
+    let err = root
+        .links_in_order(IterationOrder::CreationOrder)
+        .unwrap_err();
     let Error::CreationOrderNotTracked(reported) = err else {
         panic!("expected CreationOrderNotTracked, got {err:?}");
     };
@@ -357,7 +362,7 @@ fn group_links_in_order_rejects_malformed_link_info_and_missing_creation_orders(
     let indexed_err = File::from_bytes(indexed_without_tracked_bytes)
         .unwrap()
         .root()
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap_err();
     assert!(
         matches!(
@@ -388,7 +393,7 @@ fn group_links_in_order_rejects_malformed_link_info_and_missing_creation_orders(
     let compact_err = File::from_bytes(missing_compact_order_bytes)
         .unwrap()
         .root()
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap_err();
     assert!(
         matches!(
@@ -402,7 +407,7 @@ fn group_links_in_order_rejects_malformed_link_info_and_missing_creation_orders(
     let missing_index_err = File::from_bytes(dense_missing_index_bytes)
         .unwrap()
         .root()
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap_err();
     assert!(
         matches!(
@@ -416,7 +421,7 @@ fn group_links_in_order_rejects_malformed_link_info_and_missing_creation_orders(
     let dense_tracked_err = File::from_bytes(dense_missing_order_bytes)
         .unwrap()
         .root()
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap_err();
     assert!(
         matches!(
@@ -434,7 +439,7 @@ fn compact_links_in_name_order_rejects_malformed_link_message_prefix() {
     let version_file = File::from_bytes(single_bad_version_bytes).unwrap();
     let version_err = version_file
         .root()
-        .links_in_order(LinkOrder::Name)
+        .links_in_order(IterationOrder::Name)
         .unwrap_err();
     assert!(
         matches!(
@@ -453,7 +458,10 @@ fn compact_links_in_name_order_rejects_malformed_link_message_prefix() {
         Message::new(MessageType::LINK, &[0x01, 0x00]),
     ]);
     let eof_file = File::from_bytes(truncated_second_bytes).unwrap();
-    let eof_err = eof_file.root().links_in_order(LinkOrder::Name).unwrap_err();
+    let eof_err = eof_file
+        .root()
+        .links_in_order(IterationOrder::Name)
+        .unwrap_err();
     assert!(
         matches!(
             eof_err,
@@ -476,14 +484,14 @@ fn group_links_early_exit_avoids_scanning_full_group(#[case] case: EarlyExitCase
     let (bytes, order) = match case {
         EarlyExitCase::DenseNative => (
             build_dense_group_file(512, CreationOrder::Indexed),
-            LinkOrder::Native,
+            IterationOrder::Native,
         ),
         EarlyExitCase::DenseIndexedCreationOrder => (
             build_dense_group_file(512, CreationOrder::Indexed),
-            LinkOrder::CreationOrder,
+            IterationOrder::CreationOrder,
         ),
-        EarlyExitCase::V1Native => (build_v1_group_file(128), LinkOrder::Native),
-        EarlyExitCase::V1Name => (build_v1_group_file(128), LinkOrder::Name),
+        EarlyExitCase::V1Native => (build_v1_group_file(128), IterationOrder::Native),
+        EarlyExitCase::V1Name => (build_v1_group_file(128), IterationOrder::Name),
     };
 
     let full_source = SharedSource::new(CountingSource::new(MemorySource::new(bytes.clone())));
@@ -590,7 +598,7 @@ fn group_links_size_hint_follows_storage_contract_and_ignores_corrupt_total_reco
 
     let corrupt_dense_bytes = corrupt_dense_btree_total_records(dense_bytes);
     let corrupt_file = File::from_bytes(corrupt_dense_bytes).unwrap();
-    for order in [LinkOrder::Native, LinkOrder::CreationOrder] {
+    for order in [IterationOrder::Native, IterationOrder::CreationOrder] {
         let mut links = corrupt_file.root().links_in_order(order).unwrap();
         assert_eq!(links.size_hint(), (0, None));
         let first = links.next().unwrap().unwrap();
@@ -664,14 +672,14 @@ fn staged_overlays_uncommitted_groups_discarded_and_reference_handles() {
     assert_eq!(uncommitted_native, vec!["aardvark", "zeta"]);
 
     let uncommitted_by_name: Vec<String> = uncommitted
-        .links_in_order(LinkOrder::Name)
+        .links_in_order(IterationOrder::Name)
         .unwrap()
         .map(|entry| entry.unwrap().name().as_str().unwrap().to_owned())
         .collect();
     assert_eq!(uncommitted_by_name, vec!["aardvark", "zeta"]);
 
     let uncommitted_order_err = uncommitted
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap_err();
     let Error::NotCommitted(uncommitted_path) = uncommitted_order_err else {
         panic!("expected NotCommitted, got {uncommitted_order_err:?}");
@@ -679,7 +687,7 @@ fn staged_overlays_uncommitted_groups_discarded_and_reference_handles() {
     assert_eq!(uncommitted_path, "staged_group");
 
     let root_creation: Vec<(String, Option<u64>)> = root
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap()
         .map(|entry| {
             let link = entry.unwrap();
@@ -701,7 +709,7 @@ fn staged_overlays_uncommitted_groups_discarded_and_reference_handles() {
     );
 
     let root_by_name: Vec<String> = root
-        .links_in_order(LinkOrder::Name)
+        .links_in_order(IterationOrder::Name)
         .unwrap()
         .map(|entry| entry.unwrap().name().as_str().unwrap().to_owned())
         .collect();
@@ -745,7 +753,7 @@ fn staged_overlays_uncommitted_groups_discarded_and_reference_handles() {
     assert_eq!(ref_staged_link.name().as_str(), Ok("staged_under_target"));
     assert_eq!(ref_staged_link.target(), &LinkTarget::Hard);
     let ref_names: Vec<String> = ref_group
-        .links_in_order(LinkOrder::Name)
+        .links_in_order(IterationOrder::Name)
         .unwrap()
         .map(|entry| entry.unwrap().name().as_str().unwrap().to_owned())
         .collect();
@@ -790,7 +798,7 @@ fn v1_and_dense_staged_overlays_merge_and_replace_cleanly() {
     v1_root.create_group("item_003_mid").unwrap();
     v1_root.create_group("zzz_last").unwrap();
 
-    let v1_by_name = v1_root.links_in_order(LinkOrder::Name).unwrap();
+    let v1_by_name = v1_root.links_in_order(IterationOrder::Name).unwrap();
     assert_eq!(v1_by_name.size_hint(), (0, None));
     let v1_names: Vec<String> = v1_by_name
         .map(|entry| entry.unwrap().name().as_str().unwrap().to_owned())
@@ -830,7 +838,7 @@ fn v1_and_dense_staged_overlays_merge_and_replace_cleanly() {
         1
     );
     let dense_ordered: Vec<Link> = dense_root
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();

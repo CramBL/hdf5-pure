@@ -3,7 +3,7 @@ use std::path::Path;
 
 use hdf5_pure::{
     CreationOrder, Error, ExternalLink, File, FileBuilder, FileCreateProperties, FileSpaceSettings,
-    Group, LengthWidth, LibVer, LinkOrder, LinkPhaseChange, LinkTarget, Object, OffsetWidth,
+    Group, IterationOrder, LengthWidth, LibVer, LinkPhaseChange, LinkTarget, Object, OffsetWidth,
     SoftLink, SuperblockVersion,
 };
 use hdf5_pure_format::__private::LinkCreationOrderIndex;
@@ -225,7 +225,7 @@ fn staged_group_with_link_creation_order_preserves_interleaved_call_order_and_co
     };
     assert_eq!(pending_path, "ordered");
     let order_err = pending
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap_err();
     let Error::NotCommitted(order_path) = order_err else {
         panic!("expected NotCommitted, got {order_err:?}");
@@ -310,7 +310,7 @@ fn staged_group_with_link_creation_order_preserves_interleaved_call_order_and_co
 
     if matches!(order, CreationOrder::Untracked) {
         let err = ordered
-            .links_in_order(LinkOrder::CreationOrder)
+            .links_in_order(IterationOrder::CreationOrder)
             .unwrap_err();
         let Error::CreationOrderNotTracked(group_path) = err else {
             panic!("expected CreationOrderNotTracked, got {err:?}");
@@ -1006,7 +1006,7 @@ fn native_order_pairs(group: &Group) -> Vec<(String, Option<u64>)> {
 
 fn creation_order_pairs(group: &Group) -> Vec<(String, Option<u64>)> {
     group
-        .links_in_order(LinkOrder::CreationOrder)
+        .links_in_order(IterationOrder::CreationOrder)
         .unwrap()
         .map(|entry| {
             let link = entry.unwrap();

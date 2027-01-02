@@ -6,8 +6,8 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::ExternalLink;
+use hdf5_pure_core::IterationOrder;
 use hdf5_pure_core::Link;
-use hdf5_pure_core::LinkOrder;
 use hdf5_pure_core::LinkTarget;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::RelativeAddress;
@@ -1358,9 +1358,9 @@ fn newly_staged_group_with_only_symbolic_links_honors_phase_change_and_creation_
     assert_eq!(group.link_phase_change().unwrap(), phase_change);
     assert_eq!(group.link_creation_order().unwrap(), creation_order);
     let order = if matches!(creation_order, CreationOrder::Untracked) {
-        LinkOrder::Name
+        IterationOrder::Name
     } else {
-        LinkOrder::CreationOrder
+        IterationOrder::CreationOrder
     };
     let links: Vec<Link> = group
         .links_in_order(order)

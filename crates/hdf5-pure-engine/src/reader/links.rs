@@ -8,8 +8,8 @@ use core::iter::FusedIterator;
 
 use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::{
-    CharacterSet, FormatError, Link, LinkName, LinkOrder, LinkTarget, MessageType, OffsetWidth,
-    RelativeAddress,
+    CharacterSet, FormatError, IterationOrder, Link, LinkName, LinkTarget, MessageType,
+    OffsetWidth, RelativeAddress,
 };
 use hdf5_pure_format::__private::{
     LinkInfoMessage, LinkMessage, LinkMessageView, ObjectHeader, SymbolTableMessage,
@@ -74,7 +74,7 @@ pub struct Links {
 }
 
 impl Links {
-    pub(super) fn open(group: &Group, order: LinkOrder) -> Result<Self, Error> {
+    pub(super) fn open(group: &Group, order: IterationOrder) -> Result<Self, Error> {
         group.file.try_with_read_section(|section| {
             group.require_creation_in(section)?;
             let epoch = LinkEpoch::capture(section);
@@ -384,10 +384,10 @@ enum LinksState {
 
 fn build_uncommitted_state(
     group: &Group,
-    order: LinkOrder,
+    order: IterationOrder,
     raw_staged: StagedChildren,
 ) -> Result<LinksState, Error> {
-    if order == LinkOrder::CreationOrder {
+    if order == IterationOrder::CreationOrder {
         return Err(Error::NotCommitted(super::reported_path(
             group.path.as_ref(),
         )));
@@ -399,7 +399,7 @@ fn build_uncommitted_state(
             child.target.to_link_target(),
         ));
     }
-    if order == LinkOrder::Name {
+    if order == IterationOrder::Name {
         links.sort_by(|left, right| left.name().as_bytes().cmp(right.name().as_bytes()));
     }
     Ok(LinksState::Ready(links.into_iter()))
@@ -409,10 +409,10 @@ fn build_symbol_table_state(
     section: &ReadSection<'_>,
     group: &Group,
     header: &ObjectHeader,
-    order: LinkOrder,
+    order: IterationOrder,
     raw_staged: StagedChildren,
 ) -> Result<LinksState, Error> {
-    if order == LinkOrder::CreationOrder {
+    if order == IterationOrder::CreationOrder {
         return Err(Error::CreationOrderNotTracked(super::reported_path(
             group.path.as_ref(),
         )));
@@ -425,7 +425,7 @@ fn build_symbol_table_state(
         .decode::<SymbolTableMessage>(section.format_widths().offsets)?
         .into_value();
     let (suppressed, mut staged_links) = collect_staged_overlay(section, header, raw_staged)?;
-    let merge_by_name = order == LinkOrder::Name;
+    let merge_by_name = order == IterationOrder::Name;
     if merge_by_name {
         staged_links.sort_by(|left, right| left.name().as_bytes().cmp(right.name().as_bytes()));
     }
@@ -448,7 +448,7 @@ fn build_v2_state(
     section: &ReadSection<'_>,
     group: &Group,
     header: ObjectHeader,
-    order: LinkOrder,
+    order: IterationOrder,
     raw_staged: StagedChildren,
 ) -> Result<LinksState, Error> {
     let link_info = section.messages(&header).link_info()?;
@@ -480,12 +480,12 @@ fn build_compact_state(
     group: &Group,
     header: ObjectHeader,
     link_info: Option<&LinkInfoMessage>,
-    order: LinkOrder,
+    order: IterationOrder,
     raw_staged: StagedChildren,
 ) -> Result<LinksState, Error> {
     let offset_width = section.format_widths().offsets;
     match order {
-        LinkOrder::CreationOrder => {
+        IterationOrder::CreationOrder => {
             let policy = match link_info {
                 Some(info) => CreationOrder::from_link_info(info)?,
                 None => CreationOrder::Untracked,
@@ -517,7 +517,7 @@ fn build_compact_state(
             links.extend(staged_links);
             Ok(LinksState::Ready(links.into_iter()))
         }
-        LinkOrder::Name => {
+        IterationOrder::Name => {
             let (suppressed, staged_links) = collect_staged_overlay(section, &header, raw_staged)?;
             if staged_links.is_empty() && suppressed.is_empty() {
                 let mut bodies = extract_compact_link_bodies(header);
@@ -556,7 +556,7 @@ fn build_compact_state(
                 Ok(LinksState::Ready(links.into_iter()))
             }
         }
-        LinkOrder::Native => {
+        IterationOrder::Native => {
             let (suppressed, staged_links) = collect_staged_overlay(section, &header, raw_staged)?;
             let bodies = extract_compact_link_bodies(header);
             Ok(LinksState::Compact {
@@ -575,11 +575,11 @@ fn build_dense_state(
     header: &ObjectHeader,
     link_info: &LinkInfoMessage,
     heap_address: RelativeAddress,
-    order: LinkOrder,
+    order: IterationOrder,
     raw_staged: StagedChildren,
 ) -> Result<LinksState, Error> {
     match order {
-        LinkOrder::CreationOrder => {
+        IterationOrder::CreationOrder => {
             let policy = CreationOrder::from_link_info(link_info)?;
             match policy {
                 CreationOrder::Untracked => Err(Error::CreationOrderNotTracked(
@@ -630,7 +630,7 @@ fn build_dense_state(
                 }
             }
         }
-        LinkOrder::Name => {
+        IterationOrder::Name => {
             let btree_address = link_info
                 .btree_name_index_address()
                 .ok_or(FormatError::MissingDenseLinkNameIndex)?;
@@ -650,7 +650,7 @@ fn build_dense_state(
             links.sort_by(|left, right| left.name().as_bytes().cmp(right.name().as_bytes()));
             Ok(LinksState::Ready(links.into_iter()))
         }
-        LinkOrder::Native => {
+        IterationOrder::Native => {
             let btree_address = link_info
                 .btree_name_index_address()
                 .ok_or(FormatError::MissingDenseLinkNameIndex)?;

@@ -2,7 +2,7 @@ use std::fs;
 
 use hdf5_pure::{
     CreationOrder, Datatype, Error, ExternalLink, File, FileBuilder, FileCreateProperties,
-    FileSpaceSettings, FormatError, LengthWidth, LibVer, Link, LinkOrder, LinkPhaseChange,
+    FileSpaceSettings, FormatError, IterationOrder, LengthWidth, LibVer, Link, LinkPhaseChange,
     LinkTarget, Object, OffsetWidth, SoftLink, SuperblockVersion,
 };
 use rstest::rstest;
@@ -236,7 +236,7 @@ fn staged_symbolic_links_are_visible_in_link_queries_and_blocked_from_object_ope
     );
 
     let root_by_name: Vec<(String, LinkTarget)> = root
-        .links_in_order(LinkOrder::Name)
+        .links_in_order(IterationOrder::Name)
         .unwrap()
         .map(|item| {
             let link = item.unwrap();
@@ -262,7 +262,7 @@ fn staged_symbolic_links_are_visible_in_link_queries_and_blocked_from_object_ope
     );
 
     let staged_by_name: Vec<(String, LinkTarget)> = staged_group
-        .links_in_order(LinkOrder::Name)
+        .links_in_order(IterationOrder::Name)
         .unwrap()
         .map(|item| {
             let link = item.unwrap();
@@ -414,7 +414,7 @@ fn dense_transitions_reversions_and_creation_order_counters_persist_for_symbolic
     let reopened = File::open(&path).unwrap();
     let transition = reopened.group("transition").unwrap();
     let mut names: Vec<String> = transition
-        .links_in_order(LinkOrder::Name)
+        .links_in_order(IterationOrder::Name)
         .unwrap()
         .map(|link| link.unwrap().name().as_str().unwrap().to_owned())
         .collect();
@@ -428,7 +428,7 @@ fn dense_transitions_reversions_and_creation_order_counters_persist_for_symbolic
     for (group_name, expected_ext) in [("tracked", "/b"), ("indexed_dense", "/c")] {
         let group = reopened.group(group_name).unwrap();
         let ordered: Vec<(String, Option<u64>, LinkTarget)> = group
-            .links_in_order(LinkOrder::CreationOrder)
+            .links_in_order(IterationOrder::CreationOrder)
             .unwrap()
             .map(|item| {
                 let link = item.unwrap();

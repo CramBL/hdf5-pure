@@ -127,8 +127,8 @@ pub enum Error {
     /// The group does not track link creation order.
     ///
     /// [`Group::links_in_order`](crate::Group::links_in_order) returns this variant for
-    /// [`LinkOrder::CreationOrder`](hdf5_pure_core::LinkOrder::CreationOrder) on version 1
-    /// symbol-table groups and on groups whose [`CreationOrder`](crate::CreationOrder) policy is
+    /// [`IterationOrder::CreationOrder`](hdf5_pure_core::IterationOrder::CreationOrder) on version
+    /// 1 symbol-table groups and on groups whose [`CreationOrder`](crate::CreationOrder) policy is
     /// [`CreationOrder::Untracked`](crate::CreationOrder::Untracked). The payload is the group's
     /// path, or empty when the handle was opened by object reference.
     CreationOrderNotTracked(String),
