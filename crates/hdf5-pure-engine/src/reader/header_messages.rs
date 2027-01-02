@@ -5,6 +5,7 @@ use core::cell::Cell;
 
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::MessageType;
+use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::BodyOrigin;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayout;
@@ -131,6 +132,65 @@ impl<'a> HeaderMessages<'a> {
             return Ok(CreationOrder::Untracked);
         };
         Ok(CreationOrder::from_link_info(&info)?)
+    }
+
+    pub(super) fn attribute_creation_order(&self) -> Result<CreationOrder, Error> {
+        let Some(prefix) = self.header.prefix else {
+            return Ok(CreationOrder::Untracked);
+        };
+        let info = self.attribute_info()?;
+        let tracked = prefix.layout.tracks_creation_order();
+        let indexed = prefix.layout.indexes_creation_order();
+        if indexed && !tracked {
+            return Err(FormatError::AttributeCreationOrderIndexedWithoutTracking.into());
+        }
+        if let Some(info) = info {
+            let info_tracked = info.max_creation_index().is_some();
+            let info_indexed = info.indexes_creation_order();
+            if info_indexed && !info_tracked {
+                return Err(FormatError::AttributeCreationOrderIndexedWithoutTracking.into());
+            }
+            if info_tracked != tracked || info_indexed != indexed {
+                return Err(FormatError::AttributeCreationOrderMetadataMismatch.into());
+            }
+        }
+        if !tracked {
+            return Ok(CreationOrder::Untracked);
+        }
+        Ok(if indexed {
+            CreationOrder::Indexed
+        } else {
+            CreationOrder::Tracked
+        })
+    }
+
+    pub(super) fn attribute_info(&self) -> Result<Option<AttributeInfoMessage>, Error> {
+        let mut messages = self
+            .header
+            .message_bodies()
+            .filter(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO);
+        let Some(entry) = messages.next() else {
+            return Ok(None);
+        };
+        if messages.next().is_some() {
+            return Err(FormatError::DuplicateAttributeInfo.into());
+        }
+        let resolved = self.message_body(entry)?;
+        let body = resolved.as_body();
+        let info = match body.origin() {
+            BodyOrigin::ObjectHeaderRecord {
+                version: ObjectHeaderVersion::One,
+            } => {
+                AttributeInfoMessage::decode_prefix(body.bytes(), self.widths.offsets)?.into_value()
+            }
+            BodyOrigin::ObjectHeaderRecord {
+                version: ObjectHeaderVersion::Two,
+            }
+            | BodyOrigin::ExactObject => {
+                AttributeInfoMessage::decode_frame(body.bytes(), self.widths.offsets)?
+            }
+        };
+        Ok(Some(info))
     }
 
     /// Reads Group Info, using defaults when the header omits the message.

@@ -4407,6 +4407,34 @@ impl Group {
         })
     }
 
+    /// Returns the attribute creation-order policy from the group's stored metadata.
+    ///
+    /// Returns [`CreationOrder::Untracked`] for a version 1 object header, and reads the policy
+    /// from the version 2 object header prefix flags and any Attribute Info message otherwise.
+    /// libhdf5 reports these flags through `H5Pget_attr_creation_order`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] for a staged group before [`File::commit`],
+    /// [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] for an invalidated handle reached by reference,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotAGroup`] if the resolved object is not a group.
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::DuplicateAttributeInfo`] for repeated
+    /// Attribute Info messages, [`FormatError::AttributeCreationOrderIndexedWithoutTracking`] or
+    /// [`FormatError::AttributeCreationOrderMetadataMismatch`] for inconsistent object-header and
+    /// Attribute Info flags, or another [`FormatError`] variant for malformed metadata or a source
+    /// read failure. Path resolution errors are propagated.
+    pub fn attribute_creation_order(&self) -> Result<CreationOrder, Error> {
+        self.with_header(|section, header| {
+            if !header.is_group() {
+                return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
+            }
+            section.messages(header).attribute_creation_order()
+        })
+    }
+
     /// Returns the direct link `name` in this group, or [`None`] if absent.
     ///
     /// Accepts a single link-name component, without `'/'`, and inspects the group's link metadata
@@ -8567,6 +8595,33 @@ impl Dataset {
     /// reading its metadata, or parsing attribute messages.
     pub fn attrs(&self) -> Result<BTreeMap<String, AttrValue>, Error> {
         self.with_state(|section, state| section.attribute_values(&state.header))
+    }
+
+    /// Returns the attribute creation-order policy from the dataset's stored metadata.
+    ///
+    /// Returns [`CreationOrder::Untracked`] for a version 1 object header, and reads the policy
+    /// from the version 2 object header prefix flags and any Attribute Info message otherwise.
+    /// libhdf5 reports these flags through `H5Pget_attr_creation_order`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] for a staged dataset before [`File::commit`],
+    /// [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] for an invalidated handle reached by reference,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotADataset`] if the resolved object is not a dataset.
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::DuplicateAttributeInfo`] for repeated
+    /// Attribute Info messages, [`FormatError::AttributeCreationOrderIndexedWithoutTracking`] or
+    /// [`FormatError::AttributeCreationOrderMetadataMismatch`] for inconsistent object-header and
+    /// Attribute Info flags, or another [`FormatError`] variant for malformed metadata or a source
+    /// read failure. Path resolution errors are propagated.
+    pub fn attribute_creation_order(&self) -> Result<CreationOrder, Error> {
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "method item fixes the DatasetMessages lifetime and fails the higher-ranked bound"
+        )]
+        self.with_messages(|messages| messages.attribute_creation_order())
     }
 
     /// Opens the attribute named `name` on this dataset, or returns `None` if absent.
