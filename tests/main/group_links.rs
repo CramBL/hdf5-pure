@@ -427,6 +427,46 @@ fn group_links_in_order_rejects_malformed_link_info_and_missing_creation_orders(
     );
 }
 
+#[test]
+fn compact_links_in_name_order_rejects_malformed_link_message_prefix() {
+    let single_bad_version_bytes =
+        build_compact_root_with_messages(vec![Message::new(MessageType::LINK, &[0x02, 0x00])]);
+    let version_file = File::from_bytes(single_bad_version_bytes).unwrap();
+    let version_err = version_file
+        .root()
+        .links_in_order(LinkOrder::Name)
+        .unwrap_err();
+    assert!(
+        matches!(
+            version_err,
+            Error::Format(FormatError::InvalidLinkVersion(2))
+        ),
+        "{version_err:?}"
+    );
+    version_file.close().unwrap();
+
+    let truncated_second_bytes = build_compact_root_with_messages(vec![
+        Message::new(
+            MessageType::LINK,
+            &HardLink::new("valid", 0x1000).build(Widths::EIGHT),
+        ),
+        Message::new(MessageType::LINK, &[0x01, 0x00]),
+    ]);
+    let eof_file = File::from_bytes(truncated_second_bytes).unwrap();
+    let eof_err = eof_file.root().links_in_order(LinkOrder::Name).unwrap_err();
+    assert!(
+        matches!(
+            eof_err,
+            Error::Format(FormatError::UnexpectedEof {
+                expected: 3,
+                available: 2,
+            })
+        ),
+        "{eof_err:?}"
+    );
+    eof_file.close().unwrap();
+}
+
 #[rstest]
 #[case::dense_native(EarlyExitCase::DenseNative)]
 #[case::dense_indexed_creation_order(EarlyExitCase::DenseIndexedCreationOrder)]

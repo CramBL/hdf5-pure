@@ -1,5 +1,7 @@
-use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::{File, FileAccessProperties, FileBuilder, MaxExtent, SyncPolicy};
+use hdf5_pure::{
+    CreationOrder, File, FileAccessProperties, FileBuilder, FileCreateProperties,
+    FileSpaceSettings, Link, LinkOrder, LinkPhaseChange, MaxExtent, SyncPolicy,
+};
 use test_util::allocation;
 
 /// Opening one child of a group costs the group's header, not one allocation per
@@ -460,4 +462,145 @@ fn group_link_lookup_bounds_name_allocations() {
     );
     drop(long_root);
     long_file.close().unwrap();
+}
+
+#[test]
+fn compact_and_tracked_links_in_order_sort_in_place() {
+    const LINKS: usize = 256;
+
+    let mut compact_builder = FileBuilder::new();
+    compact_builder.with_create_properties(
+        FileCreateProperties::new()
+            .with_root_group_link_phase_change(LinkPhaseChange::from_constants::<512, 0>())
+            .with_root_group_link_creation_order(CreationOrder::Tracked),
+    );
+    for index in 0..LINKS {
+        let shuffled = (index * 73) % LINKS;
+        compact_builder
+            .create_dataset(&format!("item_{shuffled:04}"))
+            .with_data(&[i32::try_from(index).unwrap()]);
+    }
+    let compact_file = File::from_bytes(compact_builder.finish().unwrap()).unwrap();
+    let compact_root = compact_file.root();
+    assert_eq!(compact_root.links().unwrap().count(), LINKS);
+
+    let (compact_native, compact_native_measured) =
+        allocation::measure("compact_links_native_open", || {
+            compact_root.links().unwrap()
+        });
+    assert_eq!(compact_native.count(), LINKS);
+
+    let (compact_by_name, compact_name_measured) =
+        allocation::measure("compact_links_name_open", || {
+            compact_root.links_in_order(LinkOrder::Name).unwrap()
+        });
+    assert!(
+        compact_name_measured.blocks <= compact_native_measured.blocks + 4,
+        "name: {compact_name_measured}; native: {compact_native_measured}"
+    );
+    let compact_names: Vec<String> = compact_by_name
+        .map(|entry| entry.unwrap().name().as_str().unwrap().to_owned())
+        .collect();
+    let expected_names: Vec<String> = (0..LINKS).map(|index| format!("item_{index:04}")).collect();
+    assert_eq!(compact_names, expected_names);
+
+    let (compact_creation, compact_creation_measured) =
+        allocation::measure("compact_links_creation_order_open", || {
+            compact_root
+                .links_in_order(LinkOrder::CreationOrder)
+                .unwrap()
+        });
+    let expected_creation_names: Vec<String> = (0..LINKS)
+        .map(|index| format!("item_{:04}", (index * 73) % LINKS))
+        .collect();
+    let compact_creation_links: Vec<Link> = compact_creation.collect::<Result<_, _>>().unwrap();
+    assert_eq!(compact_creation_links.len(), LINKS);
+    assert_eq!(
+        compact_creation_links
+            .iter()
+            .map(Link::creation_order)
+            .collect::<Vec<_>>(),
+        (0..LINKS as u64).map(Some).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        compact_creation_links
+            .iter()
+            .map(|link| link.name().as_str().unwrap().to_owned())
+            .collect::<Vec<_>>(),
+        expected_creation_names
+    );
+    assert!(
+        compact_creation_measured.live_bytes >= (LINKS * size_of::<Link>()) as u64,
+        "{compact_creation_measured}"
+    );
+    assert!(
+        compact_creation_measured.blocks <= compact_native_measured.blocks + LINKS as u64 + 2,
+        "creation: {compact_creation_measured}; native: {compact_native_measured}"
+    );
+    assert!(
+        compact_creation_measured.bytes
+            < compact_native_measured.bytes + compact_creation_measured.live_bytes + 4096,
+        "creation: {compact_creation_measured}; native: {compact_native_measured}"
+    );
+    assert!(
+        compact_creation_measured.peak_bytes
+            < compact_native_measured.peak_bytes + compact_creation_measured.live_bytes + 4096,
+        "creation: {compact_creation_measured}; native: {compact_native_measured}"
+    );
+
+    drop(compact_root);
+    compact_file.close().unwrap();
+
+    let mut dense_builder = FileBuilder::new();
+    dense_builder.with_create_properties(
+        FileCreateProperties::new()
+            .with_root_group_link_phase_change(LinkPhaseChange::AlwaysDense)
+            .with_root_group_link_creation_order(CreationOrder::Tracked),
+    );
+    for index in 0..LINKS {
+        let shuffled = (index * 73) % LINKS;
+        dense_builder
+            .create_dataset(&format!("item_{shuffled:04}"))
+            .with_data(&[i32::try_from(index).unwrap()]);
+    }
+    let dense_file = File::from_bytes(dense_builder.finish().unwrap()).unwrap();
+    let dense_root = dense_file.root();
+    assert_eq!(dense_root.links().unwrap().count(), LINKS);
+
+    let (dense_by_name, dense_name_measured) =
+        allocation::measure("dense_tracked_links_name_open", || {
+            dense_root.links_in_order(LinkOrder::Name).unwrap()
+        });
+    assert_eq!(dense_by_name.count(), LINKS);
+
+    let (dense_by_creation, dense_creation_measured) =
+        allocation::measure("dense_tracked_links_creation_order_open", || {
+            dense_root.links_in_order(LinkOrder::CreationOrder).unwrap()
+        });
+    assert!(
+        dense_creation_measured.blocks <= dense_name_measured.blocks + 2,
+        "creation: {dense_creation_measured}; name: {dense_name_measured}"
+    );
+    assert!(
+        dense_creation_measured.peak_bytes <= dense_name_measured.peak_bytes + 4096,
+        "creation: {dense_creation_measured}; name: {dense_name_measured}"
+    );
+    let dense_creation_links: Vec<Link> = dense_by_creation.collect::<Result<_, _>>().unwrap();
+    assert_eq!(
+        dense_creation_links
+            .iter()
+            .map(Link::creation_order)
+            .collect::<Vec<_>>(),
+        (0..LINKS as u64).map(Some).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        dense_creation_links
+            .iter()
+            .map(|link| link.name().as_str().unwrap().to_owned())
+            .collect::<Vec<_>>(),
+        expected_creation_names
+    );
+
+    drop(dense_root);
+    dense_file.close().unwrap();
 }
