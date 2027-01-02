@@ -161,6 +161,7 @@ use crate::types;
 )]
 use crate::types::DType;
 
+mod attrs;
 mod dataset_reader;
 mod dataset_state;
 #[cfg(feature = "fs")]
@@ -172,6 +173,7 @@ mod parsed_header;
 mod read_section;
 mod sync;
 
+pub use self::attrs::Attrs;
 #[cfg(feature = "fs")]
 pub use self::fs::is_hdf5;
 pub use self::links::Links;
@@ -2863,9 +2865,9 @@ impl File {
     /// Returns [`Error::FileClosed`] if the file was closed with [`close`](Self::close).
     /// Returns [`Error::SwmrUnsupported`] if the file was opened without `File::open_swmr` or
     /// `File::open_swmr_with_options`.
-    /// Returns [`Error::HandlesOutstanding`] if an owned [`Dataset`], [`Group`], [`Attribute`], or
-    /// [`Links`] handle, an active [`Group::iter_datasets`] iterator, or a clone of this file is
-    /// alive.
+    /// Returns [`Error::HandlesOutstanding`] if an owned [`Dataset`], [`Group`], [`Attribute`],
+    /// [`Attrs`], or [`Links`] handle, an active [`Group::iter_datasets`] iterator, or a clone of
+    /// this file is alive.
     /// Returns `Error::Io` if querying the file's length fails, or [`Error::Format`] if
     /// superblock validation or checksum verification fails across all attempts or if reading the
     /// superblock extension or shared-message table fails.
@@ -5143,6 +5145,14 @@ impl Group {
     /// reading its metadata, or parsing attribute messages.
     pub fn attrs(&self) -> Result<BTreeMap<String, AttrValue>, Error> {
         self.with_header(|section: &ReadSection<'_>, header| section.attribute_values(header))
+    }
+
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "public method currently has no doc comment"
+    )]
+    pub fn attrs_in_order(&self, order: IterationOrder) -> Result<Attrs, Error> {
+        Attrs::open_group(self, order)
     }
 
     /// Opens the attribute named `name` on this group, or returns `None` if absent.
@@ -8781,6 +8791,14 @@ impl Dataset {
     /// reading its metadata, or parsing attribute messages.
     pub fn attrs(&self) -> Result<BTreeMap<String, AttrValue>, Error> {
         self.with_state(|section, state| section.attribute_values(&state.header))
+    }
+
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "public method currently has no doc comment"
+    )]
+    pub fn attrs_in_order(&self, order: IterationOrder) -> Result<Attrs, Error> {
+        Attrs::open_dataset(self, order)
     }
 
     /// Returns the attribute creation-order policy from the dataset's stored metadata.

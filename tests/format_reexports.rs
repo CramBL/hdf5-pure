@@ -129,6 +129,7 @@ fn core_types_keep_their_original_paths() {
     const _: Option<hdf5_pure::MetadataCacheStats> = None::<hdf5_pure_core::MetadataCacheStats>;
     const _: Option<hdf5_pure::ContiguousStorage> = None::<hdf5_pure_engine::ContiguousStorage>;
     const _: Option<hdf5_pure::Attribute> = None::<hdf5_pure_engine::Attribute>;
+    const _: Option<hdf5_pure::Attrs> = None::<hdf5_pure_engine::Attrs>;
     const _: Option<hdf5_pure::CreationOrder> = None::<hdf5_pure_engine::CreationOrder>;
     const _: Option<hdf5_pure::Hyperslab> = None::<hdf5_pure_core::Hyperslab>;
     const _: Option<hdf5_pure::Hyperslab> = None::<hdf5_pure_engine::Hyperslab>;

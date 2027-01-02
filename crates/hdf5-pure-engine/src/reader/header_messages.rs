@@ -135,10 +135,20 @@ impl<'a> HeaderMessages<'a> {
     }
 
     pub(super) fn attribute_creation_order(&self) -> Result<CreationOrder, Error> {
+        if self.header.prefix.is_none() {
+            return Ok(CreationOrder::Untracked);
+        }
+        let info = self.attribute_info()?;
+        self.attribute_creation_order_with_info(info.as_ref())
+    }
+
+    pub(super) fn attribute_creation_order_with_info(
+        &self,
+        info: Option<&AttributeInfoMessage>,
+    ) -> Result<CreationOrder, Error> {
         let Some(prefix) = self.header.prefix else {
             return Ok(CreationOrder::Untracked);
         };
-        let info = self.attribute_info()?;
         let tracked = prefix.layout.tracks_creation_order();
         let indexed = prefix.layout.indexes_creation_order();
         if indexed && !tracked {

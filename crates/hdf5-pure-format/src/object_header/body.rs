@@ -32,10 +32,7 @@ impl<'a> BorrowedBody<'a> {
     }
 
     #[inline]
-    pub(super) const fn object_header_record(
-        bytes: &'a [u8],
-        version: ObjectHeaderVersion,
-    ) -> Self {
+    pub const fn object_header_record(bytes: &'a [u8], version: ObjectHeaderVersion) -> Self {
         Self {
             bytes,
             origin: BodyOrigin::ObjectHeaderRecord { version },

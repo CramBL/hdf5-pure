@@ -638,8 +638,8 @@ pub use hdf5_pure_core::{
 pub use hdf5_pure_engine::is_hdf5;
 #[doc(inline)]
 pub use hdf5_pure_engine::{
-    Attribute, Dataset, DatasetAccessProperties, File, FileAccessProperties, Group, Links, Object,
-    StagedGroup, is_hdf5_bytes,
+    Attribute, Attrs, Dataset, DatasetAccessProperties, File, FileAccessProperties, Group, Links,
+    Object, StagedGroup, is_hdf5_bytes,
 };
 
 #[doc(inline)]

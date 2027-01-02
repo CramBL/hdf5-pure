@@ -9,6 +9,13 @@ pub(super) struct IterEpoch {
 }
 
 impl IterEpoch {
+    pub(super) const fn for_attrs(section: &ReadSection<'_>) -> Self {
+        Self {
+            revision: section.revisions().committed,
+            mode: EpochMode::Committed,
+        }
+    }
+
     pub(super) fn for_links(section: &ReadSection<'_>) -> Self {
         Self {
             revision: section.revisions().address,
@@ -18,8 +25,17 @@ impl IterEpoch {
         }
     }
 
+    pub(super) const fn revision(self) -> u64 {
+        self.revision
+    }
+
     pub(super) fn require_in_section(self, section: &ReadSection<'_>) -> Result<(), Error> {
         match self.mode {
+            EpochMode::Committed => {
+                if section.revisions().committed != self.revision {
+                    return Err(Error::IteratorInvalidated);
+                }
+            }
             EpochMode::Links {
                 expect_staged_edits,
             } => {
@@ -38,6 +54,14 @@ impl IterEpoch {
             return Err(Error::FileClosed);
         }
         match self.mode {
+            EpochMode::Committed => {
+                if file.committed_revision() != self.revision {
+                    if file.is_read_closed() {
+                        return Err(Error::FileClosed);
+                    }
+                    return Err(Error::IteratorInvalidated);
+                }
+            }
             EpochMode::Links {
                 expect_staged_edits,
             } => {
@@ -58,5 +82,6 @@ impl IterEpoch {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum EpochMode {
+    Committed,
     Links { expect_staged_edits: bool },
 }
