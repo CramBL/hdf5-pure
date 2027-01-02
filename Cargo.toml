@@ -428,6 +428,12 @@ name = "group_links"
 harness = false
 required-features = ["std"]
 
+# Measure attribute listings and lookups across compact and dense storage.
+[[bench]]
+name = "attributes"
+harness = false
+required-features = ["std"]
+
 # Style-preference clippy lints muted crate-wide. The remaining clippy
 # surface is still on (`-D warnings` in CI), so genuinely problematic
 # patterns continue to fail the build.
