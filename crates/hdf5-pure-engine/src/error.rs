@@ -241,15 +241,15 @@ pub enum Error {
     /// I/O error from the filesystem.
     #[cfg(feature = "std")]
     Io(std::io::Error),
-    /// The file changed while a [`Links`](crate::Links) iterator was reading it.
+    /// The file changed during collection iteration.
     ///
-    /// Staging or committing edits, or discarding staged edits that existed when iteration began,
-    /// invalidates an active [`Links`](crate::Links) iterator. Immediate
-    /// [`Dataset::append`](crate::Dataset::append) calls do not invalidate it. After returning
-    /// this error, the iterator yields [`None`] on subsequent steps. Call
-    /// [`Group::links`](crate::Group::links) or
-    /// [`Group::links_in_order`](crate::Group::links_in_order) again to restart iteration.
-    LinksInvalidated,
+    /// An active collection iterator, such as [`Links`](crate::Links), is invalidated when the
+    /// caller stages or commits edits, or discards staged edits that existed when iteration began.
+    /// Immediate [`Dataset::append`](crate::Dataset::append) calls do not invalidate it. After
+    /// returning this error, the iterator yields [`None`] on subsequent steps. Create a new
+    /// iterator, such as with [`Group::links`](crate::Group::links) or
+    /// [`Group::links_in_order`](crate::Group::links_in_order), to restart iteration.
+    IteratorInvalidated,
     /// A required header message was not found.
     MissingMessage(MessageType),
     /// The object at this path is not a dataset.
@@ -523,10 +523,10 @@ impl fmt::Display for Error {
             Self::CreationOrderNotTracked(path) => {
                 write!(f, "link creation order is not tracked for group {path:?}")
             }
-            Self::LinksInvalidated => write!(
+            Self::IteratorInvalidated => write!(
                 f,
-                "the file changed while iterating links\n\
-                 HINT: call Group::links again to restart iteration"
+                "the file changed during iteration\n\
+                 HINT: create a new iterator to restart iteration"
             ),
             Self::FileClosed => write!(
                 f,
@@ -1153,7 +1153,7 @@ mod tests {
     }
 
     #[test]
-    fn link_iteration_errors_format_messages_without_source() {
+    fn iteration_errors_format_messages_without_source() {
         let untracked = Error::CreationOrderNotTracked("group/sub\nname".into());
         assert_eq!(
             untracked.to_string(),
@@ -1161,11 +1161,11 @@ mod tests {
         );
         assert!(CoreError::source(&untracked).is_none());
 
-        let invalidated = Error::LinksInvalidated;
+        let invalidated = Error::IteratorInvalidated;
         assert_eq!(
             invalidated.to_string(),
-            "the file changed while iterating links\n\
-             HINT: call Group::links again to restart iteration"
+            "the file changed during iteration\n\
+             HINT: create a new iterator to restart iteration"
         );
         assert!(CoreError::source(&invalidated).is_none());
     }

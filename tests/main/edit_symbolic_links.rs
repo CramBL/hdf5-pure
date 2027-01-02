@@ -183,7 +183,7 @@ fn staged_symbolic_links_are_visible_in_link_queries_and_blocked_from_object_ope
         .unwrap();
     let invalid_err = before_iter.next().unwrap().unwrap_err();
     assert!(
-        matches!(invalid_err, Error::LinksInvalidated),
+        matches!(invalid_err, Error::IteratorInvalidated),
         "{invalid_err:?}"
     );
     drop(before_iter);
@@ -336,7 +336,7 @@ fn staged_symbolic_links_are_visible_in_link_queries_and_blocked_from_object_ope
     file.discard_staged_edits().unwrap();
     let discarded_iter_err = while_staged_iter.next().unwrap().unwrap_err();
     assert!(
-        matches!(discarded_iter_err, Error::LinksInvalidated),
+        matches!(discarded_iter_err, Error::IteratorInvalidated),
         "{discarded_iter_err:?}"
     );
     drop((while_staged_iter, staged_group, root));
