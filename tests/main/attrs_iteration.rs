@@ -29,12 +29,12 @@ use test_util::image::Image;
 use test_util::legacy_attributes;
 use test_util::link_info::{self, Body as LinkInfoBody};
 use test_util::link_message::HardLink;
-use test_util::object_header::v2::{Header as V2Header, HeaderFlags};
+use test_util::object_header::v2::{self as object_header_v2, Header as V2Header, HeaderFlags};
 use test_util::object_header::{Message, MessageType};
 use test_util::superblock::v2::Superblock as V2Superblock;
 use test_util::variable_length_descriptor::Address as RawVlAddress;
 use test_util::widths::Widths;
-use test_util_io::{MemorySource, RecordingSource, SharedSource};
+use test_util_io::{CountingSource, MemorySource, RecordingSource, SharedSource};
 
 #[rstest]
 #[case::compact_untracked(false, CreationOrder::Untracked)]
@@ -998,6 +998,407 @@ fn attrs_rejects_stale_dereferenced_object_handles_after_commit() {
     dir.close().unwrap();
 }
 
+#[rstest]
+fn dense_vlen_attrs_listing_performs_zero_global_heap_reads(#[values(false, true)] dataset: bool) {
+    let (bytes, expected) = build_dense_vlen_builder_image(256, dataset);
+    let direct_blocks = direct_block_offsets(&bytes);
+    let gcol_ranges = raw_global_heap::collection_ranges(&bytes, Widths::EIGHT);
+    assert!(direct_blocks.len() > 1, "direct_blocks={direct_blocks:?}");
+    assert!(gcol_ranges.len() > 1, "gcol_ranges={gcol_ranges:?}");
+
+    let source = SharedSource::new(RecordingSource::new(MemorySource::new(bytes)));
+    let file = File::from_source(source.clone()).unwrap();
+    assert_eq!(file.metadata_cache_stats(), None);
+
+    let expected_dt = Datatype::VariableLength(VariableLengthType::String(
+        VariableLengthStringType::new(StringPadding::NullTerminate, CharacterSet::Utf8),
+    ));
+    for order in [IterationOrder::Native, IterationOrder::Name] {
+        source.clear();
+        let mut names = Vec::with_capacity(expected.len());
+        for item in open_attrs_in_order(&file, dataset, order).unwrap() {
+            let attr = item.unwrap();
+            assert_eq!(attr.datatype(), &expected_dt);
+            assert_eq!(attr.dataspace(), &Dataspace::scalar());
+            assert_eq!(attr.raw_data().len(), 16);
+            assert_eq!(attr.creation_order(), None);
+            names.push(attr.name().to_owned());
+        }
+        names.sort();
+        assert_eq!(names, expected.keys().cloned().collect::<Vec<_>>());
+
+        let reads = source.reads();
+        for range in &gcol_ranges {
+            assert_eq!(
+                reads_overlapping(&reads, range.start, range.end),
+                0,
+                "listing in {order:?} must not read global heap collection {}..{}",
+                range.start,
+                range.end
+            );
+        }
+    }
+
+    file.close().unwrap();
+}
+
+#[rstest]
+fn dense_native_attrs_reads_each_direct_block_and_global_heap_collection_once(
+    #[values(false, true)] dataset: bool,
+) {
+    let (bytes, expected) = build_dense_vlen_builder_image(256, dataset);
+    let direct_blocks = direct_block_offsets(&bytes);
+    let gcol_ranges = raw_global_heap::collection_ranges(&bytes, Widths::EIGHT);
+    assert!(direct_blocks.len() > 1, "direct_blocks={direct_blocks:?}");
+    assert!(gcol_ranges.len() > 1, "gcol_ranges={gcol_ranges:?}");
+
+    let source = SharedSource::new(RecordingSource::new(MemorySource::new(bytes)));
+    let file = File::from_source(source.clone()).unwrap();
+    assert_eq!(file.metadata_cache_stats(), None);
+
+    source.clear();
+    let mut observed = BTreeMap::new();
+    for item in open_attrs_in_order(&file, dataset, IterationOrder::Native).unwrap() {
+        let attr = item.unwrap();
+        let AttrValue::VarLenString(text) = attr.value().unwrap() else {
+            panic!("expected VarLenString for {}", attr.name());
+        };
+        assert!(observed.insert(attr.name().to_owned(), text).is_none());
+    }
+    assert_eq!(observed, expected);
+
+    let reads = source.reads();
+    for &direct_block in &direct_blocks {
+        assert_eq!(
+            reads_touching(&reads, direct_block),
+            1,
+            "direct block at {direct_block} should be read once"
+        );
+    }
+    for range in &gcol_ranges {
+        assert_eq!(
+            reads_touching(&reads, range.start),
+            1,
+            "global heap collection header at {} should be walked once",
+            range.start
+        );
+    }
+
+    file.close().unwrap();
+}
+
+#[rstest]
+fn dense_native_attrs_reads_committed_datatype_header_once_across_many_attributes(
+    #[values(false, true)] dataset: bool,
+) {
+    const COUNT: usize = 256;
+
+    let mut builder = FileBuilder::new();
+    builder.commit_datatype("shared_i64", Datatype::i64());
+    let mut expected = BTreeMap::new();
+    if dataset {
+        let ds = builder.create_dataset("data").with_data::<i32>(&[1]);
+        for index in 0..COUNT {
+            let name = format!("committed_{index:03}");
+            let value = i64::try_from(index * 11 + 3).unwrap();
+            ds.set_attr_committed(&name, AttrValue::I64(value), "shared_i64");
+            expected.insert(name, value);
+        }
+    } else {
+        for index in 0..COUNT {
+            let name = format!("committed_{index:03}");
+            let value = i64::try_from(index * 11 + 3).unwrap();
+            builder.set_attr_committed(&name, AttrValue::I64(value), "shared_i64");
+            expected.insert(name, value);
+        }
+    }
+    let bytes = builder.finish().unwrap();
+    let direct_blocks = direct_block_offsets(&bytes);
+    assert!(direct_blocks.len() > 1, "direct_blocks={direct_blocks:?}");
+
+    let source = SharedSource::new(RecordingSource::new(MemorySource::new(bytes.clone())));
+    let file = File::from_source(source.clone()).unwrap();
+    assert_eq!(file.metadata_cache_stats(), None);
+
+    let all_ohdrs: Vec<u64> = test_bytes::signature_offsets(&bytes, object_header_v2::SIGNATURE)
+        .into_iter()
+        .map(|offset| u64::try_from(offset).unwrap())
+        .collect();
+    assert_eq!(
+        all_ohdrs.len(),
+        if dataset { 3 } else { 2 },
+        "{all_ohdrs:?}"
+    );
+
+    let mut one_iter = open_attrs_in_order(&file, dataset, IterationOrder::Native).unwrap();
+    source.clear();
+    let first = one_iter.next().unwrap().unwrap();
+    assert_eq!(first.datatype(), &Datatype::i64());
+    let first_step_reads = source.reads();
+    drop(first);
+    drop(one_iter);
+
+    let touched_ohdrs: Vec<u64> = all_ohdrs
+        .into_iter()
+        .filter(|&offset| reads_touching(&first_step_reads, offset) > 0)
+        .collect();
+    assert_eq!(touched_ohdrs.len(), 1, "{touched_ohdrs:?}");
+    let committed_header = touched_ohdrs[0];
+    let single_attr_header_reads = reads_touching(&first_step_reads, committed_header);
+    assert!(single_attr_header_reads >= 1);
+
+    source.clear();
+    let mut observed = BTreeMap::new();
+    for item in open_attrs_in_order(&file, dataset, IterationOrder::Native).unwrap() {
+        let attr = item.unwrap();
+        assert_eq!(attr.datatype(), &Datatype::i64());
+        let AttrValue::I64(value) = attr.value().unwrap() else {
+            panic!("expected I64 for {}", attr.name());
+        };
+        assert!(observed.insert(attr.name().to_owned(), value).is_none());
+    }
+    assert_eq!(observed, expected);
+
+    let reads = source.reads();
+    assert_eq!(
+        reads_touching(&reads, committed_header),
+        single_attr_header_reads,
+        "committed datatype header at {committed_header} should be read only on the first attribute"
+    );
+    for &direct_block in &direct_blocks {
+        assert_eq!(
+            reads_touching(&reads, direct_block),
+            1,
+            "direct block at {direct_block} should be read once"
+        );
+    }
+
+    file.close().unwrap();
+}
+
+#[rstest]
+fn dense_native_attrs_resolves_multi_collection_vlen_array_without_thrashing(
+    #[values(false, true)] dataset: bool,
+) {
+    let mut image = Image::starting_with(&V2Superblock::new(Widths::EIGHT).build());
+    let first_gcol = u64::try_from(image.append_aligned(
+        &raw_global_heap::collection(
+            &[
+                RawHeapObject::new(1, b"alpha"),
+                RawHeapObject::new(2, b"beta"),
+                RawHeapObject::new(3, b"gamma"),
+            ],
+            Widths::EIGHT,
+        ),
+        8,
+    ))
+    .unwrap();
+    let second_gcol = u64::try_from(image.append_aligned(
+        &raw_global_heap::collection(
+            &[
+                RawHeapObject::new(1, b"delta"),
+                RawHeapObject::new(2, b"epsilon"),
+            ],
+            Widths::EIGHT,
+        ),
+        8,
+    ))
+    .unwrap();
+
+    let vlen_dt = Datatype::VariableLength(VariableLengthType::String(
+        VariableLengthStringType::new(StringPadding::NullTerminate, CharacterSet::Utf8),
+    ));
+    let mut multi_raw = Vec::new();
+    for (gcol, len, obj_idx) in [
+        (first_gcol, 5u32, 1u32),
+        (second_gcol, 5, 1),
+        (first_gcol, 4, 2),
+        (second_gcol, 7, 2),
+        (first_gcol, 5, 3),
+        (second_gcol, 5, 1),
+    ] {
+        multi_raw.extend_from_slice(&RawVlAddress::Eight(gcol).descriptor(len, obj_idx));
+    }
+
+    let mut entries = Vec::new();
+    for index in 0..8usize {
+        let (len, obj_idx) = match index % 3 {
+            0 => (5u32, 1u32),
+            1 => (4, 2),
+            _ => (5, 3),
+        };
+        entries.push((
+            AttributeMessage {
+                name: format!("before_{index:02}"),
+                datatype: vlen_dt.clone(),
+                dataspace: Dataspace::scalar(),
+                raw_data: RawVlAddress::Eight(first_gcol).descriptor(len, obj_idx),
+                datatype_location: DatatypeLocation::Inline,
+            },
+            u16::try_from(index).unwrap(),
+        ));
+    }
+    entries.push((
+        AttributeMessage {
+            name: "multi_array".into(),
+            datatype: vlen_dt.clone(),
+            dataspace: Dataspace::simple(vec![6], None).unwrap(),
+            raw_data: multi_raw,
+            datatype_location: DatatypeLocation::Inline,
+        },
+        8,
+    ));
+    for index in 0..4usize {
+        let (len, obj_idx) = if index % 2 == 0 { (5u32, 1u32) } else { (4, 2) };
+        entries.push((
+            AttributeMessage {
+                name: format!("after_{index:02}"),
+                datatype: vlen_dt.clone(),
+                dataspace: Dataspace::scalar(),
+                raw_data: RawVlAddress::Eight(first_gcol).descriptor(len, obj_idx),
+                datatype_location: DatatypeLocation::Inline,
+            },
+            u16::try_from(9 + index).unwrap(),
+        ));
+    }
+
+    let (bytes, _, _) =
+        build_v2_attrs_image(image, &entries, CreationOrder::Indexed, true, dataset);
+    let source = SharedSource::new(RecordingSource::new(MemorySource::new(bytes)));
+    let file = File::from_source(source.clone()).unwrap();
+    assert_eq!(file.metadata_cache_stats(), None);
+
+    let mut iter = open_attrs_in_order(&file, dataset, IterationOrder::Native).unwrap();
+    let mut yielded_order = Vec::new();
+    let mut multi_reads_first = None;
+    let mut multi_reads_second = None;
+    let mut after_reads_first = 0usize;
+    let mut before_reads_first = 0usize;
+
+    for item in iter.by_ref() {
+        let attr = item.unwrap();
+        let name = attr.name().to_owned();
+        source.clear();
+        let value = attr.value().unwrap();
+        let reads = source.reads();
+        if name == "multi_array" {
+            assert_eq!(
+                value,
+                AttrValue::VarLenStringArray(vec![
+                    "alpha".into(),
+                    "delta".into(),
+                    "beta".into(),
+                    "epsilon".into(),
+                    "gamma".into(),
+                    "delta".into(),
+                ])
+            );
+            multi_reads_first = Some(reads_touching(&reads, first_gcol));
+            multi_reads_second = Some(reads_touching(&reads, second_gcol));
+        } else if name.starts_with("before_") {
+            before_reads_first += reads_touching(&reads, first_gcol);
+            assert_eq!(reads_touching(&reads, second_gcol), 0);
+        } else {
+            after_reads_first += reads_touching(&reads, first_gcol);
+            assert_eq!(reads_touching(&reads, second_gcol), 0);
+        }
+        yielded_order.push(name);
+    }
+
+    assert_eq!(yielded_order.len(), entries.len());
+    assert_eq!(yielded_order[8], "multi_array");
+    assert_eq!(before_reads_first, 1);
+    assert_eq!(multi_reads_first, Some(1));
+    assert_eq!(multi_reads_second, Some(1));
+    assert_eq!(after_reads_first, 0);
+
+    drop(iter);
+    file.close().unwrap();
+}
+
+#[rstest]
+#[case::native(CreationOrder::Untracked, IterationOrder::Native)]
+#[case::tracked_creation_order(CreationOrder::Tracked, IterationOrder::CreationOrder)]
+#[case::indexed_creation_order(CreationOrder::Indexed, IterationOrder::CreationOrder)]
+fn dense_attrs_early_exit_reads_strictly_fewer_direct_blocks_than_full_scan(
+    #[case] policy: CreationOrder,
+    #[case] order: IterationOrder,
+    #[values(false, true)] dataset: bool,
+) {
+    let fixture = build_order_fixture(true, policy, 256, dataset);
+    assert!(
+        fixture.direct_block_offsets.len() >= 4,
+        "direct_blocks={}",
+        fixture.direct_block_offsets.len()
+    );
+
+    let full_recording = SharedSource::new(RecordingSource::new(MemorySource::new(
+        fixture.bytes.clone(),
+    )));
+    let full_counting = SharedSource::new(CountingSource::new(full_recording.clone()));
+    let full_file = File::from_source(full_counting.clone()).unwrap();
+    full_recording.clear();
+    full_counting.reset();
+    let full_attrs: Vec<(String, AttrValue, Option<u16>)> =
+        open_attrs_in_order(&full_file, dataset, order)
+            .unwrap()
+            .map(|item| {
+                let attr = item.unwrap();
+                (
+                    attr.name().to_owned(),
+                    attr.value().unwrap(),
+                    attr.creation_order(),
+                )
+            })
+            .collect();
+    let full_reads = full_counting.read_count();
+    let full_bytes = full_counting.bytes_read();
+    let full_blocks_touched =
+        distinct_offsets_touched(&full_recording.reads(), &fixture.direct_block_offsets);
+    assert_eq!(full_blocks_touched, fixture.direct_block_offsets.len());
+    full_file.close().unwrap();
+
+    for from_back in [false, true] {
+        let early_recording = SharedSource::new(RecordingSource::new(MemorySource::new(
+            fixture.bytes.clone(),
+        )));
+        let early_counting = SharedSource::new(CountingSource::new(early_recording.clone()));
+        let early_file = File::from_source(early_counting.clone()).unwrap();
+        early_recording.clear();
+        early_counting.reset();
+        let mut iter = open_attrs_in_order(&early_file, dataset, order).unwrap();
+        let first = if from_back {
+            iter.next_back().unwrap().unwrap()
+        } else {
+            iter.next().unwrap().unwrap()
+        };
+        let early_reads = early_counting.read_count();
+        let early_bytes = early_counting.bytes_read();
+        let early_blocks_touched =
+            distinct_offsets_touched(&early_recording.reads(), &fixture.direct_block_offsets);
+        let expected = if from_back {
+            full_attrs.last().unwrap()
+        } else {
+            &full_attrs[0]
+        };
+        assert_eq!(
+            (
+                first.name().to_owned(),
+                first.value().unwrap(),
+                first.creation_order()
+            ),
+            *expected
+        );
+        assert_eq!(early_blocks_touched, 1);
+        assert!(early_blocks_touched < full_blocks_touched);
+        assert!(early_reads < full_reads);
+        assert!(early_bytes < full_bytes);
+        drop(first);
+        drop(iter);
+        early_file.close().unwrap();
+    }
+}
+
 #[derive(Clone, Copy)]
 enum IteratorShapeCase {
     Compact(IterationOrder),
@@ -1050,6 +1451,56 @@ fn reads_touching(reads: &[(u64, usize)], target: u64) -> usize {
             offset <= target && target < offset.saturating_add(u64::try_from(len).unwrap())
         })
         .count()
+}
+
+fn reads_overlapping(reads: &[(u64, usize)], start: u64, end: u64) -> usize {
+    reads
+        .iter()
+        .filter(|&&(offset, len)| {
+            let read_end = offset.saturating_add(u64::try_from(len).unwrap());
+            offset < end && start < read_end
+        })
+        .count()
+}
+
+fn distinct_offsets_touched(reads: &[(u64, usize)], offsets: &[u64]) -> usize {
+    offsets
+        .iter()
+        .filter(|&&offset| reads_touching(reads, offset) > 0)
+        .count()
+}
+
+fn direct_block_offsets(bytes: &[u8]) -> Vec<u64> {
+    test_bytes::signature_offsets(bytes, DIRECT_BLOCK_SIGNATURE)
+        .into_iter()
+        .map(|offset| u64::try_from(offset).unwrap())
+        .collect()
+}
+
+fn build_dense_vlen_builder_image(
+    count: usize,
+    dataset: bool,
+) -> (Vec<u8>, BTreeMap<String, String>) {
+    let entries: Vec<(String, String)> = (0..count)
+        .map(|index| {
+            (
+                format!("vlen_{index:03}"),
+                format!("payload_{index:03}_utf8_\u{03b1}_{:024}", index * 17),
+            )
+        })
+        .collect();
+    let mut builder = FileBuilder::new();
+    if dataset {
+        let ds = builder.create_dataset("data").with_data::<i32>(&[1]);
+        for (name, value) in &entries {
+            ds.set_attr(name, AttrValue::VarLenString(value.clone()));
+        }
+    } else {
+        for (name, value) in &entries {
+            builder.set_attr(name, AttrValue::VarLenString(value.clone()));
+        }
+    }
+    (builder.finish().unwrap(), entries.into_iter().collect())
 }
 
 fn write_lifecycle_fixture(path: &Path, dense: bool) -> usize {
@@ -1114,10 +1565,7 @@ fn build_order_fixture(
         dense,
         dataset,
     );
-    let direct_block_offsets = test_bytes::signature_offsets(&bytes, DIRECT_BLOCK_SIGNATURE)
-        .into_iter()
-        .map(|offset| u64::try_from(offset).unwrap())
-        .collect();
+    let direct_block_offsets = direct_block_offsets(&bytes);
     OrderFixture {
         bytes,
         entries,
