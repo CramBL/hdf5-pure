@@ -5,6 +5,7 @@ use core::num::NonZeroUsize;
 
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::MessageType;
+use hdf5_pure_core::ObjectTimestamps;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::FillValueMessage;
 use hdf5_pure_format::__private::FillValueView;
@@ -186,6 +187,10 @@ impl<'a> DatasetMessages<'a> {
 
     pub(super) fn attribute_creation_order(&self) -> Result<CreationOrder, Error> {
         self.messages.attribute_creation_order()
+    }
+
+    pub(super) fn timestamps(&self) -> Result<Option<ObjectTimestamps>, Error> {
+        self.messages.timestamps()
     }
 
     pub(super) const fn needs_section(&self) -> bool {

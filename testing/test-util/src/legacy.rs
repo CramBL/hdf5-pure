@@ -61,6 +61,30 @@ pub fn simple_dataset() -> Vec<u8> {
     finish(image, root)
 }
 
+/// Header messages for the objects in [`objects_with_messages`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ObjectMessages<'a> {
+    pub root: &'a [Message],
+    pub group: &'a [Message],
+    pub dataset: &'a [Message],
+    pub datatype: &'a [Message],
+}
+
+/// Builds a legacy file image whose `data`, `dtype`, `group`, and root headers store `messages`.
+pub fn objects_with_messages(messages: ObjectMessages<'_>) -> Vec<u8> {
+    let mut image = Image::starting_with(&[0; 96]);
+    let raw = 7i32.to_le_bytes();
+    let data = dataset_with_messages(&mut image, i32_datatype(), &raw, 1, messages.dataset);
+    let dtype = committed_datatype_with_messages(&mut image, i32_datatype(), messages.datatype);
+    let child = group_with_messages(&mut image, &[], messages.group);
+    let root = group_with_messages(
+        &mut image,
+        &[("data", data), ("dtype", dtype), ("group", child)],
+        messages.root,
+    );
+    finish(image, root)
+}
+
 /// Builds `group1/values = [10, 20, 30]` and `group2/temps = [98.6, 37.0]`.
 ///
 /// The first dataset stores [`i32`] values and the second stores [`f32`] values.
@@ -212,6 +236,20 @@ pub(crate) fn dataset_with_messages(
                     data_layout::contiguous(address, raw.len() as u64),
                 ),
             ])
+            .messages(messages.iter().cloned())
+            .build(),
+        8,
+    ) as u64
+}
+
+fn committed_datatype_with_messages(
+    image: &mut Image,
+    datatype: Vec<u8>,
+    messages: &[Message],
+) -> u64 {
+    image.append_aligned(
+        &v1::Header::new()
+            .message(padded_message(MessageType::DATATYPE, datatype))
             .messages(messages.iter().cloned())
             .build(),
         8,
