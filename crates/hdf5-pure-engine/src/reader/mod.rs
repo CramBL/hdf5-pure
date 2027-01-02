@@ -4448,7 +4448,8 @@ impl Group {
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn link(&self, name: &str) -> Result<Option<Link>, Error> {
-        let link_name = LinkName::new(name)?;
+        let leaf = PathComponent::new(name)
+            .ok_or_else(|| FormatError::InvalidLinkName(String::from(name)))?;
         self.file.try_with_read_section(|section| {
             self.require_creation_in(section)?;
             let stored_group = match self.header_with_address_in(section) {
@@ -4464,34 +4465,33 @@ impl Group {
             if section.has_staged_creations() {
                 match (&self.path, &stored_group) {
                     (Some(parent), _) => {
-                        if let Some(leaf) = PathComponent::new(name)
-                            && let Some(child) = child_path_of(Some(parent), leaf)
+                        if let Some(child) = child_path_of(Some(parent), leaf)
                             && let Some(staged) = section.staged_object(&child)
                         {
                             if !staged.replaces_link
                                 && let Some((_, header)) = &stored_group
                                 && let Some(stored) =
-                                    section.find_group_link(header, link_name.as_bytes())?
+                                    section.find_group_link(header, leaf.as_str().as_bytes())?
                             {
                                 return Ok(Some(stored));
                             }
                             return Ok(Some(links::staged_link(
-                                link_name.clone(),
+                                LinkName::new(leaf.as_str())?,
                                 staged.target.to_link_target(),
                             )));
                         }
                     }
                     (None, Some((address, header))) => {
                         let staged = section.staged_children_at(*address);
-                        if let Some(child) = staged.iter().find(|c| c.name == name) {
+                        if let Some(child) = staged.iter().find(|c| c.name == leaf.as_str()) {
                             if !child.replaces_link
                                 && let Some(stored) =
-                                    section.find_group_link(header, link_name.as_bytes())?
+                                    section.find_group_link(header, leaf.as_str().as_bytes())?
                             {
                                 return Ok(Some(stored));
                             }
                             return Ok(Some(links::staged_link(
-                                link_name.clone(),
+                                LinkName::new(leaf.as_str())?,
                                 child.target.to_link_target(),
                             )));
                         }
@@ -4502,7 +4502,7 @@ impl Group {
             let Some((_, header)) = &stored_group else {
                 return Ok(None);
             };
-            Ok(section.find_group_link(header, link_name.as_bytes())?)
+            Ok(section.find_group_link(header, leaf.as_str().as_bytes())?)
         })
     }
 

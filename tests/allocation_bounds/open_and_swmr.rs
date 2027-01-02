@@ -404,3 +404,60 @@ fn open_rw_oversize_checksummed_dense_group_bounds_peak_allocations() {
         "512 KiB: {measured_512k}; 2 MiB: {measured_2m}"
     );
 }
+
+#[test]
+fn group_link_lookup_bounds_name_allocations() {
+    const NAME_LEN: usize = 4096;
+
+    let absent_name = "a".repeat(NAME_LEN);
+    let mut short_builder = FileBuilder::new();
+    short_builder.create_dataset("alpha").with_data(&[1_i32]);
+    let short_file = File::from_bytes(short_builder.finish().unwrap()).unwrap();
+    let short_root = short_file.root();
+    assert_eq!(
+        short_root.link("alpha").unwrap().unwrap().name().as_str(),
+        Ok("alpha")
+    );
+
+    let (absent, absent_measured) = allocation::measure("group_link_absent_long_name", || {
+        short_root.link(&absent_name).unwrap()
+    });
+    assert_eq!(absent, None);
+    assert!(absent_measured.blocks > 0, "{absent_measured}");
+    assert!(absent_measured.bytes < 1024, "{absent_measured}");
+    drop(short_root);
+    short_file.close().unwrap();
+
+    let present_name = "p".repeat(NAME_LEN);
+    let mut long_builder = FileBuilder::new();
+    long_builder
+        .create_dataset(&present_name)
+        .with_data(&[1_i32]);
+    let long_file = File::from_bytes(long_builder.finish().unwrap()).unwrap();
+    let long_root = long_file.root();
+    assert_eq!(
+        long_root
+            .link(&present_name)
+            .unwrap()
+            .unwrap()
+            .name()
+            .as_str(),
+        Ok(present_name.as_str())
+    );
+
+    let (present, present_measured) = allocation::measure("group_link_present_long_name", || {
+        long_root.link(&present_name).unwrap()
+    });
+    let present = present.expect("present link");
+    assert_eq!(present.name().as_str(), Ok(present_name.as_str()));
+    assert!(
+        present_measured.live_bytes >= NAME_LEN as u64,
+        "{present_measured}"
+    );
+    assert!(
+        present_measured.bytes < (NAME_LEN * 2 + 1024) as u64,
+        "{present_measured}"
+    );
+    drop(long_root);
+    long_file.close().unwrap();
+}
