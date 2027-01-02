@@ -506,7 +506,10 @@ fn assert_pure_schema<T: H5Element + Debug + PartialEq>(
     );
     assert_eq!(dataset.fill_value::<T>().unwrap(), declared_fill);
     assert_eq!(dataset.fill_time().unwrap(), FillTime::IfSet);
-    assert_eq!(dataset.attrs().unwrap()["code"], AttrValue::I32(42));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap())["code"],
+        AttrValue::I32(42)
+    );
     assert_eq!(dataset.read::<T>().unwrap(), vec![fill; schema.elements()]);
     if schema.chunked() {
         assert!(dataset.chunks().unwrap().is_empty());

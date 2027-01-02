@@ -208,7 +208,7 @@ fn assert_destination_values(file: &File) {
         [23, 29, 31]
     );
     assert_eq!(
-        file.group("parent").unwrap().attrs().unwrap(),
+        test_util_hdf5::attr::attrs_map(file.group("parent").unwrap().attrs().unwrap()),
         BTreeMap::from([("kept".into(), AttrValue::I64(37))])
     );
 }

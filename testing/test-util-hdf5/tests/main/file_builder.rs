@@ -53,11 +53,13 @@ fn open_rw_copy_writes_template_and_persists_edits() {
     editable.close().unwrap();
 
     let reopened = File::open(&path).unwrap();
-    let stored = reopened
-        .dataset(&MultiObjectTree::dataset_path(0, 0))
-        .unwrap()
-        .attrs()
-        .unwrap();
+    let stored = test_util_hdf5::attr::attrs_map(
+        reopened
+            .dataset(&MultiObjectTree::dataset_path(0, 0))
+            .unwrap()
+            .attrs()
+            .unwrap(),
+    );
     assert_eq!(
         stored.get(MultiObjectTree::COUNTER_ATTRIBUTE),
         Some(&AttrValue::I64(9))

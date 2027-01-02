@@ -169,7 +169,7 @@ impl<'a> MultiObjectTree<'a> {
                 );
             }
             assert_eq!(
-                group.attrs().unwrap(),
+                crate::attr::attrs_map(group.attrs().unwrap()),
                 expected_group_attrs,
                 "{context} group {group_index} attributes",
             );
@@ -199,7 +199,7 @@ impl<'a> MultiObjectTree<'a> {
                     );
                 }
                 assert_eq!(
-                    dataset.attrs().unwrap(),
+                    crate::attr::attrs_map(dataset.attrs().unwrap()),
                     expected_dataset_attrs,
                     "{context} group {group_index} dataset {dataset_index} attributes",
                 );

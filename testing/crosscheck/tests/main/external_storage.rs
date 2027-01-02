@@ -210,7 +210,7 @@ fn no_write_reaches_an_external_dataset() {
         let r = File::open(&src).unwrap();
         let d = r.dataset("d").unwrap();
         assert_eq!(
-            d.attrs().unwrap().get("tag"),
+            test_util_hdf5::attr::attrs_map(d.attrs().unwrap()).get("tag"),
             Some(&hdf5_pure::AttrValue::I64(1))
         );
         assert_eq!(

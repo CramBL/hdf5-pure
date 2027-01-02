@@ -130,7 +130,7 @@ fn native_complex_editing_applies_ceilings_to_attribute_metadata(
     } else {
         file.commit().unwrap();
         assert_eq!(dataset.read::<i32>().unwrap(), [1]);
-        let attributes = dataset.attr_datatypes().unwrap();
+        let attributes = crate::reader::attr_datatypes_map(dataset.attrs().unwrap());
         assert_eq!(attributes["complex"], datatype);
         assert_eq!(attributes.len(), if dense { 11 } else { 1 });
         let image = std::fs::read(&path).unwrap();
@@ -233,7 +233,7 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
     } else {
         file.commit().unwrap();
         let group = file.group("copied").unwrap();
-        let attributes = group.attr_datatypes().unwrap();
+        let attributes = crate::reader::attr_datatypes_map(group.attrs().unwrap());
         assert_eq!(attributes["complex"], datatype);
         assert_eq!(attributes.len(), if dense { 11 } else { 1 });
         assert_eq!(

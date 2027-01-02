@@ -43,7 +43,7 @@ fn a_variable_length_attribute_survives_dense_storage() {
     assert!(fractal_heap::has_fractal_heap(&bytes));
 
     let file = File::from_bytes(bytes).unwrap();
-    let attrs = file.root().attrs().unwrap();
+    let attrs = attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(attrs.len(), 13, "the whole set must read back");
     assert_eq!(attr::string_array(&attrs, "labels"), expected);
 }
@@ -65,7 +65,7 @@ fn a_paged_file_stores_variable_length_attributes_densely_too() {
     assert!(fractal_heap::has_fractal_heap(&bytes));
 
     let file = File::from_bytes(bytes).unwrap();
-    let attrs = file.root().attrs().unwrap();
+    let attrs = attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(attrs.len(), 13);
     assert_eq!(attr::string_array(&attrs, "labels"), expected);
 }
@@ -89,8 +89,8 @@ fn group_and_dataset_variable_length_attributes_survive_too() {
         group.create_dataset("y").with_data::<f64>(&[2.0]);
     });
     for attrs in [
-        file.dataset("x").unwrap().attrs().unwrap(),
-        file.group("g").unwrap().attrs().unwrap(),
+        attr::attrs_map(file.dataset("x").unwrap().attrs().unwrap()),
+        attr::attrs_map(file.group("g").unwrap().attrs().unwrap()),
     ] {
         assert_eq!(attrs.len(), 13);
         assert_eq!(attr::string_array(&attrs, "labels"), expected);
@@ -117,7 +117,7 @@ fn a_huge_variable_length_attribute_keeps_its_values() {
 
     let file = File::from_bytes(bytes).unwrap();
     assert_eq!(
-        attr::string_array(&file.root().attrs().unwrap(), "labels"),
+        attr::string_array(&attr::attrs_map(file.root().attrs().unwrap()), "labels"),
         expected
     );
 }
@@ -142,7 +142,7 @@ fn several_variable_length_attributes_keep_their_own_values() {
         }
         builder.create_dataset("x").with_data::<f64>(&[1.0]);
     });
-    let attrs = file.root().attrs().unwrap();
+    let attrs = attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(attrs.len(), 16);
     for (i, set) in sets.iter().enumerate() {
         assert_eq!(attr::string_array(&attrs, &format!("l{i}")), *set);
@@ -177,7 +177,7 @@ fn chunked_variable_length_elements_coexist_with_dense_attributes() {
         assert!(fractal_heap::has_fractal_heap(&bytes), "paged={paged}");
         let file = File::from_bytes(bytes).unwrap();
         assert_eq!(
-            attr::string_array(&file.root().attrs().unwrap(), "labels"),
+            attr::string_array(&attr::attrs_map(file.root().attrs().unwrap()), "labels"),
             expected,
             "paged={paged}"
         );
@@ -204,7 +204,7 @@ fn dataset_elements_and_dense_attributes_share_the_heap_correctly() {
 
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     assert_eq!(
-        attr::string_array(&file.root().attrs().unwrap(), "labels"),
+        attr::string_array(&attr::attrs_map(file.root().attrs().unwrap()), "labels"),
         expected
     );
     assert_eq!(

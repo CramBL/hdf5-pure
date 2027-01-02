@@ -503,12 +503,14 @@ fn rebuilding_dense_group_attributes_reclaims_the_old_storage_in_flat_space() {
         }
     }
 
-    let attrs = crate::reader::File::open(&path)
-        .unwrap()
-        .group("g")
-        .unwrap()
-        .attrs()
-        .unwrap();
+    let attrs = crate::reader::attrs_map(
+        crate::reader::File::open(&path)
+            .unwrap()
+            .group("g")
+            .unwrap()
+            .attrs()
+            .unwrap(),
+    );
     assert_eq!(attrs.get("a0"), Some(&AttrValue::I64(99)));
     assert_eq!(
         attrs.get("huge0"),
@@ -608,12 +610,14 @@ fn deleting_the_owner_of_a_filtered_attribute_heap_reclaims_its_storage(
     let mut bytes = std::fs::read(&path).unwrap();
     let heap = filter_attribute_heap(&mut bytes, userblock, heap_address, true);
     std::fs::write(&path, bytes).unwrap();
-    let attrs = crate::reader::File::open(&path)
-        .unwrap()
-        .group("g")
-        .unwrap()
-        .attrs()
-        .unwrap();
+    let attrs = crate::reader::attrs_map(
+        crate::reader::File::open(&path)
+            .unwrap()
+            .group("g")
+            .unwrap()
+            .attrs()
+            .unwrap(),
+    );
     assert_eq!(attrs.len(), 12);
     assert_eq!(attrs.get("a3"), Some(&AttrValue::I64(3)));
 
@@ -758,7 +762,7 @@ fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
     );
     std::fs::write(&path, bytes).unwrap();
     let reader = crate::reader::File::open(&path).unwrap();
-    let attrs = reader.group("g").unwrap().attrs().unwrap();
+    let attrs = crate::reader::attrs_map(reader.group("g").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), 14);
     assert_eq!(
         attrs.get("huge0"),

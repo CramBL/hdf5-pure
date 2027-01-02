@@ -749,7 +749,7 @@ fn c_added_attribute_in_a_userblock_file_reads_whole() {
             f.dataset("values").unwrap().read::<f64>().unwrap(),
             vec![1.5]
         );
-        let attrs = f.dataset("values").unwrap().attrs().unwrap();
+        let attrs = test_util_hdf5::attr::attrs_map(f.dataset("values").unwrap().attrs().unwrap());
         assert_eq!(
             attrs.keys().collect::<Vec<_>>(),
             vec!["tag"],
@@ -984,13 +984,10 @@ fn every_c_written_shape_reads_under_a_userblock() {
             }
         });
         every_backend(&path, "dense attributes", |f| {
-            let mut names: Vec<String> = f
-                .dataset("d")
-                .unwrap()
-                .attrs()
-                .unwrap()
-                .into_keys()
-                .collect();
+            let mut names: Vec<String> =
+                test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap())
+                    .into_keys()
+                    .collect();
             names.sort();
             names.join(",")
         });

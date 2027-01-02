@@ -488,7 +488,7 @@ fn restaging_a_group_addresses_the_same_group() {
     session.close().unwrap();
 
     let file = fixture.reopen();
-    let attrs = file.group("g").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.group("g").unwrap().attrs().unwrap());
     assert_eq!(attrs.get("from"), Some(&AttrValue::I64(1)));
     assert_eq!(attrs.get("also"), Some(&AttrValue::I64(2)));
     assert_eq!(
@@ -963,7 +963,7 @@ fn add_provenance_dataset_via_edit_session() {
     let ds = file.dataset("sensor").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0]);
     assert_eq!(ds.verify_provenance().unwrap(), VerifyResult::Ok);
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(
         attrs.get("_provenance_creator"),
         Some(&AttrValue::String("test-suite".into()))
@@ -1021,7 +1021,7 @@ fn appending_to_a_staged_provenance_dataset_keeps_its_hash_true() {
     );
     // The rest of the `provenance` set is rebuilt from the same inputs, so it is
     // unchanged by the append.
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(
         attrs.get("_provenance_creator"),
         Some(&AttrValue::String("test-suite".into()))
@@ -1070,7 +1070,7 @@ fn add_provenance_chunked_dataset_via_edit_session() {
     let ds = file.dataset("sensor_chunked").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
     assert_eq!(ds.verify_provenance().unwrap(), VerifyResult::Ok);
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(
         attrs.get("_provenance_creator"),
         Some(&AttrValue::String("test-suite".into()))
@@ -1111,7 +1111,7 @@ fn add_provenance_dataset_at_attr_budget_boundary_via_edit_session() {
     let file = fixture.reopen();
     let ds = file.dataset("sensor_at_budget").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0]);
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     for i in 0..4i64 {
         assert_eq!(
             attrs.get(&format!("plain_{i}")),
@@ -1157,7 +1157,9 @@ fn add_provenance_dataset_over_attr_budget_uses_a_heap() {
         "nine attributes are one past what the object header holds",
     );
     let file = fixture.reopen();
-    let attrs = file.dataset("sensor_over_budget").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(
+        file.dataset("sensor_over_budget").unwrap().attrs().unwrap(),
+    );
     assert_eq!(attrs.len(), 9);
     for i in 0..5 {
         assert_eq!(attrs.get(&format!("plain_{i}")), Some(&AttrValue::I32(i)));

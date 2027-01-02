@@ -65,8 +65,8 @@
 //!
 //! assert_eq!(dataset.shape()?, vec![3]);
 //! assert_eq!(dataset.read::<f64>()?, vec![1.0, 2.0, 3.0]);
-//! assert_eq!(dataset.attrs()?["unit"], AttrValue::String("m/s".into()));
-//! assert_eq!(file.root().attrs()?["version"], AttrValue::I64(2));
+//! assert_eq!(dataset.attr("unit")?.unwrap().value()?, AttrValue::String("m/s".into()));
+//! assert_eq!(file.root().attr("version")?.unwrap().value()?, AttrValue::I64(2));
 //! # Ok::<(), hdf5_pure::Error>(())
 //! ```
 //!

@@ -45,7 +45,7 @@ fn assert_contents(path: &Path) {
         "{path:?}: /values"
     );
     assert_eq!(
-        f.dataset("values").unwrap().attrs().unwrap().get("units"),
+        test_util_hdf5::attr::attrs_map(f.dataset("values").unwrap().attrs().unwrap()).get("units"),
         Some(&AttrValue::AsciiString("m/s".into())),
         "{path:?}: /values units"
     );
@@ -64,7 +64,7 @@ fn assert_contents(path: &Path) {
     // version 2 file under `H5F_LIBVER_LATEST`, so its root is a link-message
     // group, where the version 1 file's is a v1 symbol table.
     assert_eq!(
-        f.group("grp").unwrap().attrs().unwrap().get("tag"),
+        test_util_hdf5::attr::attrs_map(f.group("grp").unwrap().attrs().unwrap()).get("tag"),
         Some(&AttrValue::AsciiString("group".into())),
         "{path:?}: /grp tag"
     );
@@ -76,7 +76,7 @@ fn assert_contents(path: &Path) {
 
     // A root-group attribute.
     assert_eq!(
-        f.root().attrs().unwrap().get("root_attr"),
+        test_util_hdf5::attr::attrs_map(f.root().attrs().unwrap()).get("root_attr"),
         Some(&AttrValue::AsciiString("r".into())),
         "{path:?}: / root_attr"
     );

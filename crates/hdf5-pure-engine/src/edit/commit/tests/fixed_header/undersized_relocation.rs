@@ -262,6 +262,7 @@ fn undersized_non_root_v2_header_with_single_link_relocates_reclaims_old_chunk_a
             .map_err(|error| format!("target missing: {error:?}"))?;
         let attrs = target
             .attrs()
+            .and_then(crate::reader::collect_attrs)
             .map_err(|error| format!("attrs unreadable: {error:?}"))?;
         if attrs.is_empty() {
             if target.header_address().unwrap() != old_child_addr {
@@ -426,11 +427,11 @@ fn cascading_undersized_child_parent_and_root_all_relocate_in_one_commit() {
         new_child.get()
     );
     assert_eq!(
-        f.group("p/c").unwrap().attrs().unwrap()["deep"],
+        crate::reader::attrs_map(f.group("p/c").unwrap().attrs().unwrap())["deep"],
         AttrValue::I32(101)
     );
     assert_eq!(
-        f.group("p/c").unwrap().attrs().unwrap()["second"],
+        crate::reader::attrs_map(f.group("p/c").unwrap().attrs().unwrap())["second"],
         AttrValue::I32(202)
     );
     drop(f);
@@ -510,7 +511,7 @@ fn undersized_v2_child_under_v1_symbol_table_parent_relocates_child_and_converts
     let new_child_addr = f.group("child").unwrap().header_address().unwrap();
     assert_ne!(new_child_addr, child_addr);
     assert_eq!(
-        f.group("child").unwrap().attrs().unwrap()["tag"],
+        crate::reader::attrs_map(f.group("child").unwrap().attrs().unwrap())["tag"],
         AttrValue::I32(1)
     );
     f.close().unwrap();
@@ -662,6 +663,7 @@ fn undersized_v2_root_header_relocates_through_superblock_survives_power_loss_an
         let attrs = f
             .root()
             .attrs()
+            .and_then(crate::reader::collect_attrs)
             .map_err(|error| format!("root attrs unreadable: {error:?}"))?;
         if attrs.is_empty() {
             if f.root().header_address().unwrap() != old_root_phys {
@@ -799,7 +801,7 @@ fn undersized_child_relocation_preserves_edits_on_hard_linked_dense_parent_at_de
         for alias in ["a", "x/y/z"] {
             let group = f.group(alias).unwrap();
             assert_eq!(
-                group.attrs().unwrap().get("parent_attr"),
+                crate::reader::attrs_map(group.attrs().unwrap()).get("parent_attr"),
                 Some(&AttrValue::I32(101))
             );
             let mut children = group.groups().unwrap();
@@ -811,14 +813,11 @@ fn undersized_child_relocation_preserves_edits_on_hard_linked_dense_parent_at_de
         assert_eq!(child_via_a, child_via_xyz);
         assert_ne!(child_via_a, old_child_addr);
         assert_eq!(
-            f.group("a/c").unwrap().attrs().unwrap().get("child_attr"),
+            crate::reader::attrs_map(f.group("a/c").unwrap().attrs().unwrap()).get("child_attr"),
             Some(&AttrValue::I32(202))
         );
         assert_eq!(
-            f.group("x/y/z/c")
-                .unwrap()
-                .attrs()
-                .unwrap()
+            crate::reader::attrs_map(f.group("x/y/z/c").unwrap().attrs().unwrap())
                 .get("child_attr"),
             Some(&AttrValue::I32(202))
         );
@@ -849,11 +848,11 @@ fn undersized_child_relocation_preserves_edits_on_hard_linked_dense_parent_at_de
     xyz_children.sort();
     assert_eq!(xyz_children, ["after", "c", "sibling"]);
     assert_eq!(
-        f.group("a").unwrap().attrs().unwrap().get("parent_attr"),
+        crate::reader::attrs_map(f.group("a").unwrap().attrs().unwrap()).get("parent_attr"),
         Some(&AttrValue::I32(101))
     );
     assert_eq!(
-        f.group("a/c").unwrap().attrs().unwrap().get("child_attr"),
+        crate::reader::attrs_map(f.group("a/c").unwrap().attrs().unwrap()).get("child_attr"),
         Some(&AttrValue::I32(202))
     );
     drop(f);
@@ -868,6 +867,7 @@ fn undersized_child_relocation_preserves_edits_on_hard_linked_dense_parent_at_de
             .group("x/y/z")
             .map_err(|error| format!("x/y/z unreadable: {error:?}"))?
             .attrs()
+            .and_then(crate::reader::collect_attrs)
             .map_err(|error| format!("x/y/z attrs unreadable: {error:?}"))?;
         if parent_attrs.is_empty() {
             if f.group("a/c").unwrap().header_address().unwrap() != old_child_addr {
@@ -889,7 +889,7 @@ fn undersized_child_relocation_preserves_edits_on_hard_linked_dense_parent_at_de
             if f.group("a/c").unwrap().header_address().unwrap() != new_child_addr.get() {
                 return Err("post-switch state did not repoint a/c atomically".into());
             }
-            if f.group("a/c").unwrap().attrs().unwrap().get("child_attr")
+            if crate::reader::attrs_map(f.group("a/c").unwrap().attrs().unwrap()).get("child_attr")
                 != Some(&AttrValue::I32(202))
             {
                 return Err("post-switch state lost child_attr".into());
@@ -1177,7 +1177,7 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
             SurvivingGroupChildKind::CommittedDatatypeWithDatasetAttrOnParent
         ) {
             assert_eq!(
-                f.group("a").unwrap().attrs().unwrap().get("parent_attr"),
+                crate::reader::attrs_map(f.group("a").unwrap().attrs().unwrap()).get("parent_attr"),
                 Some(&AttrValue::I32(99))
             );
         }
@@ -1185,7 +1185,7 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
             SurvivingGroupChildKind::Group => {
                 let child = f.group("a/c").unwrap();
                 assert_eq!(
-                    child.attrs().unwrap().get("child_attr"),
+                    crate::reader::attrs_map(child.attrs().unwrap()).get("child_attr"),
                     Some(&AttrValue::I32(202))
                 );
                 PhysicalAddress::new(child.header_address().unwrap())
@@ -1231,7 +1231,8 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
                 new_child_addr.get()
             );
             assert_eq!(
-                f.group("a/c").unwrap().attrs().unwrap().get("child_attr"),
+                crate::reader::attrs_map(f.group("a/c").unwrap().attrs().unwrap())
+                    .get("child_attr"),
                 Some(&AttrValue::I32(202))
             );
         }

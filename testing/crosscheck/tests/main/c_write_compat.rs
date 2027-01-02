@@ -289,7 +289,7 @@ fn pure_reads_every_attribute_encoding_the_c_library_writes() {
     }
 
     let file = File::open(&path).unwrap();
-    let attrs = file.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
 
     // Charset, arity, and the declared width all survive a foreign writer. Every
     // fixed-width fixture above is an 8-byte slot holding something shorter,

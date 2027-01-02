@@ -56,7 +56,7 @@ fn serialize_top_level_struct_produces_three_variables() {
     let trial = file.dataset("trial").unwrap();
     assert_eq!(trial.shape().unwrap(), vec![1, 1]);
     assert_eq!(trial.read::<u32>().unwrap(), vec![7]);
-    let trial_attrs = trial.attrs().unwrap();
+    let trial_attrs = test_util_hdf5::attr::attrs_map(trial.attrs().unwrap());
     assert_eq!(
         trial_attrs.get("MATLAB_class").and_then(AttrValue::as_str),
         Some("uint32")
@@ -67,8 +67,7 @@ fn serialize_top_level_struct_produces_three_variables() {
     assert_eq!(temp.shape().unwrap(), vec![1, 1]);
     assert_eq!(temp.read::<f64>().unwrap(), vec![300.0]);
     assert_eq!(
-        temp.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(temp.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("double")
@@ -78,8 +77,7 @@ fn serialize_top_level_struct_produces_three_variables() {
     let name = file.dataset("name").unwrap();
     assert_eq!(name.shape().unwrap(), vec![4, 1]);
     assert_eq!(
-        name.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(name.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("char")
@@ -173,7 +171,7 @@ fn nested_struct_becomes_group() {
 
     // Nested group + MATLAB_class + MATLAB_fields
     let inner = file.group("inner").unwrap();
-    let attrs = inner.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(inner.attrs().unwrap());
     assert_eq!(
         attrs.get("MATLAB_class").and_then(AttrValue::as_str),
         Some("struct")
@@ -215,7 +213,7 @@ fn assert_empty_struct_array(file: &File, name: &str) {
     let ds = file
         .dataset(name)
         .unwrap_or_else(|e| panic!("`{name}` must be present, got: {e}"));
-    let attrs = ds.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(
         attrs.get("MATLAB_class").and_then(AttrValue::as_str),
         Some("struct"),
@@ -722,8 +720,7 @@ fn sequence_that_changes_scalar_type_midway_keeps_every_element() {
     let file = File::from_bytes(bytes.clone()).unwrap();
     let ds = file.dataset("items").unwrap();
     assert_eq!(
-        ds.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("cell"),
@@ -766,8 +763,7 @@ fn long_flat_numeric_sequence_still_lowers_to_one_array() {
     let file = File::from_bytes(bytes.clone()).unwrap();
     let ds = file.dataset("items").unwrap();
     assert_eq!(
-        ds.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("double"),
@@ -802,8 +798,7 @@ fn unit_variant_defaults_to_its_name() {
     .unwrap();
     let ds = file.dataset("width").unwrap();
     assert_eq!(
-        ds.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("char")
@@ -829,8 +824,7 @@ fn unit_variant_can_be_written_as_its_index() {
     let ds = file.dataset("width").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![1, 1]);
     assert_eq!(
-        ds.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("uint32")
@@ -898,8 +892,7 @@ fn empty_sequence_defaults_to_an_empty_double_array() {
             .unwrap();
     let ds = file.dataset("items").unwrap();
     assert_eq!(
-        ds.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("double")
@@ -918,8 +911,7 @@ fn empty_sequence_can_be_written_as_an_empty_cell() {
     .unwrap();
     let ds = file.dataset("items").unwrap();
     assert_eq!(
-        ds.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("cell")
@@ -981,8 +973,7 @@ fn complex_scalar_and_vector() {
     assert_eq!(z.shape().unwrap(), vec![1, 1]);
     // The compound dataset is double class per MATLAB convention.
     assert_eq!(
-        z.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(z.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("double")
@@ -1031,8 +1022,7 @@ fn bool_fields_are_logical_uint8() {
     let f = file.dataset("flag").unwrap();
     assert_eq!(f.shape().unwrap(), vec![1, 1]);
     assert_eq!(
-        f.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(f.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("logical")

@@ -218,7 +218,7 @@ fn write_blocks_inside_struct_records_field_and_writes_values() {
     .unwrap();
 
     let file = support::open_verified(mb.finish().unwrap());
-    let attrs = file.group("payload").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.group("payload").unwrap().attrs().unwrap());
     assert_eq!(
         attrs["MATLAB_fields"].as_strings().unwrap(),
         vec!["tag", "samples"]

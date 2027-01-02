@@ -49,7 +49,7 @@ fn dataset_shape_and_attribute_read_version_one_dataspace_permutation_indices() 
     assert_eq!(dataset.shape().unwrap(), [3, 5]);
     assert_eq!(dataset.read_raw().unwrap(), payload);
     assert_eq!(
-        dataset.attrs().unwrap()["values"],
+        test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap())["values"],
         AttrValue::F64Array(vec![11.0, 13.0])
     );
 }

@@ -64,7 +64,10 @@ fn repack_bounds_metadata_retention_and_preparation(
                 after.filter_pipeline().unwrap(),
                 before.filter_pipeline().unwrap()
             );
-            assert_eq!(after.attrs().unwrap(), before.attrs().unwrap());
+            assert_eq!(
+                test_util_hdf5::attr::attrs_map(after.attrs().unwrap()),
+                test_util_hdf5::attr::attrs_map(before.attrs().unwrap())
+            );
             assert_eq!(after.chunks().unwrap().len(), values.len() / 16);
         }
     }

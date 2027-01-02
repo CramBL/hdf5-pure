@@ -1,12 +1,11 @@
 //! [`ReadSection`], one access to a file's opened backend, and the [`FileInner`] methods that
 //! lend one.
 
-use alloc::collections::BTreeMap;
-use alloc::string::String;
 use alloc::string::ToString as _;
 use alloc::vec::Vec;
 use core::num::{NonZeroU16, NonZeroU64};
 
+#[cfg(feature = "provenance")]
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Link;
 use hdf5_pure_core::MessageType;
@@ -72,6 +71,7 @@ use crate::object_path::{ObjectPath, ObjectPathBuf, PathComponent};
 use crate::source::OpenedSource;
 use crate::source::OriginalSource as _;
 use crate::source::SourceReader;
+#[cfg(feature = "provenance")]
 use crate::types;
 
 impl FileInner {
@@ -470,6 +470,7 @@ impl<'a> ReadSection<'a> {
     }
 
     /// Reads an object's compact and dense attributes, resolving shared messages.
+    #[cfg(test)]
     pub(super) fn attribute_messages(
         &self,
         header: &ObjectHeader,
@@ -490,19 +491,6 @@ impl<'a> ReadSection<'a> {
                 self.sohm_table,
             ),
         }
-    }
-
-    /// Returns the attributes of `header` whose datatype has an [`AttrValue`] representation.
-    pub(super) fn attribute_values(
-        &self,
-        header: &ObjectHeader,
-    ) -> Result<BTreeMap<String, AttrValue>, Error> {
-        types::attrs_to_map(
-            &self.attribute_messages(header)?,
-            &self.source,
-            self.format_widths(),
-            self.source.address_map(),
-        )
     }
 
     /// Decodes `attr` into an [`AttrValue`], resolving variable-length payloads from this section.

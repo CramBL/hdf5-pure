@@ -30,14 +30,14 @@ fn stage_and_finish_repacks_retained_objects_and_drops_selected_paths(#[case] mo
     assert_eq!(output.root().groups().unwrap(), vec!["keep"]);
     assert_eq!(output.root().datasets().unwrap(), Vec::<String>::new());
     assert_eq!(
-        output.root().attrs().unwrap(),
+        crate::reader::attrs_map(output.root().attrs().unwrap()),
         BTreeMap::from([(String::from("version"), AttrValue::I64(3))])
     );
 
     let values = output.dataset("keep/values").unwrap();
     assert_eq!(values.read::<i32>().unwrap(), vec![10, 20, 30]);
     assert_eq!(
-        values.attrs().unwrap(),
+        crate::reader::attrs_map(values.attrs().unwrap()),
         BTreeMap::from([(
             String::from("label"),
             AttrValue::String(String::from("kept"))

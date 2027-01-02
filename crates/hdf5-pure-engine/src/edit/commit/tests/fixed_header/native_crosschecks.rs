@@ -194,7 +194,7 @@ fn fixed_header_staged_append_with_hard_links_and_attrs_matches_libhdf5(
     assert_eq!(pure.dataset("a").unwrap().read::<i32>().unwrap(), expected);
     assert_eq!(pure.dataset("b").unwrap().read::<i32>().unwrap(), expected);
     assert_eq!(
-        pure.dataset("a").unwrap().attrs().unwrap()["note"],
+        crate::reader::attrs_map(pure.dataset("a").unwrap().attrs().unwrap())["note"],
         AttrValue::String("n".repeat(320))
     );
     pure.close().unwrap();

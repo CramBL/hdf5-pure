@@ -91,7 +91,7 @@ fn synthetic_userblock_file_roundtrip() {
     let mut groups = file.root().groups().unwrap();
     groups.sort();
     assert_eq!(groups, vec!["grp", "newgrp"]);
-    let attrs = file.group("newgrp").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.group("newgrp").unwrap().attrs().unwrap());
     assert_eq!(
         attrs.get("tag"),
         Some(&AttrValue::AsciiString("v104".into()))
@@ -300,7 +300,7 @@ fn userblock_add_provenance_dataset_roundtrip() {
     assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0]);
     assert_eq!(ds.verify_provenance().unwrap(), VerifyResult::Ok);
     assert_eq!(
-        ds.attrs().unwrap().get("_provenance_creator"),
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap()).get("_provenance_creator"),
         Some(&AttrValue::String("test-suite".into()))
     );
     userblock.assert_unchanged(&path);
@@ -332,7 +332,7 @@ fn userblock_add_dataset_with_vlen_attribute_roundtrip() {
     let ds = file.dataset("labeled").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), vec![1, 2, 3]);
     assert_eq!(
-        ds.attrs().unwrap().get("tags"),
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap()).get("tags"),
         Some(&AttrValue::VarLenAsciiCharArray(vec![
             "one".into(),
             "two".into()

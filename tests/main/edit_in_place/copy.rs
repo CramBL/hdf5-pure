@@ -162,13 +162,16 @@ fn copy_preserves_dataset_attributes() {
     });
 
     let file = fixture.reopen();
-    let src_attrs = file.dataset("src").unwrap().attrs().unwrap();
+    let src_attrs = test_util_hdf5::attr::attrs_map(file.dataset("src").unwrap().attrs().unwrap());
     let dup = file.dataset("dup").unwrap();
     assert_eq!(dup.read::<i32>().unwrap(), vec![5, 6, 7]);
     // The copy's attributes equal the source's.
-    assert_eq!(dup.attrs().unwrap(), src_attrs);
     assert_eq!(
-        dup.attrs().unwrap().get("label"),
+        test_util_hdf5::attr::attrs_map(dup.attrs().unwrap()),
+        src_attrs
+    );
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(dup.attrs().unwrap()).get("label"),
         Some(&AttrValue::String("alpha".into()))
     );
 }
@@ -233,7 +236,7 @@ fn copy_filtered_chunked_dataset_preserves_pipeline_and_attrs() {
     );
     // Attributes were preserved (the header is kept verbatim except its layout).
     assert_eq!(
-        dup.attrs().unwrap().get("units"),
+        test_util_hdf5::attr::attrs_map(dup.attrs().unwrap()).get("units"),
         Some(&AttrValue::String("counts".into()))
     );
 }
@@ -412,7 +415,8 @@ fn copy_from_file_preserves_attributes() {
 
     let src_attrs = {
         let source = src.reopen();
-        let attrs = source.dataset("src").unwrap().attrs().unwrap();
+        let attrs =
+            test_util_hdf5::attr::attrs_map(source.dataset("src").unwrap().attrs().unwrap());
         dst.edit(|session| {
             session.copy_from(&source, "src", "dup").unwrap();
         });
@@ -423,7 +427,10 @@ fn copy_from_file_preserves_attributes() {
     let file = dst.reopen();
     let dup = file.dataset("dup").unwrap();
     assert_eq!(dup.read::<i32>().unwrap(), vec![5, 6, 7]);
-    assert_eq!(dup.attrs().unwrap(), src_attrs);
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(dup.attrs().unwrap()),
+        src_attrs
+    );
 }
 
 #[test]
@@ -612,8 +619,10 @@ fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: Positi
         vec![1.5, 2.5, 3.5]
     );
     assert_eq!(
-        positioned.dataset("payload_copy").unwrap().attrs().unwrap(),
-        buffered.dataset("payload_copy").unwrap().attrs().unwrap()
+        test_util_hdf5::attr::attrs_map(
+            positioned.dataset("payload_copy").unwrap().attrs().unwrap()
+        ),
+        test_util_hdf5::attr::attrs_map(buffered.dataset("payload_copy").unwrap().attrs().unwrap())
     );
     assert_eq!(
         positioned
@@ -636,8 +645,10 @@ fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: Positi
         vec![10, 20, 30, 40]
     );
     assert_eq!(
-        positioned.group("template_copy").unwrap().attrs().unwrap(),
-        buffered.group("template_copy").unwrap().attrs().unwrap()
+        test_util_hdf5::attr::attrs_map(
+            positioned.group("template_copy").unwrap().attrs().unwrap()
+        ),
+        test_util_hdf5::attr::attrs_map(buffered.group("template_copy").unwrap().attrs().unwrap())
     );
     assert_eq!(
         positioned.group("template_copy").unwrap().groups().unwrap(),
@@ -923,7 +934,7 @@ fn copy_from_distinct_read_write_source_copies_committed_dataset() {
     let imported = reopened.dataset("imported").unwrap();
     assert_eq!(imported.read::<i32>().unwrap(), vec![42, 43, 44]);
     assert_eq!(
-        imported.attrs().unwrap().get("origin"),
+        test_util_hdf5::attr::attrs_map(imported.attrs().unwrap()).get("origin"),
         Some(&AttrValue::String("rw".into()))
     );
     assert_eq!(
@@ -953,8 +964,11 @@ fn copy_same_file_still_allows_variable_length_attribute() {
     });
 
     let file = fixture.reopen();
-    let src_attrs = file.dataset("src").unwrap().attrs().unwrap();
-    assert_eq!(file.dataset("dup").unwrap().attrs().unwrap(), src_attrs);
+    let src_attrs = test_util_hdf5::attr::attrs_map(file.dataset("src").unwrap().attrs().unwrap());
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(file.dataset("dup").unwrap().attrs().unwrap()),
+        src_attrs
+    );
     assert_eq!(
         file.dataset("dup").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]

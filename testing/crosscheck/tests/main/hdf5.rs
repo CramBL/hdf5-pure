@@ -2053,7 +2053,7 @@ fn an_empty_string_attribute_does_not_hide_its_neighbours() {
 
     // hdf5-pure reads its own file back with the values intact.
     let ours = File::open(&path).unwrap();
-    let attrs = ours.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(ours.root().attrs().unwrap());
     assert_eq!(
         attrs.get("empty_utf8"),
         Some(&AttrValue::String(String::new()))

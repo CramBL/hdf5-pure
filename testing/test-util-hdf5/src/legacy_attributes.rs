@@ -88,8 +88,8 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
     assert_eq!(file.root().datasets().unwrap(), datasets);
     assert!(file.root().named_datatypes().unwrap().is_empty());
     assert_attributes(
-        &file.root().attrs().unwrap(),
-        &file.root().attr_datatypes().unwrap(),
+        &crate::attr::attrs_map(file.root().attrs().unwrap()),
+        &crate::attr::attr_datatypes_map(file.root().attrs().unwrap()),
         fixture,
         "",
         byte_order,
@@ -105,8 +105,8 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
             assert_eq!(data.read::<f64>().unwrap(), [1.0, 2.0, 3.0]);
             assert_contiguous(&data.layout().unwrap(), 24);
             assert_attributes(
-                &data.attrs().unwrap(),
-                &data.attr_datatypes().unwrap(),
+                &crate::attr::attrs_map(data.attrs().unwrap()),
+                &crate::attr::attr_datatypes_map(data.attrs().unwrap()),
                 fixture,
                 "data",
                 byte_order,
@@ -118,8 +118,8 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
             assert!(group.datasets().unwrap().is_empty());
             assert!(group.named_datatypes().unwrap().is_empty());
             assert_attributes(
-                &group.attrs().unwrap(),
-                &group.attr_datatypes().unwrap(),
+                &crate::attr::attrs_map(group.attrs().unwrap()),
+                &crate::attr::attr_datatypes_map(group.attrs().unwrap()),
                 fixture,
                 "experiment",
                 byte_order,
@@ -133,8 +133,8 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
             assert_eq!(names.vlen_string_payload_size().unwrap(), 15);
             assert_contiguous(&names.layout().unwrap(), 48);
             assert_attributes(
-                &names.attrs().unwrap(),
-                &names.attr_datatypes().unwrap(),
+                &crate::attr::attrs_map(names.attrs().unwrap()),
+                &crate::attr::attr_datatypes_map(names.attrs().unwrap()),
                 fixture,
                 "names",
                 byte_order,

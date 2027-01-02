@@ -476,7 +476,7 @@ let pressure = sensors.dataset("pressure")?;
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-Attributes are read with [`attrs()`](crate::Group::attrs), available on both [`Group`](crate::Group) and [`Dataset`](crate::Dataset). It returns a `BTreeMap<String, AttrValue>`:
+A single attribute is opened by name with [`attr(name)`](crate::Group::attr), and all attributes on a [`Group`](crate::Group) or [`Dataset`](crate::Dataset) are iterated lazily with [`attrs()`](crate::Group::attrs) and [`attrs_in_order(order)`](crate::Group::attrs_in_order), which return an [`Attrs`](crate::Attrs) iterator yielding [`Attribute`](crate::Attribute) handles:
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -491,12 +491,20 @@ use hdf5_pure::{AttrValue, File};
 
 let file = File::open(&path)?;
 
-let root_attrs = file.root().attrs()?;
-println!("version: {:?}", root_attrs.get("version"));  // Some(I64(2))
+let root_version = file
+    .root()
+    .attr("version")?
+    .map(|attr| attr.value())
+    .transpose()?;
+println!("version: {root_version:?}");  // Some(I64(2))
 
 let ds = file.dataset("temperature")?;
-println!("unit: {:?}", ds.attrs()?.get("unit"));
-# assert_eq!(root_attrs["version"], AttrValue::I64(2));
+for attr in ds.attrs()? {
+    let attr = attr?;
+    println!("{}: {:?}", attr.name(), attr.value()?);
+}
+# assert_eq!(root_version, Some(AttrValue::I64(2)));
+# assert_eq!(ds.attr("unit")?.unwrap().value()?, AttrValue::AsciiString("degC".into()));
 # Ok::<(), hdf5_pure::Error>(())
 ```
 

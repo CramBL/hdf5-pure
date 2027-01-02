@@ -154,9 +154,18 @@ fn file_builder_counts_committed_datatype_references_from_all_attribute_owners()
     let expected_datatypes = BTreeMap::from([("label".into(), datatype)]);
     let expected_attributes = BTreeMap::from([("label".into(), value)]);
     for (datatypes, attributes) in [
-        (root.attr_datatypes().unwrap(), root.attrs().unwrap()),
-        (group.attr_datatypes().unwrap(), group.attrs().unwrap()),
-        (dataset.attr_datatypes().unwrap(), dataset.attrs().unwrap()),
+        (
+            test_util_hdf5::attr::attr_datatypes_map(root.attrs().unwrap()),
+            test_util_hdf5::attr::attrs_map(root.attrs().unwrap()),
+        ),
+        (
+            test_util_hdf5::attr::attr_datatypes_map(group.attrs().unwrap()),
+            test_util_hdf5::attr::attrs_map(group.attrs().unwrap()),
+        ),
+        (
+            test_util_hdf5::attr::attr_datatypes_map(dataset.attrs().unwrap()),
+            test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap()),
+        ),
     ] {
         assert_eq!(datatypes, expected_datatypes);
         assert_eq!(attributes, expected_attributes);
@@ -202,7 +211,10 @@ fn in_place_creation_shares_committed_datatypes_and_preserves_existing_datasets(
     let created = reopened.dataset("created").unwrap();
     assert_eq!(created.read::<i32>().unwrap(), [1]);
     if attribute {
-        assert_eq!(created.attrs().unwrap()["scale"], AttrValue::I32(7));
+        assert_eq!(
+            test_util_hdf5::attr::attrs_map(created.attrs().unwrap())["scale"],
+            AttrValue::I32(7)
+        );
     }
     assert_eq!(
         reopened

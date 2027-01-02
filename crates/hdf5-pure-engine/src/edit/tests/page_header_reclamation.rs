@@ -109,7 +109,10 @@ fn header_classification_uses_stored_alignment_and_preserves_physical_extents(
         file.dataset("keep").unwrap().read::<i32>().unwrap(),
         [7; 64]
     );
-    assert_eq!(file.root().attrs().unwrap()["changed"], AttrValue::I32(9));
+    assert_eq!(
+        crate::reader::attrs_map(file.root().attrs().unwrap())["changed"],
+        AttrValue::I32(9)
+    );
 }
 
 #[rstest]

@@ -179,7 +179,7 @@ fn rust_reads_the_attribute_updated_by_c(#[case] fillers: i32) {
             usize::try_from(fillers + 1).unwrap()
         );
     }
-    let attrs = File::open(&path).unwrap().root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(File::open(&path).unwrap().root().attrs().unwrap());
     assert_eq!(attrs.len(), usize::try_from(fillers + 1).unwrap());
     assert_eq!(attrs["replace"], AttrValue::I32(42));
     for index in 0..fillers {

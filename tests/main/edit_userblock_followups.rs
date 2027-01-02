@@ -179,7 +179,7 @@ fn userblock_delete_one_of_several_then_read_attr() {
         file.dataset("survivor").unwrap().read::<i32>().unwrap(),
         vec![5, 6]
     );
-    let attrs = file.group("grp").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.group("grp").unwrap().attrs().unwrap());
     assert_eq!(
         attrs.get("tag"),
         Some(&AttrValue::AsciiString("kept".into()))

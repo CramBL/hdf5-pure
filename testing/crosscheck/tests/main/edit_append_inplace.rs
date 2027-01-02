@@ -238,7 +238,7 @@ fn c_dataset_with_attribute_info_accepts_set_dataset_attr() {
 
     // Pure reader agrees.
     let f = File::open(&path).unwrap();
-    let attrs = f.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(attrs.get("orig"), Some(&AttrValue::I64(7)));
     assert_eq!(attrs.get("added"), Some(&AttrValue::I64(3)));
 }

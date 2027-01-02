@@ -15,7 +15,8 @@ use core::mem;
 use core::mem::Discriminant;
 
 use hdf5_pure::{
-    AttrValue, Dataset, Error, File, FormatError, Group, SuperblockStatusFlag, SuperblockVersion,
+    AttrValue, Attrs, Dataset, Error, File, FormatError, Group, SuperblockStatusFlag,
+    SuperblockVersion,
 };
 use tempfile::NamedTempFile;
 
@@ -79,8 +80,8 @@ fn compare_group(
     counts.groups += 1;
     compare_attrs(
         Operation::GroupAttributes,
-        buffered_group.attrs(),
-        streaming_group.attrs(),
+        collect_supported_attrs(buffered_group.attrs()),
+        collect_supported_attrs(streaming_group.attrs()),
     );
     if let Some((left, right)) = matched(
         Operation::DatasetNames,
@@ -146,8 +147,8 @@ fn compare_dataset(buffered: &Dataset, streaming: &Dataset) {
     );
     compare_attrs(
         Operation::DatasetAttributes,
-        buffered.attrs(),
-        streaming.attrs(),
+        collect_supported_attrs(buffered.attrs()),
+        collect_supported_attrs(streaming.attrs()),
     );
     assert_eq!(
         buffered.chunk_cache_stats().index_loaded(),
@@ -200,6 +201,23 @@ pub(crate) fn matched<T>(
             panic!("{operation:?}: buffered rejected but streaming succeeded: {error:?}")
         }
     }
+}
+
+fn collect_supported_attrs(
+    attrs: Result<Attrs, Error>,
+) -> Result<BTreeMap<String, AttrValue>, Error> {
+    let mut map = BTreeMap::new();
+    for attr in attrs? {
+        let attr = attr?;
+        match attr.value() {
+            Ok(value) => {
+                map.insert(attr.name().to_owned(), value);
+            }
+            Err(Error::AttributeDatatypeUnsupported { .. }) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(map)
 }
 
 /// Compares outcomes and successful attribute maps by key and [`Debug`] value formatting.

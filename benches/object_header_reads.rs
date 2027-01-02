@@ -124,14 +124,14 @@ fn read_all_objects(path: &Path) -> (File, ReadSummary) {
 
     for child_group_name in root.groups().unwrap() {
         let group = root.group(&child_group_name).unwrap();
-        let group_attrs = group.attrs().unwrap();
+        let group_attrs = test_util_hdf5::attr::attrs_map(group.attrs().unwrap());
         attribute_count += group_attrs.len();
         payload_bytes += payload_byte_len(&group_attrs);
         group_count += 1;
 
         for child_dataset_name in group.datasets().unwrap() {
             let dataset = group.dataset(&child_dataset_name).unwrap();
-            let dataset_attrs = dataset.attrs().unwrap();
+            let dataset_attrs = test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap());
             attribute_count += dataset_attrs.len();
             payload_bytes += payload_byte_len(&dataset_attrs);
             let values = dataset.read::<f64>().unwrap();

@@ -246,7 +246,8 @@ fn every_width_the_c_library_writes_reads_back_as_itself() {
     }
 
     let bytes = std::fs::read(&path).unwrap();
-    let attrs = File::from_bytes(bytes).unwrap().root().attrs().unwrap();
+    let attrs =
+        test_util_hdf5::attr::attrs_map(File::from_bytes(bytes).unwrap().root().attrs().unwrap());
 
     let expected = [
         ("i8_scalar", AttrValue::I8(i8::MIN)),
@@ -392,7 +393,8 @@ fn a_padded_slot_the_c_library_wrote_reads_back_carrying_its_width() {
     }
 
     let bytes = std::fs::read(&path).unwrap();
-    let attrs = File::from_bytes(bytes).unwrap().root().attrs().unwrap();
+    let attrs =
+        test_util_hdf5::attr::attrs_map(File::from_bytes(bytes).unwrap().root().attrs().unwrap());
 
     assert!(
         matches!(

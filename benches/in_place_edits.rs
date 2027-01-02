@@ -133,12 +133,14 @@ fn assert_attribute_edit(
     growing_bytes: &[u8],
     case_name: &str,
 ) {
-    let stored = File::open(path)
-        .unwrap()
-        .dataset(TARGET_DATASET_PATH)
-        .unwrap()
-        .attrs()
-        .unwrap();
+    let stored = test_util_hdf5::attr::attrs_map(
+        File::open(path)
+            .unwrap()
+            .dataset(TARGET_DATASET_PATH)
+            .unwrap()
+            .attrs()
+            .unwrap(),
+    );
     let expected = match attribute_edit {
         AttributeEdit::Compact => BTreeMap::from([(
             String::from(COMPACT_ATTRIBUTE_NAME),

@@ -235,7 +235,7 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.root().attrs().unwrap()["large"],
+        crate::reader::attrs_map(file.root().attrs().unwrap())["large"],
         AttrValue::U8Array(vec![1; 700])
     );
     assert_eq!(
@@ -983,7 +983,10 @@ fn gapped_page_publication_failures_preserve_predecessor_and_reserved_ownership(
         assert_eq!(typed_sections(&engine), previous);
         assert_eq!(engine.persist.as_ref().unwrap().old_blocks, old_blocks);
         let file = File::from_bytes(issued_bytes(&engine)).unwrap();
-        assert_eq!(file.root().attrs().unwrap().get("audit"), None);
+        assert_eq!(
+            crate::reader::attrs_map(file.root().attrs().unwrap()).get("audit"),
+            None
+        );
         engine
             .set_group_attr(
                 &ObjectPathBuf::root(),
@@ -1010,17 +1013,13 @@ fn gapped_page_publication_failures_preserve_predecessor_and_reserved_ownership(
     drop(engine);
     if matches!(failure, GappedFailure::Publication) {
         assert_eq!(
-            File::open(&path)
-                .unwrap()
-                .root()
-                .attrs()
-                .unwrap()
+            crate::reader::attrs_map(File::open(&path).unwrap().root().attrs().unwrap())
                 .get("audit"),
             None
         );
     } else {
         assert_eq!(
-            File::open(&path).unwrap().root().attrs().unwrap()["audit"],
+            crate::reader::attrs_map(File::open(&path).unwrap().root().attrs().unwrap())["audit"],
             AttrValue::U8Array(vec![19; 800])
         );
     }

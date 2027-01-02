@@ -158,9 +158,9 @@ fn libhdf5_null_dataspace_attributes_read_through_attrs_and_attr(
 
     let file = File::open(&path).unwrap();
     let map = if dataset {
-        file.dataset("d").unwrap().attrs().unwrap()
+        test_util_hdf5::attr::attrs_map(file.dataset("d").unwrap().attrs().unwrap())
     } else {
-        file.group("g").unwrap().attrs().unwrap()
+        test_util_hdf5::attr::attrs_map(file.group("g").unwrap().attrs().unwrap())
     };
     assert_eq!(
         map,
@@ -235,11 +235,11 @@ fn libhdf5_and_pure_both_read_version_one_padded_inline_null_dataspace_attribute
 
     let pure = File::open(&path).unwrap();
     assert_eq!(
-        pure.root().attrs().unwrap(),
+        test_util_hdf5::attr::attrs_map(pure.root().attrs().unwrap()),
         BTreeMap::from([("null_v1".into(), AttrValue::U32Array(Vec::new()))])
     );
     assert_eq!(
-        pure.root().attr_datatypes().unwrap(),
+        test_util_hdf5::attr::attr_datatypes_map(pure.root().attrs().unwrap()),
         BTreeMap::from([("null_v1".into(), Datatype::u32())])
     );
     let attr = pure.root().attr("null_v1").unwrap().unwrap();
@@ -461,24 +461,42 @@ fn libhdf5_unsupported_float_compound_and_opaque_attributes_are_omitted_and_insp
     }
 
     let file = backend.open(&path).unwrap();
-    let values = if dataset {
+    let yielded: BTreeMap<String, Attribute> = if dataset {
         file.dataset("d").unwrap().attrs().unwrap()
     } else {
         file.group("g").unwrap().attrs().unwrap()
-    };
-    assert_eq!(
-        values,
-        BTreeMap::from([("healthy".into(), AttrValue::F64(12.5))])
-    );
-
-    let datatypes = if dataset {
-        file.dataset("d").unwrap().attr_datatypes().unwrap()
-    } else {
-        file.group("g").unwrap().attr_datatypes().unwrap()
-    };
+    }
+    .map(|attr| {
+        let attr = attr.unwrap();
+        (attr.name().to_owned(), attr)
+    })
+    .collect();
+    assert_eq!(yielded.len(), float_specs.len() + 3);
+    assert_eq!(yielded["healthy"].value().unwrap(), AttrValue::F64(12.5));
+    let datatypes: BTreeMap<String, Datatype> = yielded
+        .iter()
+        .map(|(name, attr)| (name.clone(), attr.datatype().clone()))
+        .collect();
     for spec in &float_specs {
         let expected_dt = spec.to_pure_datatype();
         assert_eq!(datatypes.get(spec.name), Some(&expected_dt));
+        let yielded_attr = &yielded[spec.name];
+        assert_eq!(yielded_attr.dataspace(), &Dataspace::scalar());
+        assert_eq!(yielded_attr.datatype(), &expected_dt);
+        assert_eq!(yielded_attr.raw_data(), vec![0u8; spec.size as usize]);
+        let err = yielded_attr.value().unwrap_err();
+        let Error::AttributeDatatypeUnsupported {
+            name: err_name,
+            datatype: err_dt,
+        } = err
+        else {
+            panic!(
+                "expected AttributeDatatypeUnsupported from attrs() for {}, got {err:?}",
+                spec.name
+            );
+        };
+        assert_eq!(err_name, spec.name);
+        assert_eq!(err_dt, expected_dt);
         let attr = open_attr(&file, dataset, spec.name).unwrap().unwrap();
         assert_eq!(attr.dataspace(), &Dataspace::scalar());
         assert_eq!(attr.datatype(), &expected_dt);

@@ -93,7 +93,7 @@ fn batched_link_relocations_preserve_native_values_and_creation_metadata(
             [i32::try_from(index).unwrap(), 42]
         );
         assert_eq!(
-            dataset.attrs().unwrap()["changed"],
+            crate::reader::attrs_map(dataset.attrs().unwrap())["changed"],
             AttrValue::I64(i64::try_from(index).unwrap())
         );
     }

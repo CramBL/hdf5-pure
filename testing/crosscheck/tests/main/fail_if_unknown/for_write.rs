@@ -51,7 +51,9 @@ fn an_unknown_message_only_a_writer_must_understand_is_read_as_the_c_library_rea
         DATA
     );
     assert_eq!(
-        pure.root().attrs().unwrap().into_keys().collect::<Vec<_>>(),
+        test_util_hdf5::attr::attrs_map(pure.root().attrs().unwrap())
+            .into_keys()
+            .collect::<Vec<_>>(),
         Vec::<String>::new(),
         "the retyped message is no longer the {ATTRIBUTE_NAME} attribute"
     );
@@ -85,7 +87,10 @@ fn a_repack_reads_past_the_message_and_writes_a_destination_both_libraries_open_
 
     let pure = File::open(&dst).unwrap();
     let pure_data = pure.dataset(DATASET_NAME).unwrap().read::<i32>().unwrap();
-    let pure_attributes: Vec<String> = pure.root().attrs().unwrap().into_keys().collect();
+    let pure_attributes: Vec<String> =
+        test_util_hdf5::attr::attrs_map(pure.root().attrs().unwrap())
+            .into_keys()
+            .collect();
     drop(pure);
     assert_eq!(pure_data, DATA);
     assert_eq!(

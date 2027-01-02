@@ -1251,12 +1251,14 @@ fn shared_attributes_reject_edits_without_changing_file_bytes(#[case] dense: boo
     let expected = BTreeMap::from([("shared".into(), value)]);
     for name in ["g0", "g1"] {
         assert_eq!(
-            File::open(&path)
-                .unwrap()
-                .group(name)
-                .unwrap()
-                .attrs()
-                .unwrap(),
+            test_util_hdf5::attr::attrs_map(
+                File::open(&path)
+                    .unwrap()
+                    .group(name)
+                    .unwrap()
+                    .attrs()
+                    .unwrap()
+            ),
             expected
         );
     }
@@ -1631,8 +1633,12 @@ impl Owner {
 
     fn attributes(self, file: &File) -> BTreeMap<String, AttrValue> {
         match self {
-            Self::Dataset => file.dataset(self.path()).unwrap().attrs().unwrap(),
-            Self::Group | Self::Root => file.group(self.path()).unwrap().attrs().unwrap(),
+            Self::Dataset => test_util_hdf5::attr::supported_attrs_map(
+                file.dataset(self.path()).unwrap().attrs().unwrap(),
+            ),
+            Self::Group | Self::Root => test_util_hdf5::attr::supported_attrs_map(
+                file.group(self.path()).unwrap().attrs().unwrap(),
+            ),
         }
     }
 

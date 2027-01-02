@@ -23,24 +23,30 @@ use crate::reader::session_observer;
 use crate::reader::test_util as reader_test_util;
 use crate::writer::FileBuilderExt as _;
 
-/// The two channels a caller has for one object's attributes.
-struct AttrChannels {
+/// The attributes yielded for one owner.
+struct OwnerAttrs {
     owner: &'static str,
-    /// Decoded attribute values.
-    values: BTreeMap<String, AttrValue>,
-    /// Exact stored datatype descriptions.
-    datatypes: BTreeMap<String, Datatype>,
+    attributes: BTreeMap<String, Attribute>,
 }
 
-/// One written file: its bytes, and both channels read back from each owner.
+/// One written file: its bytes, and the attributes read back from each owner.
 struct AttrFile {
     /// The file as written, so a test can assert which storage form it got.
     bytes: Vec<u8>,
-    owners: Vec<AttrChannels>,
+    owners: Vec<OwnerAttrs>,
 }
 
-/// Writes the same attributes on the root and dataset and reads values and datatypes.
-fn attr_channels(values: &[(&str, AttrValue)], verbatim: &[AttributeMessage]) -> AttrFile {
+fn collect_owner_attrs(attrs: Attrs) -> BTreeMap<String, Attribute> {
+    attrs
+        .map(|attr| {
+            let attr = attr.unwrap();
+            (attr.name().to_owned(), attr)
+        })
+        .collect()
+}
+
+/// Writes the same attributes on the root and dataset and opens them through `attrs()`.
+fn owner_attrs(values: &[(&str, AttrValue)], verbatim: &[AttributeMessage]) -> AttrFile {
     let mut b = FileBuilder::new();
     for (name, value) in values {
         b.set_attr(name, value.clone());
@@ -64,15 +70,13 @@ fn attr_channels(values: &[(&str, AttrValue)], verbatim: &[AttributeMessage]) ->
     AttrFile {
         bytes,
         owners: vec![
-            AttrChannels {
+            OwnerAttrs {
                 owner: "root group",
-                values: root.attrs().unwrap(),
-                datatypes: root.attr_datatypes().unwrap(),
+                attributes: collect_owner_attrs(root.attrs().unwrap()),
             },
-            AttrChannels {
+            OwnerAttrs {
                 owner: "dataset",
-                values: dataset.attrs().unwrap(),
-                datatypes: dataset.attr_datatypes().unwrap(),
+                attributes: collect_owner_attrs(dataset.attrs().unwrap()),
             },
         ],
     }
@@ -80,7 +84,7 @@ fn attr_channels(values: &[(&str, AttrValue)], verbatim: &[AttributeMessage]) ->
 
 // Both integer attributes decode to `I32`, despite different byte orders.
 #[test]
-fn attr_datatypes_reports_the_byte_order_attrs_normalizes() {
+fn attribute_datatype_reports_the_byte_order_value_normalizes() {
     let be = AttributeMessage {
         name: "be".into(),
         datatype: Datatype::FixedPoint(
@@ -91,52 +95,53 @@ fn attr_datatypes_reports_the_byte_order_attrs_normalizes() {
         datatype_location: hdf5_pure_format::__private::DatatypeLocation::Inline,
     };
 
-    for c in attr_channels(&[("count", AttrValue::I32(-7))], core::slice::from_ref(&be)).owners {
+    for c in owner_attrs(&[("count", AttrValue::I32(-7))], core::slice::from_ref(&be)).owners {
+        let count = &c.attributes["count"];
         assert_eq!(
-            c.values.get("count"),
-            Some(&AttrValue::I32(-7)),
-            "{}: the value channel keeps the width the attribute was written at",
+            count.value().unwrap(),
+            AttrValue::I32(-7),
+            "{}: the value keeps the width the attribute was written at",
             c.owner
         );
-        let Some(Datatype::FixedPoint(numeric)) = c.datatypes.get("count") else {
+        let Datatype::FixedPoint(numeric) = count.datatype() else {
             panic!(
                 "{}: expected a fixed-point datatype, got {:?}",
                 c.owner,
-                c.datatypes.get("count")
+                count.datatype()
             );
         };
         assert_eq!(
             (numeric.size().get(), numeric.layout().signed()),
             (4, true),
-            "{}: the datatype channel must report the width on disk",
+            "{}: the datatype must report the width on disk",
             c.owner
         );
 
+        let be_attr = &c.attributes["be"];
         assert_eq!(
-            c.values.get("be"),
-            Some(&AttrValue::I32(-7)),
+            be_attr.value().unwrap(),
+            AttrValue::I32(-7),
             "{}: a big-endian attribute decodes to the value it holds",
             c.owner
         );
-        let Some(Datatype::FixedPoint(numeric)) = c.datatypes.get("be") else {
+        let Datatype::FixedPoint(numeric) = be_attr.datatype() else {
             panic!(
                 "{}: expected a fixed-point datatype, got {:?}",
                 c.owner,
-                c.datatypes.get("be")
+                be_attr.datatype()
             );
         };
         assert_eq!(
             numeric.byte_order(),
             DatatypeByteOrder::BigEndian,
-            "{}: the datatype channel is the only record of the byte order",
+            "{}: the datatype is the only record of the byte order",
             c.owner
         );
     }
 }
 
-// The opaque attribute has a datatype but no decoded `AttrValue`.
 #[test]
-fn attr_datatypes_reports_an_attribute_attrs_omits() {
+fn attrs_yields_opaque_attribute_and_value_rejects_unsupported_datatype() {
     let opaque = Datatype::Opaque(
         hdf5_pure_core::OpaqueType::new(const { NonZeroU32::new(3).unwrap() }, b"rgb".to_vec())
             .unwrap(),
@@ -149,31 +154,28 @@ fn attr_datatypes_reports_an_attribute_attrs_omits() {
         datatype_location: hdf5_pure_format::__private::DatatypeLocation::Inline,
     };
 
-    for c in attr_channels(&[("count", AttrValue::I32(1))], core::slice::from_ref(&raw)).owners {
-        assert!(
-            !c.values.contains_key("raw"),
-            "{}: an opaque attribute has no `AttrValue`, so `attrs` omits it — \
-             if that changes, this test is measuring the wrong thing",
-            c.owner
-        );
+    for c in owner_attrs(&[("count", AttrValue::I32(1))], core::slice::from_ref(&raw)).owners {
+        let raw_attr = &c.attributes["raw"];
+        assert_eq!(raw_attr.datatype(), &opaque, "{}", c.owner);
+        assert_eq!(raw_attr.dataspace(), &Dataspace::scalar(), "{}", c.owner);
+        assert_eq!(raw_attr.raw_data(), [1, 2, 3], "{}", c.owner);
+        let Error::AttributeDatatypeUnsupported { name, datatype } = raw_attr.value().unwrap_err()
+        else {
+            panic!("{}: expected AttributeDatatypeUnsupported", c.owner);
+        };
+        assert_eq!(name, "raw");
+        assert_eq!(datatype, opaque);
         assert_eq!(
-            c.datatypes.get("raw"),
-            Some(&opaque),
-            "{}: the datatype channel must report an attribute `attrs` omits",
-            c.owner
-        );
-        // Specific to the one attribute: a channel that reported only the
-        // undecodable one, or dropped its neighbour, would pass the above.
-        assert!(
-            c.values.contains_key("count") && c.datatypes.contains_key("count"),
-            "{}: the attribute beside it must appear in both channels",
+            c.attributes["count"].value().unwrap(),
+            AttrValue::I32(1),
+            "{}: the attribute beside it must still decode",
             c.owner
         );
     }
 }
 
 #[test]
-fn an_attribute_too_wide_to_decode_is_omitted_rather_than_truncated() {
+fn an_attribute_too_wide_to_decode_is_rejected_by_value_rather_than_truncated() {
     let wide = Datatype::FixedPoint(
         FixedPointType::new(9, DatatypeByteOrder::LittleEndian, false, 0, 72).unwrap(),
     );
@@ -184,29 +186,32 @@ fn an_attribute_too_wide_to_decode_is_omitted_rather_than_truncated() {
         name: "huge".into(),
         datatype: wide.clone(),
         dataspace: Dataspace::scalar(),
-        raw_data,
+        raw_data: raw_data.clone(),
         datatype_location: hdf5_pure_format::__private::DatatypeLocation::Inline,
     };
 
-    for c in attr_channels(
+    for c in owner_attrs(
         &[("count", AttrValue::I32(1))],
         core::slice::from_ref(&huge),
     )
     .owners
     {
-        assert!(
-            !c.values.contains_key("huge"),
-            "{}: decoding this attribute would report 0 for a value of 2^64",
-            c.owner
-        );
+        let huge_attr = &c.attributes["huge"];
+        assert_eq!(huge_attr.datatype(), &wide, "{}", c.owner);
+        assert_eq!(huge_attr.dataspace(), &Dataspace::scalar(), "{}", c.owner);
+        assert_eq!(huge_attr.raw_data(), raw_data.as_slice(), "{}", c.owner);
+        let Error::AttributeDatatypeUnsupported { name, datatype } = huge_attr.value().unwrap_err()
+        else {
+            panic!(
+                "{}: expected AttributeDatatypeUnsupported instead of truncating 2^64",
+                c.owner
+            );
+        };
+        assert_eq!(name, "huge");
+        assert_eq!(datatype, wide);
         assert_eq!(
-            c.datatypes.get("huge"),
-            Some(&wide),
-            "{}: the datatype channel must still report the width on disk",
-            c.owner
-        );
-        assert!(
-            c.values.contains_key("count") && c.datatypes.contains_key("count"),
+            c.attributes["count"].value().unwrap(),
+            AttrValue::I32(1),
             "{}: the attribute beside it must still decode",
             c.owner
         );
@@ -215,7 +220,7 @@ fn an_attribute_too_wide_to_decode_is_omitted_rather_than_truncated() {
 
 // Twelve attributes force dense storage, confirmed by the fractal-heap signature.
 #[test]
-fn attr_datatypes_covers_dense_attribute_storage() {
+fn attrs_covers_dense_attribute_storage_datatypes_and_values() {
     let names: Vec<String> = (0..12).map(|i| format!("a{i:02}")).collect();
     let values: Vec<(&str, AttrValue)> = names
         .iter()
@@ -223,7 +228,7 @@ fn attr_datatypes_covers_dense_attribute_storage() {
         .map(|(n, i)| (n.as_str(), AttrValue::I32(i)))
         .collect();
 
-    let f = attr_channels(&values, &[]);
+    let f = owner_attrs(&values, &[]);
     assert!(
         f.bytes.windows(4).any(|w| w == b"FRHP"),
         "the fixture must really use dense storage, or this test proves \
@@ -232,32 +237,28 @@ fn attr_datatypes_covers_dense_attribute_storage() {
 
     for c in f.owners {
         assert_eq!(
-            c.datatypes.len(),
+            c.attributes.len(),
             names.len(),
             "{}: every attribute in the heap must be reported, got {:?}",
             c.owner,
-            c.datatypes.keys().collect::<Vec<_>>()
+            c.attributes.keys().collect::<Vec<_>>()
         );
-        // The two channels must agree on which attributes exist: all of these
-        // decode, so neither one has anything to omit here.
-        let mut from_values: Vec<&String> = c.values.keys().collect();
-        let mut from_types: Vec<&String> = c.datatypes.keys().collect();
-        from_values.sort();
-        from_types.sort();
-        assert_eq!(
-            from_values, from_types,
-            "{}: the channels disagree",
-            c.owner
-        );
-        for name in &names {
+        for (index, name) in names.iter().enumerate() {
+            let attr = &c.attributes[name];
             assert!(
                 matches!(
-                    c.datatypes.get(name),
-                    Some(Datatype::FixedPoint(numeric)) if numeric.size().get() == 4
+                    attr.datatype(),
+                    Datatype::FixedPoint(numeric) if numeric.size().get() == 4
                 ),
                 "{}: {name} must keep its 4-byte width through the heap, got {:?}",
                 c.owner,
-                c.datatypes.get(name)
+                attr.datatype()
+            );
+            assert_eq!(
+                attr.value().unwrap(),
+                AttrValue::I32(i32::try_from(index).unwrap()),
+                "{}: {name} value",
+                c.owner
             );
         }
     }

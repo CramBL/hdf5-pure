@@ -262,11 +262,11 @@ impl Fixture {
                 );
                 assert_eq!(dataset.read::<f64>().unwrap(), [1.0; 64]);
                 assert_eq!(
-                    dataset.attrs().unwrap(),
+                    crate::attr::attrs_map(dataset.attrs().unwrap()),
                     BTreeMap::from([("big_attr".to_owned(), AttrValue::I64Array(vec![7; 512]))])
                 );
                 assert_eq!(
-                    dataset.attr_datatypes().unwrap(),
+                    crate::attr::attr_datatypes_map(dataset.attrs().unwrap()),
                     BTreeMap::from([(
                         "big_attr".to_owned(),
                         integer_type(FixedPointType::i64(), order)

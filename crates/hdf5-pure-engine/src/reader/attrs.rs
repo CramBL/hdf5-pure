@@ -1,9 +1,15 @@
 use alloc::boxed::Box;
+#[cfg(test)]
+use alloc::collections::BTreeMap;
+#[cfg(test)]
+use alloc::string::String;
 use alloc::vec::IntoIter;
 use alloc::vec::Vec;
 use core::fmt;
 use core::iter::FusedIterator;
 
+#[cfg(test)]
+use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::{Datatype, FormatError, IterationOrder, MessageType, RelativeAddress};
 use hdf5_pure_format::__private::{
     AttributeContext, AttributeInfoMessage, AttributeMessage, BorrowedBody, FormatWidths,
@@ -1038,6 +1044,35 @@ fn extract_compact_entries_owned(header: ObjectHeader) -> Vec<CompactAttrEntry> 
             bytes: msg.data,
             shared: msg.flags.is_shared(),
             creation_order: msg.creation_order,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[track_caller]
+pub(crate) fn attrs_map(attrs: Attrs) -> BTreeMap<String, AttrValue> {
+    collect_attrs(attrs).unwrap()
+}
+
+#[cfg(test)]
+#[track_caller]
+pub(crate) fn attr_datatypes_map(attrs: Attrs) -> BTreeMap<String, Datatype> {
+    attrs
+        .map(|attr| {
+            let attr = attr?;
+            Ok((String::from(attr.name()), attr.datatype().clone()))
+        })
+        .collect::<Result<_, Error>>()
+        .unwrap()
+}
+
+#[cfg(test)]
+pub(crate) fn collect_attrs(attrs: Attrs) -> Result<BTreeMap<String, AttrValue>, Error> {
+    attrs
+        .map(|attr| {
+            let attr = attr?;
+            let value = attr.value()?;
+            Ok((String::from(attr.name()), value))
         })
         .collect()
 }

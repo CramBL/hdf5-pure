@@ -317,7 +317,7 @@ fn replacing_a_native_root_attribute_preserves_the_aliased_root_and_its_heap() {
     );
     retained.push(AddressRange::new(PhysicalAddress::new(*heap), heap_len).unwrap());
     assert_eq!(
-        file.root().attrs().unwrap()["label"],
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap())["label"],
         AttrValue::VarLenString(original.into())
     );
 
@@ -340,9 +340,12 @@ fn replacing_a_native_root_attribute_preserves_the_aliased_root_and_its_heap() {
         storage::root_object_address(&file, &after, "root_alias"),
         old_root
     );
-    assert_eq!(file.root().attrs().unwrap()["label"], AttrValue::I64(7));
     assert_eq!(
-        file.group("root_alias").unwrap().attrs().unwrap()["label"],
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap())["label"],
+        AttrValue::I64(7)
+    );
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(file.group("root_alias").unwrap().attrs().unwrap())["label"],
         AttrValue::I64(7)
     );
     assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [42]);
@@ -442,7 +445,7 @@ fn deleting_a_native_root_self_link_preserves_live_values_and_heap_bytes(
     match content {
         RootContent::Numeric => {}
         RootContent::RootString => assert_eq!(
-            file.root().attrs().unwrap()["label"],
+            test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap())["label"],
             AttrValue::VarLenString(original.into())
         ),
         RootContent::DatasetString => {

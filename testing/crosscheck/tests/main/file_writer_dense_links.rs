@@ -165,10 +165,7 @@ fn crosscheck(
         }
     }
     assert_eq!(
-        pure.group(group_path)
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(pure.group(group_path).unwrap().attrs().unwrap())
             .get("attr_8"),
         Some(&AttrValue::I32(8))
     );

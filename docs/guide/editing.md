@@ -126,7 +126,10 @@ let mut signal = file.dataset("run2/signal")?;
 signal.set_attr("units", AttrValue::AsciiString("V".into()))?;
 file.commit()?;
 
-assert_eq!(signal.attrs()?["units"], AttrValue::AsciiString("V".into())); // same handle, new file
+assert_eq!(
+    signal.attr("units")?.unwrap().value()?,
+    AttrValue::AsciiString("V".into())
+); // same handle, new file
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -894,11 +897,11 @@ use hdf5_pure::{AttrValue, Error, File, FormatError};
 let file = File::open(&path)?;
 let signal = file.dataset("run2/signal")?.read::<f64>()?;
 let backup = file.dataset("temperature_backup")?.read::<f64>()?;
-let run2_attrs = file.group("run2")?.attrs()?;
+let run2_kind = file.group("run2")?.attr("kind")?.unwrap().value()?;
 
 assert_eq!(signal, vec![1.0, 2.0, 3.0]);
 assert_eq!(backup, vec![22.5, 23.1, 21.8]);
-assert_eq!(run2_attrs["kind"], AttrValue::AsciiString("trial".into()));
+assert_eq!(run2_kind, AttrValue::AsciiString("trial".into()));
 
 let err = file.dataset("sensors/pressure").unwrap_err();
 let Error::Format(FormatError::PathNotFound(missing)) = &err else {

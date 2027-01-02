@@ -28,13 +28,19 @@ fn attaching_groups_retain_their_contents_once() {
     let outer = file.group("outer").unwrap();
     assert_eq!(outer.groups().unwrap(), vec!["inner"]);
     assert_eq!(outer.datasets().unwrap(), vec!["data"]);
-    assert_eq!(outer.attrs().unwrap()["version"], AttrValue::I32(7));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(outer.attrs().unwrap())["version"],
+        AttrValue::I32(7)
+    );
     assert_eq!(
         outer.dataset("data").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
     let inner = outer.group("inner").unwrap();
-    assert_eq!(inner.attrs().unwrap()["scale"], AttrValue::F64(0.5));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(inner.attrs().unwrap())["scale"],
+        AttrValue::F64(0.5)
+    );
     assert_eq!(inner.datasets().unwrap(), vec!["values"]);
     assert_eq!(
         inner.dataset("values").unwrap().read::<f64>().unwrap(),
@@ -181,7 +187,7 @@ fn create_group_attaches_chained_and_empty_groups_directly() {
         [42]
     );
     assert_eq!(
-        file.group("outer/inner").unwrap().attrs().unwrap()["version"],
+        test_util_hdf5::attr::attrs_map(file.group("outer/inner").unwrap().attrs().unwrap())["version"],
         AttrValue::I32(1)
     );
 }
@@ -346,29 +352,35 @@ fn create_group_with_chains_with_attributes_committed_datatypes_and_siblings() {
     assert_eq!(file.root().named_datatypes().unwrap(), ["root_i32"]);
     assert_eq!(file.root().groups().unwrap(), ["first", "second"]);
     assert_eq!(
-        file.root().attrs().unwrap()["root_plain"],
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap())["root_plain"],
         AttrValue::I32(1)
     );
     assert_eq!(
-        file.root().attrs().unwrap()["root_shared"],
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap())["root_shared"],
         AttrValue::I32(2)
     );
 
     let first = file.group("first").unwrap();
     assert_eq!(first.named_datatypes().unwrap(), ["group_i32"]);
     assert_eq!(first.groups().unwrap(), ["leaf_a", "leaf_b"]);
-    assert_eq!(first.attrs().unwrap()["group_plain"], AttrValue::I32(3));
-    assert_eq!(first.attrs().unwrap()["group_shared"], AttrValue::I32(4));
     assert_eq!(
-        first.group("leaf_a").unwrap().attrs().unwrap()["tag"],
+        test_util_hdf5::attr::attrs_map(first.attrs().unwrap())["group_plain"],
+        AttrValue::I32(3)
+    );
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(first.attrs().unwrap())["group_shared"],
+        AttrValue::I32(4)
+    );
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(first.group("leaf_a").unwrap().attrs().unwrap())["tag"],
         AttrValue::I32(5)
     );
     assert_eq!(
-        first.group("leaf_b").unwrap().attrs().unwrap()["tag"],
+        test_util_hdf5::attr::attrs_map(first.group("leaf_b").unwrap().attrs().unwrap())["tag"],
         AttrValue::I32(6)
     );
     assert_eq!(
-        file.group("second").unwrap().attrs().unwrap()["tag"],
+        test_util_hdf5::attr::attrs_map(file.group("second").unwrap().attrs().unwrap())["tag"],
         AttrValue::I32(7)
     );
 }
@@ -388,13 +400,13 @@ fn file_and_group_builders_chain_attributes_and_committed_datatypes() {
 
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     assert_eq!(file.root().named_datatypes().unwrap(), ["root_i32"]);
-    let root_attrs = file.root().attrs().unwrap();
+    let root_attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(root_attrs["root_plain"], AttrValue::I32(1));
     assert_eq!(root_attrs["root_shared"], AttrValue::I32(2));
 
     let group = file.group("group").unwrap();
     assert_eq!(group.named_datatypes().unwrap(), ["group_i32"]);
-    let group_attrs = group.attrs().unwrap();
+    let group_attrs = test_util_hdf5::attr::attrs_map(group.attrs().unwrap());
     assert_eq!(group_attrs["group_plain"], AttrValue::I32(3));
     assert_eq!(group_attrs["group_shared"], AttrValue::I32(4));
 }

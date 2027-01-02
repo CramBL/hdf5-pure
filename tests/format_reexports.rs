@@ -778,7 +778,14 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
         assert_eq!(superblock.length_size(), hdf5_pure::LengthWidth::Eight);
 
         let root: Group = file.root();
-        let root_attrs: BTreeMap<String, hdf5_pure::AttrValue> = root.attrs().unwrap();
+        let root_attrs: BTreeMap<String, hdf5_pure::AttrValue> = root
+            .attrs()
+            .unwrap()
+            .map(|attr| {
+                let attr = attr.unwrap();
+                (attr.name().to_owned(), attr.value().unwrap())
+            })
+            .collect();
         assert_eq!(
             root_attrs.get("version"),
             Some(&hdf5_pure::AttrValue::I64(2))
@@ -805,7 +812,14 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
         ));
         let values: Vec<i32> = speeds.read().unwrap();
         assert_eq!(values, vec![1, 2, 3]);
-        let dataset_attrs: BTreeMap<String, hdf5_pure::AttrValue> = speeds.attrs().unwrap();
+        let dataset_attrs: BTreeMap<String, hdf5_pure::AttrValue> = speeds
+            .attrs()
+            .unwrap()
+            .map(|attr| {
+                let attr = attr.unwrap();
+                (attr.name().to_owned(), attr.value().unwrap())
+            })
+            .collect();
         assert_eq!(
             dataset_attrs.get("unit"),
             Some(&hdf5_pure::AttrValue::String("m/s".into()))

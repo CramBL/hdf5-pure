@@ -67,15 +67,15 @@ fn write_source(path: &std::path::Path) {
 fn assert_all_attrs_readable(file: &File) {
     let expected: std::collections::HashMap<String, i64> = many().into_iter().collect();
 
-    let root = file.root().attrs().unwrap();
+    let root = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     match root.get("big") {
         Some(AttrValue::StringArray(v)) => assert_eq!(v.len(), 400),
         other => panic!("root's size-selected dense attribute came back as {other:?}"),
     }
 
     for attrs in [
-        file.dataset("payload").unwrap().attrs().unwrap(),
-        file.group("bundle").unwrap().attrs().unwrap(),
+        test_util_hdf5::attr::attrs_map(file.dataset("payload").unwrap().attrs().unwrap()),
+        test_util_hdf5::attr::attrs_map(file.group("bundle").unwrap().attrs().unwrap()),
     ] {
         let got: std::collections::HashMap<String, i64> = attrs
             .iter()
@@ -141,7 +141,8 @@ fn same_file_copy_reproduces_dense_attributes_past_a_userblock() {
     let file = File::open(&path).unwrap();
     assert_all_attrs_readable(&file);
     let expected: std::collections::HashMap<String, i64> = many().into_iter().collect();
-    let copied = file.dataset("payload_copy").unwrap().attrs().unwrap();
+    let copied =
+        test_util_hdf5::attr::attrs_map(file.dataset("payload_copy").unwrap().attrs().unwrap());
     let got: std::collections::HashMap<String, i64> = copied
         .iter()
         .filter_map(|(k, v)| {

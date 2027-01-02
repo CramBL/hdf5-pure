@@ -425,7 +425,8 @@ fn churn_of_groups_attributes_and_datasets_stays_bounded() {
                 .map(|i| (i + ROUNDS) as f64)
                 .collect::<Vec<f64>>()
         );
-        let attrs = f.group(&format!("g{g}")).unwrap().attrs().unwrap();
+        let attrs =
+            test_util_hdf5::attr::attrs_map(f.group(&format!("g{g}")).unwrap().attrs().unwrap());
         for a in 0..8 {
             assert_eq!(
                 attrs.get(&format!("attr{a}")),

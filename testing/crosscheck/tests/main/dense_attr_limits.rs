@@ -994,7 +994,7 @@ fn c_repairs_a_file_written_before_the_fix() {
     // The bytes are all there and in the right place — only the index order is
     // wrong — so a reader that walks the index start to finish sees everything.
     let file = hdf5_pure::File::open(&affected).unwrap();
-    let attrs = file.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(attrs.len(), names.len());
     for (name, value) in names.iter().zip(&values) {
         assert_eq!(

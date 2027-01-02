@@ -44,7 +44,7 @@ fn set_fixed_attrs_preserves_data() {
     let f = File::open(&p).unwrap();
     let d = f.dataset("d").unwrap();
     assert_eq!(d.read::<i32>().unwrap(), vec![1, 2, 3, 4]); // data untouched
-    let attrs = d.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(d.attrs().unwrap());
     assert_eq!(attrs.get("count"), Some(&AttrValue::I64(42)));
     assert_eq!(attrs.get("unit"), Some(&AttrValue::String("m/s".into())));
 }
@@ -78,7 +78,7 @@ fn update_and_remove_attr() {
     }
 
     let f = File::open(&p).unwrap();
-    let attrs = f.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(attrs.get("a"), Some(&AttrValue::I64(99)));
     assert!(!attrs.contains_key("b"));
 }
@@ -102,7 +102,7 @@ fn set_vlstring_attr() {
     }
 
     let f = File::open(&p).unwrap();
-    let attrs = f.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(
         attrs.get("labels"),
         Some(&AttrValue::VarLenAsciiCharArray(vec![
@@ -136,7 +136,10 @@ fn attr_edit_on_chunked_preserves_data_and_index() {
     let f = File::open(&p).unwrap();
     let d = f.dataset("d").unwrap();
     assert_eq!(d.read::<i32>().unwrap(), (0..14).collect::<Vec<_>>());
-    assert_eq!(d.attrs().unwrap().get("tag"), Some(&AttrValue::I64(5)));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(d.attrs().unwrap()).get("tag"),
+        Some(&AttrValue::I64(5))
+    );
 }
 
 #[test]
@@ -192,7 +195,10 @@ fn attr_edit_plus_append_dataset_same_commit_merges_at_fixed_header() {
     );
     let ds = reopened.dataset("d").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), (0..12).collect::<Vec<_>>());
-    assert_eq!(ds.attrs().unwrap().get("tag"), Some(&AttrValue::I64(1)));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap()).get("tag"),
+        Some(&AttrValue::I64(1))
+    );
 }
 
 #[test]
@@ -239,7 +245,7 @@ fn the_ninth_attribute_moves_the_set_out_of_the_header() {
     let f = File::open(&p).unwrap();
     let d = f.dataset("d").unwrap();
     assert_eq!(d.read::<i32>().unwrap(), vec![1, 2, 3, 4]);
-    let attrs = d.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(d.attrs().unwrap());
     assert_eq!(attrs.len(), 9);
     for i in 0..8i64 {
         assert_eq!(attrs.get(&format!("a{i}")), Some(&AttrValue::I64(i)));

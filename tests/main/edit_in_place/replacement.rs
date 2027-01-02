@@ -107,7 +107,7 @@ fn replacing_a_group_replaces_its_whole_subtree() {
         vec![1, 2, 3]
     );
     assert_eq!(
-        file.group("g").unwrap().attrs().unwrap()["generation"],
+        test_util_hdf5::attr::attrs_map(file.group("g").unwrap().attrs().unwrap())["generation"],
         AttrValue::I64(2)
     );
     assert_eq!(

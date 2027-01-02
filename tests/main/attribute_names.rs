@@ -83,9 +83,13 @@ fn committed_attribute_edits_reject_invalid_names_without_changing_the_file(
     assert_eq!(std::fs::read(&path).unwrap(), before);
     let file = File::open(&path).unwrap();
     let attrs = match owner {
-        Owner::Dataset => file.dataset("data").unwrap().attrs().unwrap(),
-        Owner::Group => file.group("group").unwrap().attrs().unwrap(),
-        Owner::Root => file.root().attrs().unwrap(),
+        Owner::Dataset => {
+            test_util_hdf5::attr::attrs_map(file.dataset("data").unwrap().attrs().unwrap())
+        }
+        Owner::Group => {
+            test_util_hdf5::attr::attrs_map(file.group("group").unwrap().attrs().unwrap())
+        }
+        Owner::Root => test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap()),
     };
     let mut expected = BTreeMap::from([
         ("preserved".into(), AttrValue::I32(1)),
@@ -108,7 +112,10 @@ fn maximum_length_attribute_name_round_trips() {
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(file.root().attrs().unwrap()[&name], AttrValue::I32(42));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap())[&name],
+        AttrValue::I32(42)
+    );
 }
 
 fn named_attribute_builder(owner: Owner, name: &str, dense: bool) -> FileBuilder {

@@ -243,7 +243,7 @@ fn assert_deleted_epoch(file: &File, sequence: usize) {
 fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
     let mut coverage = Coverage::default();
     let group = file.group(&spec.name()).unwrap();
-    let attrs = group.attrs().unwrap();
+    let attrs = crate::attr::attrs_map(group.attrs().unwrap());
     assert_eq!(
         attrs.get("sequence"),
         Some(&AttrValue::I64(i64::try_from(spec.sequence).unwrap()))
@@ -296,11 +296,12 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
         None,
         &[],
     ));
-    let contiguous_attrs = file
-        .dataset(&spec.dataset_path(CONTIGUOUS))
-        .unwrap()
-        .attrs()
-        .unwrap();
+    let contiguous_attrs = crate::attr::attrs_map(
+        file.dataset(&spec.dataset_path(CONTIGUOUS))
+            .unwrap()
+            .attrs()
+            .unwrap(),
+    );
     assert_eq!(
         contiguous_attrs.get("attr_layout"),
         Some(&AttrValue::String("compact".into()))
@@ -390,7 +391,8 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
                 None,
                 &[],
             ));
-            let dense_attrs = file.dataset(&dense_path).unwrap().attrs().unwrap();
+            let dense_attrs =
+                crate::attr::attrs_map(file.dataset(&dense_path).unwrap().attrs().unwrap());
             assert_eq!(dense_attrs.len(), DENSE_DATASET_ATTRS);
             for index in 0..DENSE_DATASET_ATTRS {
                 assert_eq!(

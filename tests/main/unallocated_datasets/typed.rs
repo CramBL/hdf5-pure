@@ -90,7 +90,7 @@ fn typed_declarations_preserve_independently_configured_settings(
     assert_eq!(schema.fill_time().unwrap(), fill_time);
     assert_eq!(schema.attrs().unwrap().len(), 1);
     assert_eq!(
-        schema.attrs().unwrap()["units"],
+        test_util_hdf5::attr::attrs_map(schema.attrs().unwrap())["units"],
         AttrValue::String("counts".into())
     );
     assert_eq!(schema.read::<i32>().unwrap(), Vec::<i32>::new());

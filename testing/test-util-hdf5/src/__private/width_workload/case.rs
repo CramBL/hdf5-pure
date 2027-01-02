@@ -314,7 +314,7 @@ impl Case {
                 .map(|index| format!("member_{index}"))
                 .collect::<Vec<_>>()
         );
-        let mut attributes = metadata.attrs().unwrap();
+        let mut attributes = crate::attr::attrs_map(metadata.attrs().unwrap());
         for value in 0_u32..9 {
             assert_schema(
                 &metadata.dataset(&format!("member_{value}")).unwrap(),

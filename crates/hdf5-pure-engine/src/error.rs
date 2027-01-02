@@ -129,6 +129,11 @@ pub enum Error {
     /// [`Group::links_in_order`](crate::Group::links_in_order) returns this variant for
     /// [`IterationOrder::CreationOrder`](hdf5_pure_core::IterationOrder::CreationOrder) on version
     /// 1 symbol-table groups and on groups whose link [`CreationOrder`](crate::CreationOrder)
+    /// policy is [`CreationOrder::Untracked`](crate::CreationOrder::Untracked).
+    /// [`Group::attrs_in_order`](crate::Group::attrs_in_order) and
+    /// [`Dataset::attrs_in_order`](crate::Dataset::attrs_in_order) return it for
+    /// [`IterationOrder::CreationOrder`](hdf5_pure_core::IterationOrder::CreationOrder) on version
+    /// 1 object headers and on objects whose attribute [`CreationOrder`](crate::CreationOrder)
     /// policy is [`CreationOrder::Untracked`](crate::CreationOrder::Untracked). The payload is the
     /// object's path, or empty when the handle was opened by object reference.
     CreationOrderNotTracked(String),
@@ -187,9 +192,10 @@ pub enum Error {
     FreeSectionInspectionUnsupported,
     /// An operation that needs exclusive access to the open file (such as
     /// [`File::refresh`](crate::File::refresh)) was requested while owned [`Dataset`](crate::Dataset),
-    /// [`Group`](crate::Group), [`Attribute`](crate::Attribute), or [`Links`](crate::Links)
-    /// handles, an active [`Group::iter_datasets`](crate::Group::iter_datasets) iterator, or a
-    /// clone of the [`File`](crate::File), remain alive. Drop them and retry.
+    /// [`Group`](crate::Group), [`Attribute`](crate::Attribute), [`Attrs`](crate::Attrs), or
+    /// [`Links`](crate::Links) handles, an active
+    /// [`Group::iter_datasets`](crate::Group::iter_datasets) iterator, or a clone of the
+    /// [`File`](crate::File), remain alive. Drop them and retry.
     HandlesOutstanding,
     /// A deprecated variant for a global-heap compaction failure after tree publication.
     ///
@@ -243,12 +249,18 @@ pub enum Error {
     Io(std::io::Error),
     /// The file changed during collection iteration.
     ///
-    /// An active collection iterator, such as [`Links`](crate::Links), is invalidated when the
-    /// caller stages or commits edits, or discards staged edits that existed when iteration began.
-    /// Immediate [`Dataset::append`](crate::Dataset::append) calls do not invalidate it. After
+    /// An active [`Links`](crate::Links) iterator is invalidated when the caller stages or commits
+    /// edits, or discards staged edits that existed when iteration began. An active
+    /// [`Attrs`](crate::Attrs) iterator is invalidated by [`File::commit`](crate::File::commit) or a
+    /// committing [`File::close_weak`](crate::File::close_weak). Immediate
+    /// [`Dataset::append`](crate::Dataset::append) calls do not invalidate active iterators. After
     /// returning this error, the iterator yields [`None`] on subsequent steps. Create a new
-    /// iterator, such as with [`Group::links`](crate::Group::links) or
-    /// [`Group::links_in_order`](crate::Group::links_in_order), to restart iteration.
+    /// iterator (with [`Group::links`](crate::Group::links),
+    /// [`Group::links_in_order`](crate::Group::links_in_order),
+    /// [`Group::attrs`](crate::Group::attrs),
+    /// [`Group::attrs_in_order`](crate::Group::attrs_in_order),
+    /// [`Dataset::attrs`](crate::Dataset::attrs), or
+    /// [`Dataset::attrs_in_order`](crate::Dataset::attrs_in_order)) to restart iteration.
     IteratorInvalidated,
     /// A required header message was not found.
     MissingMessage(MessageType),

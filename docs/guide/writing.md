@@ -130,7 +130,7 @@ builder
 // Root-group attribute.
 builder.set_attr("version", AttrValue::I64(2));
 # let file = hdf5_pure::File::from_bytes(builder.finish()?)?;
-# assert_eq!(file.root().attrs()?["version"], AttrValue::I64(2));
+# assert_eq!(file.root().attr("version")?.unwrap().value()?, AttrValue::I64(2));
 # Ok::<(), hdf5_pure::Error>(())
 ```
 

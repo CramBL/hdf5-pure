@@ -73,7 +73,7 @@ fn created_page_metadata_tail_is_owned(
         vec![7; raw_len]
     );
     assert_eq!(
-        file.root().attrs().unwrap()["fill"],
+        crate::reader::attrs_map(file.root().attrs().unwrap())["fill"],
         AttrValue::U8Array(vec![0; attribute_len])
     );
     reader_test_util::assert_space_ownership(&file, &unclassified);

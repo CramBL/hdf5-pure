@@ -555,7 +555,7 @@ fn dereferenced_group_listings_reflect_staged_children_and_replacements() {
 
     assert_eq!(staged_ds.read::<i32>().unwrap(), [40, 41]);
     assert_eq!(
-        staged_sub.attrs().unwrap(),
+        test_util_hdf5::attr::attrs_map(staged_sub.attrs().unwrap()),
         BTreeMap::from([("label".to_owned(), AttrValue::I64(7))])
     );
     assert!(matches!(stored_ds.read::<i32>(), Err(Error::StaleHandle)));

@@ -243,7 +243,7 @@ fn assert_pure_values(path: &Path, counter: i32) {
         vec![7; REQUEST]
     );
     assert_eq!(
-        file.root().attrs().unwrap().get("audit_counter"),
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap()).get("audit_counter"),
         Some(&AttrValue::I32(counter))
     );
     file.close().unwrap();

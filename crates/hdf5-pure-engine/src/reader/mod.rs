@@ -2,6 +2,7 @@
 
 use alloc::borrow::ToOwned as _;
 use alloc::boxed::Box;
+#[cfg(test)]
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString as _};
@@ -174,6 +175,8 @@ mod read_section;
 mod sync;
 
 pub use self::attrs::Attrs;
+#[cfg(test)]
+pub(crate) use self::attrs::{attr_datatypes_map, attrs_map, collect_attrs};
 #[cfg(feature = "fs")]
 pub use self::fs::is_hdf5;
 pub use self::links::Links;
@@ -3707,7 +3710,8 @@ impl fmt::Debug for Object {
 
 /// An opened HDF5 attribute on a [`Group`] or [`Dataset`].
 ///
-/// Returned by [`Group::attr`] and [`Dataset::attr`]. Stores the attribute's name, parsed
+/// Returned by [`Group::attr`] and [`Dataset::attr`], and yielded by [`Attrs`]. Stores the
+/// attribute's name, parsed
 /// [`Dataspace`], resolved [`Datatype`], raw element bytes, optional creation-order index, and a
 /// handle to the open [`File`] for reading variable-length string payloads from the global heap
 /// during [`value`](Self::value).
@@ -4052,7 +4056,10 @@ impl StagedGroup<'_> {
     /// file.close()?;
     ///
     /// let reopened = File::open(&path)?;
-    /// assert_eq!(reopened.group("records")?.attrs()?["version"], AttrValue::I32(1));
+    /// assert_eq!(
+    ///     reopened.group("records")?.attr("version")?.unwrap().value()?,
+    ///     AttrValue::I32(1)
+    /// );
     /// assert_eq!(reopened.root().named_datatype_references("records/sample_t")?, 2);
     /// reopened.close()?;
     /// # Ok::<(), hdf5_pure_engine::Error>(())
@@ -5125,32 +5132,114 @@ impl Group {
         }))
     }
 
-    /// Returns the supported attribute values, keyed by name.
+    /// Returns a lazy iterator over this group's committed attributes in native storage order.
     ///
-    /// The reader selects the corresponding [`AttrValue`] variants for standard integer
-    /// and float widths and string character sets. One-element arrays remain arrays.
-    /// Use the [`AttrValue`] accessors when the exact representation is unimportant.
-    ///
-    /// Attributes whose datatypes have no [`AttrValue`] representation are omitted, including
-    /// fixed-point types wider than 8 bytes and floating-point layouts other than 4-byte IEEE 754
-    /// binary32 and 8-byte IEEE 754 binary64. Their datatypes are available through
-    /// [`attr_datatypes`](Self::attr_datatypes), and individual attributes with their dataspaces
-    /// through [`attr`](Self::attr).
+    /// Equivalent to calling [`attrs_in_order(IterationOrder::Native)`](Self::attrs_in_order).
+    /// Yields an [`Attribute`] handle for each attribute on the group, including attributes whose
+    /// datatypes have no [`AttrValue`] representation, without decoding sibling values up front.
+    /// Call [`Attribute::value`] to decode a value, or [`Attribute::datatype`],
+    /// [`Attribute::dataspace`], and [`Attribute::raw_data`] to inspect stored metadata and bytes.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::AttributeDecode`] if decoding a supported value fails. The error
-    /// identifies the attribute and retains the original [`FormatError`], also available
-    /// through [`core::error::Error::source`]. Propagates errors from resolving the group,
-    /// reading its metadata, or parsing attribute messages.
-    pub fn attrs(&self) -> Result<BTreeMap<String, AttrValue>, Error> {
-        self.with_header(|section: &ReadSection<'_>, header| section.attribute_values(header))
+    /// Returns [`Error::NotCommitted`] if this handle refers to a staged group before
+    /// [`File::commit`], [`Error::CreationDiscarded`] if its staged creation was discarded,
+    /// [`Error::StaleHandle`] for a handle reached by object reference after the file changed,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotAGroup`] if the resolved object is not a group.
+    ///
+    /// Returns [`Error::Format`] if resolving the group or reading or validating its attribute
+    /// metadata fails. Individual iterator steps may also return [`Error::IteratorInvalidated`],
+    /// [`Error::FileClosed`], or [`Error::Format`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::AttrValue;
+    /// use hdf5_pure_engine::{Error, File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.set_attr("version", AttrValue::I32(1));
+    /// builder.set_attr("scale", AttrValue::F64(2.5));
+    /// let file = File::from_bytes(builder.finish()?)?;
+    ///
+    /// let mut attrs: Vec<_> = file
+    ///     .root()
+    ///     .attrs()?
+    ///     .map(|attr| {
+    ///         let attr = attr?;
+    ///         Ok::<_, Error>((attr.name().to_owned(), attr.value()?))
+    ///     })
+    ///     .collect::<Result<_, _>>()?;
+    /// attrs.sort_by(|left, right| left.0.cmp(&right.0));
+    /// assert_eq!(
+    ///     attrs,
+    ///     vec![
+    ///         ("scale".to_owned(), AttrValue::F64(2.5)),
+    ///         ("version".to_owned(), AttrValue::I32(1)),
+    ///     ]
+    /// );
+    /// # Ok::<(), Error>(())
+    /// ```
+    pub fn attrs(&self) -> Result<Attrs, Error> {
+        self.attrs_in_order(IterationOrder::Native)
     }
 
-    #[expect(
-        clippy::missing_errors_doc,
-        reason = "public method currently has no doc comment"
-    )]
+    /// Returns a lazy iterator over this group's committed attributes in the requested `order`.
+    ///
+    /// Yields an [`Attribute`] handle for each attribute on the group, including attributes whose
+    /// datatypes have no [`AttrValue`] representation, without decoding sibling values up front.
+    /// [`IterationOrder::Native`] follows the group's on-disk storage order,
+    /// [`IterationOrder::Name`] orders attributes lexicographically by decoded name
+    /// ([`Attribute::name`]), and
+    /// [`IterationOrder::CreationOrder`] orders attributes by their creation-order index.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::CreationOrderNotTracked`] if `order` is
+    /// [`IterationOrder::CreationOrder`] and the group uses a version 1 object header or does not
+    /// track attribute creation order.
+    ///
+    /// Returns [`Error::NotCommitted`] if this handle refers to a staged group before
+    /// [`File::commit`], [`Error::CreationDiscarded`] if its staged creation was discarded,
+    /// [`Error::StaleHandle`] for a handle reached by object reference after the file changed,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotAGroup`] if the resolved object is not a group.
+    ///
+    /// Returns [`Error::Format`] if resolving the group or reading or validating its attribute
+    /// metadata fails (including [`FormatError::MissingAttributeCreationOrder`] when
+    /// creation-order iteration encounters an attribute without a creation-order field).
+    /// Individual iterator steps may also return [`Error::IteratorInvalidated`],
+    /// [`Error::FileClosed`], or [`Error::Format`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::{AttrValue, IterationOrder};
+    /// use hdf5_pure_engine::{Error, File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.set_attr("second", AttrValue::I32(2));
+    /// builder.set_attr("first", AttrValue::I32(1));
+    /// let file = File::from_bytes(builder.finish()?)?;
+    ///
+    /// let by_name: Vec<_> = file
+    ///     .root()
+    ///     .attrs_in_order(IterationOrder::Name)?
+    ///     .map(|attr| {
+    ///         let attr = attr?;
+    ///         Ok::<_, Error>((attr.name().to_owned(), attr.value()?))
+    ///     })
+    ///     .collect::<Result<_, _>>()?;
+    /// assert_eq!(
+    ///     by_name,
+    ///     vec![
+    ///         ("first".to_owned(), AttrValue::I32(1)),
+    ///         ("second".to_owned(), AttrValue::I32(2)),
+    ///     ]
+    /// );
+    /// # Ok::<(), Error>(())
+    /// ```
     pub fn attrs_in_order(&self, order: IterationOrder) -> Result<Attrs, Error> {
         Attrs::open_group(self, order)
     }
@@ -5182,53 +5271,9 @@ impl Group {
             }))
     }
 
-    /// The exact on-disk [`Datatype`] of every attribute on this group, keyed by
-    /// name — including compound field offsets, integer widths and enumeration
-    /// members.
-    ///
-    /// [`attr_datatypes`](Self::attr_datatypes) returns stored datatypes, while
-    /// [`attrs`](Self::attrs) returns decoded values. An [`AttrValue`] is a simplified
-    /// representation of the value, so an attribute's byte order, bit precision, string
-    /// padding, string width, and enumeration members are recoverable from the stored
-    /// datatype. [`attrs`](Self::attrs) returns multi-dimensional values as flat sequences. Call
-    /// [`attr`](Self::attr) and [`Attribute::dataspace`] to inspect an attribute's stored
-    /// [`Dataspace`].
-    ///
-    /// **Every attribute message is reported, including the ones `attrs` omits**
-    /// because no `AttrValue` can carry them, so a name missing from that map can
-    /// be told from one the object does not have.
-    ///
-    /// A **committed** datatype — one created with `H5Tcommit`, what netCDF-4
-    /// writes for a user-defined type and what h5py writes for
-    /// `f["t"] = np.dtype(...)` — is stored as a reference to the type's own
-    /// object header rather than inline, and is resolved to the type it names.
-    /// What it does *not* carry is the name: two attributes sharing `/mytype`
-    /// report the same [`Datatype`] as one that spells it out inline.
-    ///
-    /// A boolean attribute requires both accessors. By default, h5py stores boolean
-    /// attributes as an 8-bit enumeration with `FALSE` and `TRUE` members (`_c_bool` in
-    /// `h5t.pyx`, h5py 3.14.0). [`attrs`](Self::attrs) decodes the integer base, while the
-    /// stored datatype preserves the enumeration members.
-    ///
-    /// # Errors
-    ///
-    /// Propagates errors from resolving the group, reading its metadata, or parsing
-    /// attribute messages.
-    pub fn attr_datatypes(&self) -> Result<BTreeMap<String, Datatype>, Error> {
-        Ok(self
-            .attr_messages()?
-            .into_iter()
-            .map(|a| (a.name, a.datatype))
-            .collect())
-    }
-
     /// Every attribute message on this group as it is encoded on disk, in the
     /// order the header holds them.
-    ///
-    /// [`attrs`](Self::attrs) decodes each into an [`AttrValue`], which loses the
-    /// encoding; this keeps it. Repack copies from here so an attribute survives
-    /// a rewrite unchanged, and falls back to the decoded map only where the
-    /// bytes are not position-independent.
+    #[cfg(test)]
     pub(crate) fn attr_messages(&self) -> Result<Vec<AttributeMessage>, Error> {
         self.with_header(|section, header| Ok(section.attribute_messages(header)?))
     }
@@ -6037,7 +6082,10 @@ impl Group {
     /// file.close()?;
     ///
     /// let reopened = File::open(&path)?;
-    /// assert_eq!(reopened.root().attrs()?["version"], AttrValue::I32(2));
+    /// assert_eq!(
+    ///     reopened.root().attr("version")?.unwrap().value()?,
+    ///     AttrValue::I32(2)
+    /// );
     /// assert_eq!(reopened.root().named_datatype_references("sample_t")?, 2);
     /// reopened.close()?;
     /// # Ok::<(), hdf5_pure_engine::Error>(())
@@ -7729,7 +7777,10 @@ impl Dataset {
     /// file.close()?;
     ///
     /// let reopened = File::open(&path)?;
-    /// assert_eq!(reopened.dataset("values")?.attrs()?["tag"], AttrValue::I32(7));
+    /// assert_eq!(
+    ///     reopened.dataset("values")?.attr("tag")?.unwrap().value()?,
+    ///     AttrValue::I32(7)
+    /// );
     /// assert_eq!(reopened.root().named_datatype_references("sample_t")?, 2);
     /// reopened.close()?;
     /// # Ok::<(), hdf5_pure_engine::Error>(())
@@ -8776,27 +8827,120 @@ impl Dataset {
         })
     }
 
-    /// Returns the supported attribute values, keyed by name.
+    /// Returns a lazy iterator over this dataset's committed attributes in native storage order.
     ///
-    /// See [`Group::attrs`] for value representations. Attributes whose datatypes have no
-    /// [`AttrValue`] representation are omitted. Their datatypes are available through
-    /// [`attr_datatypes`](Self::attr_datatypes), and individual attributes with their dataspaces
-    /// through [`attr`](Self::attr).
+    /// Equivalent to calling [`attrs_in_order(IterationOrder::Native)`](Self::attrs_in_order).
+    /// Yields an [`Attribute`] handle for each attribute on the dataset, including attributes whose
+    /// datatypes have no [`AttrValue`] representation, without decoding sibling values up front.
+    /// Call [`Attribute::value`] to decode a value, or [`Attribute::datatype`],
+    /// [`Attribute::dataspace`], and [`Attribute::raw_data`] to inspect stored metadata and bytes.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::AttributeDecode`] if decoding a supported value fails. The error
-    /// identifies the attribute and retains the original [`FormatError`], also available
-    /// through [`core::error::Error::source`]. Propagates errors from resolving the dataset,
-    /// reading its metadata, or parsing attribute messages.
-    pub fn attrs(&self) -> Result<BTreeMap<String, AttrValue>, Error> {
-        self.with_state(|section, state| section.attribute_values(&state.header))
+    /// Returns [`Error::NotCommitted`] if this handle refers to a staged dataset before
+    /// [`File::commit`], [`Error::CreationDiscarded`] if its staged creation was discarded,
+    /// [`Error::StaleHandle`] for a handle reached by object reference after the file changed,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotADataset`] if the resolved object is not a dataset.
+    ///
+    /// Returns [`Error::Format`] if resolving the dataset or reading or validating its attribute
+    /// metadata fails. Individual iterator steps may also return [`Error::IteratorInvalidated`],
+    /// [`Error::FileClosed`], or [`Error::Format`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::AttrValue;
+    /// use hdf5_pure_engine::{Error, File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder
+    ///     .create_dataset("signal")
+    ///     .with_data(&[1.0_f64, 2.0])
+    ///     .set_attr("unit", AttrValue::AsciiString("V".into()))
+    ///     .set_attr("gain", AttrValue::F64(1.0));
+    /// let file = File::from_bytes(builder.finish()?)?;
+    ///
+    /// let mut attrs: Vec<_> = file
+    ///     .dataset("signal")?
+    ///     .attrs()?
+    ///     .map(|attr| {
+    ///         let attr = attr?;
+    ///         Ok::<_, Error>((attr.name().to_owned(), attr.value()?))
+    ///     })
+    ///     .collect::<Result<_, _>>()?;
+    /// attrs.sort_by(|left, right| left.0.cmp(&right.0));
+    /// assert_eq!(
+    ///     attrs,
+    ///     vec![
+    ///         ("gain".to_owned(), AttrValue::F64(1.0)),
+    ///         ("unit".to_owned(), AttrValue::AsciiString("V".into())),
+    ///     ]
+    /// );
+    /// # Ok::<(), Error>(())
+    /// ```
+    pub fn attrs(&self) -> Result<Attrs, Error> {
+        self.attrs_in_order(IterationOrder::Native)
     }
 
-    #[expect(
-        clippy::missing_errors_doc,
-        reason = "public method currently has no doc comment"
-    )]
+    /// Returns a lazy iterator over this dataset's committed attributes in the requested `order`.
+    ///
+    /// Yields an [`Attribute`] handle for each attribute on the dataset, including attributes whose
+    /// datatypes have no [`AttrValue`] representation, without decoding sibling values up front.
+    /// [`IterationOrder::Native`] follows the dataset's on-disk storage order,
+    /// [`IterationOrder::Name`] orders attributes lexicographically by decoded name
+    /// ([`Attribute::name`]), and
+    /// [`IterationOrder::CreationOrder`] orders attributes by their creation-order index.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::CreationOrderNotTracked`] if `order` is
+    /// [`IterationOrder::CreationOrder`] and the dataset uses a version 1 object header or does not
+    /// track attribute creation order.
+    ///
+    /// Returns [`Error::NotCommitted`] if this handle refers to a staged dataset before
+    /// [`File::commit`], [`Error::CreationDiscarded`] if its staged creation was discarded,
+    /// [`Error::StaleHandle`] for a handle reached by object reference after the file changed,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotADataset`] if the resolved object is not a dataset.
+    ///
+    /// Returns [`Error::Format`] if resolving the dataset or reading or validating its attribute
+    /// metadata fails (including [`FormatError::MissingAttributeCreationOrder`] when
+    /// creation-order iteration encounters an attribute without a creation-order field).
+    /// Individual iterator steps may also return [`Error::IteratorInvalidated`],
+    /// [`Error::FileClosed`], or [`Error::Format`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::{AttrValue, IterationOrder};
+    /// use hdf5_pure_engine::{Error, File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder
+    ///     .create_dataset("signal")
+    ///     .with_data(&[1.0_f64, 2.0])
+    ///     .set_attr("second", AttrValue::I32(2))
+    ///     .set_attr("first", AttrValue::I32(1));
+    /// let file = File::from_bytes(builder.finish()?)?;
+    ///
+    /// let by_name: Vec<_> = file
+    ///     .dataset("signal")?
+    ///     .attrs_in_order(IterationOrder::Name)?
+    ///     .map(|attr| {
+    ///         let attr = attr?;
+    ///         Ok::<_, Error>((attr.name().to_owned(), attr.value()?))
+    ///     })
+    ///     .collect::<Result<_, _>>()?;
+    /// assert_eq!(
+    ///     by_name,
+    ///     vec![
+    ///         ("first".to_owned(), AttrValue::I32(1)),
+    ///         ("second".to_owned(), AttrValue::I32(2)),
+    ///     ]
+    /// );
+    /// # Ok::<(), Error>(())
+    /// ```
     pub fn attrs_in_order(&self, order: IterationOrder) -> Result<Attrs, Error> {
         Attrs::open_dataset(self, order)
     }
@@ -8855,34 +8999,9 @@ impl Dataset {
             }))
     }
 
-    /// The exact on-disk [`Datatype`] of every attribute on this dataset, keyed
-    /// by name.
-    ///
-    /// See [`Group::attr_datatypes`] for what stored datatypes preserve that
-    /// [`attrs`](Self::attrs) cannot, including how a boolean attribute is
-    /// recognized. Note that this describes the *attributes*, not the dataset's
-    /// own element type — that is [`datatype`](Self::datatype).
-    ///
-    /// Call [`attr`](Self::attr) and [`Attribute::dataspace`] to inspect an attribute's stored
-    /// [`Dataspace`].
-    ///
-    /// # Errors
-    ///
-    /// Propagates errors from resolving the dataset, reading its metadata, or parsing
-    /// attribute messages.
-    pub fn attr_datatypes(&self) -> Result<BTreeMap<String, Datatype>, Error> {
-        Ok(self
-            .attr_messages()?
-            .into_iter()
-            .map(|a| (a.name, a.datatype))
-            .collect())
-    }
-
     /// Every attribute message on this dataset as it is encoded on disk, in the
     /// order the header holds them.
-    ///
-    /// See [`Group::attr_messages`] for why repack reads these rather than the
-    /// decoded map.
+    #[cfg(test)]
     pub(crate) fn attr_messages(&self) -> Result<Vec<AttributeMessage>, Error> {
         self.with_state(|section, state| Ok(section.attribute_messages(&state.header)?))
     }

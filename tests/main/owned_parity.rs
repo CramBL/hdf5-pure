@@ -114,22 +114,18 @@ fn group_attrs_on_subgroup_and_root() {
     file.commit().unwrap();
 
     assert_eq!(
-        file.group("grp").unwrap().attrs().unwrap().get("kind"),
+        test_util_hdf5::attr::attrs_map(file.group("grp").unwrap().attrs().unwrap()).get("kind"),
         Some(&AttrValue::String("trial".into()))
     );
     assert_eq!(
-        file.root().attrs().unwrap().get("version"),
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap()).get("version"),
         Some(&AttrValue::I64(7))
     );
 
     file.group("grp").unwrap().remove_attr("kind").unwrap();
     file.commit().unwrap();
     assert!(
-        !file
-            .group("grp")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        !test_util_hdf5::attr::attrs_map(file.group("grp").unwrap().attrs().unwrap())
             .contains_key("kind")
     );
 }

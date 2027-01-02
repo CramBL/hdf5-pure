@@ -230,7 +230,7 @@ impl<'a> Observation<'a> {
                 ),
             ])
         };
-        assert_eq!(group.attrs().unwrap(), attrs);
+        assert_eq!(crate::attr::attrs_map(group.attrs().unwrap()), attrs);
         self.attributes(path, &attrs);
         let mut links = groups.iter().copied().chain(expected).collect::<Vec<_>>();
         links.sort();
@@ -293,7 +293,7 @@ impl<'a> Observation<'a> {
             "MATLAB_class".into(),
             AttrValue::AsciiString("double".into()),
         )]);
-        assert_eq!(dataset.attrs().unwrap(), attrs);
+        assert_eq!(crate::attr::attrs_map(dataset.attrs().unwrap()), attrs);
         self.attributes(path, &attrs);
         self.contiguous(path, values.len() as u64 * 8);
     }
@@ -312,7 +312,7 @@ impl<'a> Observation<'a> {
             ("MATLAB_class".into(), AttrValue::AsciiString("char".into())),
             ("MATLAB_int_decode".into(), AttrValue::I32(4)),
         ]);
-        assert_eq!(dataset.attrs().unwrap(), attrs);
+        assert_eq!(crate::attr::attrs_map(dataset.attrs().unwrap()), attrs);
         self.attributes(path, &attrs);
         self.contiguous(path, 2);
     }

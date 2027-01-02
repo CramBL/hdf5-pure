@@ -732,12 +732,12 @@ fn deletion_merges_stage_3d_decrement_with_edits_to_surviving_shared_dataset_and
     reader_test_util::assert_path_not_found(&f.group("g1").unwrap_err(), "g1");
     assert_eq!(f.dataset("d2").unwrap().header_address().unwrap(), ds_addr);
     assert_eq!(
-        f.dataset("d2").unwrap().attrs().unwrap()["tag"],
+        crate::reader::attrs_map(f.dataset("d2").unwrap().attrs().unwrap())["tag"],
         AttrValue::I64(7)
     );
     assert_eq!(f.group("g2").unwrap().header_address().unwrap(), grp_addr);
     assert_eq!(
-        f.group("g2").unwrap().attrs().unwrap()["gtag"],
+        crate::reader::attrs_map(f.group("g2").unwrap().attrs().unwrap())["gtag"],
         AttrValue::I64(11)
     );
     assert_eq!(
@@ -1694,7 +1694,7 @@ fn open_rw_and_commit_do_not_read_untouched_sibling_headers(#[case] kind: Fixtur
         [70, 80, 90]
     );
     assert_eq!(
-        f.dataset("target_attr").unwrap().attrs().unwrap()["tag"],
+        crate::reader::attrs_map(f.dataset("target_attr").unwrap().attrs().unwrap())["tag"],
         AttrValue::I64(99)
     );
     assert_eq!(

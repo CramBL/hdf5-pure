@@ -254,7 +254,7 @@ fn assert_values(file: &File, name: &str, attribute: &str) {
         }
     );
     assert_eq!(dataset.read::<u32>().unwrap(), [1, 2]);
-    let attributes = dataset.attrs().unwrap();
+    let attributes = test_util_hdf5::attr::attrs_map(dataset.attrs().unwrap());
     assert_eq!(attributes.len(), 1);
     assert_eq!(attributes["padding"], AttrValue::String(attribute.into()));
 }

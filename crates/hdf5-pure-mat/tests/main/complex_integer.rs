@@ -133,8 +133,7 @@ fn an_empty_array_keeps_its_component_class() {
     let ds = file.dataset("empty").unwrap();
 
     assert_eq!(
-        ds.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("int16")
@@ -144,7 +143,7 @@ fn an_empty_array_keeps_its_component_class() {
     // The writer writes an empty complex array as a zero-element compound dataset without
     // `MATLAB_empty`, unlike the `EmptyMarkerEncoding::DataAsDims` marker it writes for other
     // empty arrays.
-    assert!(!ds.attrs().unwrap().contains_key("MATLAB_empty"));
+    assert!(!test_util_hdf5::attr::attrs_map(ds.attrs().unwrap()).contains_key("MATLAB_empty"));
 }
 
 // ---------------------------------------------------------------------------
@@ -201,8 +200,7 @@ fn the_datatype_is_a_four_byte_int16_compound() {
 
     assert_compound_of(&ds.datatype().unwrap(), 2, true);
     assert_eq!(
-        ds.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("int16")
@@ -320,8 +318,7 @@ fn each_width_reports_its_own_class_and_size() {
     ] {
         let ds = file.dataset(name).unwrap();
         assert_eq!(
-            ds.attrs()
-                .unwrap()
+            test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())
                 .get("MATLAB_class")
                 .and_then(AttrValue::as_str),
             Some(class),
@@ -575,10 +572,7 @@ fn the_builder_writes_complex_integers_in_every_scope() {
         true,
     );
     assert_eq!(
-        file.dataset("nested/field")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(file.dataset("nested/field").unwrap().attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("int32")
@@ -589,8 +583,7 @@ fn the_builder_writes_complex_integers_in_every_scope() {
     let ds = refs.dataset(&name).unwrap();
     assert_compound_of(&ds.datatype().unwrap(), 1, false);
     assert_eq!(
-        ds.attrs()
-            .unwrap()
+        test_util_hdf5::attr::attrs_map(ds.attrs().unwrap())
             .get("MATLAB_class")
             .and_then(AttrValue::as_str),
         Some("uint8")
@@ -667,8 +660,8 @@ macro_rules! arm_shapes_for {
                         let ds = file.dataset(name).unwrap();
                         assert_compound_of(&ds.datatype().unwrap(), $size, $signed);
                         assert_eq!(
-                            ds.attrs()
-                                .unwrap()
+                            test_util_hdf5::attr::attrs_map(ds.attrs()
+                                .unwrap())
                                 .get("MATLAB_class")
                                 .and_then(AttrValue::as_str),
                             Some($class),
@@ -686,8 +679,8 @@ macro_rules! arm_shapes_for {
                         let ds = refs.dataset(&name).unwrap();
                         assert_compound_of(&ds.datatype().unwrap(), $size, $signed);
                         assert_eq!(
-                            ds.attrs()
-                                .unwrap()
+                            test_util_hdf5::attr::attrs_map(ds.attrs()
+                                .unwrap())
                                 .get("MATLAB_class")
                                 .and_then(AttrValue::as_str),
                             Some($class),

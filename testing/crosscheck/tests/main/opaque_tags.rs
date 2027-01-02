@@ -161,7 +161,7 @@ fn native_full_248_byte_tags_read_losslessly_and_repack_returns_an_error(
             }
             OversizedLocation::Attribute => {
                 assert_eq!(
-                    dataset.attr_datatypes().unwrap(),
+                    test_util_hdf5::attr::attr_datatypes_map(dataset.attrs().unwrap()),
                     [("tagged".into(), expected)].into()
                 );
             }
@@ -396,7 +396,7 @@ fn observe_pure(
     assert_eq!(dataset.read_raw().unwrap(), shape.values());
     if attribute {
         assert_eq!(
-            dataset.attr_datatypes().unwrap(),
+            test_util_hdf5::attr::attr_datatypes_map(dataset.attrs().unwrap()),
             [("tagged".into(), expected.clone())].into()
         );
     }

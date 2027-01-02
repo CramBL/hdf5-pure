@@ -299,7 +299,10 @@ fn committed_type_copies_validate_stage_3a_peak_counts(
         } else {
             AttrValue::VarLenAsciiStringArray(vec!["obsolete".into()])
         };
-        assert_eq!(heap.attrs().unwrap()["a"], value);
+        assert_eq!(
+            test_util_hdf5::attr::attrs_map(heap.attrs().unwrap())["a"],
+            value
+        );
     }
     file.close().unwrap();
 }

@@ -125,7 +125,7 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.root().attrs().unwrap()["generation"],
+        crate::reader::attrs_map(file.root().attrs().unwrap())["generation"],
         AttrValue::I64(if updated { 7 } else { -1 })
     );
     assert_eq!(
@@ -308,7 +308,7 @@ fn repeated_fsm_aggr_finalizations_recycle_sub_threshold_tail_at_bounded_size() 
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.root().attrs().unwrap()["generation"],
+        crate::reader::attrs_map(file.root().attrs().unwrap())["generation"],
         AttrValue::I64(5)
     );
     assert_eq!(

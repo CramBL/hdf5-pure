@@ -141,7 +141,7 @@ fn assert_session_lifecycle(
     };
     let target = file.dataset(SESSION_TARGET_DATASET_PATH).unwrap();
     assert_eq!(
-        target.attrs().unwrap(),
+        test_util_hdf5::attr::attrs_map(target.attrs().unwrap()),
         BTreeMap::from([
             (
                 String::from(MultiObjectTree::COUNTER_ATTRIBUTE),
@@ -265,11 +265,13 @@ fn assert_mixed_batch(
         "{case_name} datasets",
     );
     assert_eq!(
-        reopened
-            .dataset(BATCH_ATTRIBUTE_DATASET_PATH)
-            .unwrap()
-            .attrs()
-            .unwrap(),
+        test_util_hdf5::attr::attrs_map(
+            reopened
+                .dataset(BATCH_ATTRIBUTE_DATASET_PATH)
+                .unwrap()
+                .attrs()
+                .unwrap()
+        ),
         BTreeMap::from([(
             String::from(MultiObjectTree::COUNTER_ATTRIBUTE),
             AttrValue::I64(UPDATED_COUNTER),

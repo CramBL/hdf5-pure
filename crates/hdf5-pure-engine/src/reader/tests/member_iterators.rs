@@ -261,22 +261,14 @@ fn a_member_handle_resolves_to_its_own_path() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("g1/inner")
-            .unwrap()
-            .attrs()
-            .unwrap()
+        attrs_map(file.dataset("g1/inner").unwrap().attrs().unwrap())
             .get("tag")
             .and_then(AttrValue::as_i64),
         Some(7),
         "the attribute must land on the member the handle came from"
     );
     assert!(
-        !file
-            .dataset("g0/inner")
-            .unwrap()
-            .attrs()
-            .unwrap()
-            .contains_key("tag"),
+        !attrs_map(file.dataset("g0/inner").unwrap().attrs().unwrap()).contains_key("tag"),
         "and on no other group's member of the same name"
     );
 }

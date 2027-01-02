@@ -33,8 +33,8 @@ pub(super) fn read_everything(file: &File) -> Vec<String> {
 }
 
 /// Formats attribute values in name order and preserves read errors.
-pub(super) fn format_attrs(attrs: Result<BTreeMap<String, AttrValue>, Error>) -> Vec<String> {
-    match attrs {
+pub(super) fn format_attrs(attrs: Result<Attrs, Error>) -> Vec<String> {
+    match attrs.and_then(collect_attrs) {
         Ok(map) => map.iter().map(|(k, val)| format!("{k}={val:?}")).collect(),
         Err(e) => vec![format!("error {e}")],
     }

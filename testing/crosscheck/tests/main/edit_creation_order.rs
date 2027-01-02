@@ -221,7 +221,7 @@ fn the_editor_reads_a_tracked_object_back_itself() {
     set_on_both(&p, "added", 7);
 
     let f = File::open(&p).unwrap();
-    let attrs = f.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), 4);
     assert_eq!(attrs.get("added"), Some(&AttrValue::I64(7)));
     assert_eq!(f.dataset("d").unwrap().read::<i32>().unwrap().len(), 4);

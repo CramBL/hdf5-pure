@@ -163,7 +163,7 @@ fn repack_preserves_c_written_unallocated_storage_in_every_layout() {
             "[{layout}] fill value carried"
         );
         assert_eq!(
-            ds.attrs().unwrap().get("units"),
+            test_util_hdf5::attr::attrs_map(ds.attrs().unwrap()).get("units"),
             // libhdf5 wrote it as a 4-byte signed integer, and it keeps
             // that width through the repack and back out of the reader (#350).
             Some(&AttrValue::I32(42)),

@@ -310,7 +310,8 @@ fn all_empty_values_take_a_one_byte_datatype() {
 
 /// The `STRSIZE` an attribute declares, read back off the file.
 fn attr_width(file: &File, dataset: &str, attr: &str) -> u32 {
-    let types = file.dataset(dataset).unwrap().attr_datatypes().unwrap();
+    let types =
+        test_util_hdf5::attr::attr_datatypes_map(file.dataset(dataset).unwrap().attrs().unwrap());
     match types.get(attr) {
         Some(Datatype::String(string)) => string.size().get(),
         other => panic!("expected a string attribute datatype, got {other:?}"),
@@ -335,7 +336,7 @@ fn a_declared_attribute_width_round_trips_through_a_file() {
     assert_eq!(attr_width(&file, "reading", "units"), 64);
     assert_eq!(attr_width(&file, "reading", "labels"), 16);
 
-    let attrs = file.dataset("reading").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.dataset("reading").unwrap().attrs().unwrap());
     assert_eq!(attrs["units"].as_str(), Some("ok"));
     assert_eq!(attrs["labels"].as_strings().unwrap(), ["north", "s"]);
 }
@@ -388,7 +389,7 @@ fn a_declared_slot_keeps_its_width_when_it_is_rewritten() {
         "a derived width follows the content, which is what a declared one is for"
     );
 
-    let attrs = file.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(attrs["sized"].as_str(), Some("x"));
     assert_eq!(attrs["plain"].as_str(), Some("x"));
 }
@@ -410,7 +411,7 @@ fn a_slot_read_back_can_be_rewritten_without_measuring_it() {
     // Read the value, keep only its width, and write a different string into it.
     let rewritten = {
         let file = File::open(&path).unwrap();
-        let attrs = file.dataset("d").unwrap().attrs().unwrap();
+        let attrs = test_util_hdf5::attr::attrs_map(file.dataset("d").unwrap().attrs().unwrap());
         let AttrValue::AsciiStringSized { width, .. } = &attrs["units"] else {
             panic!("expected a sized ASCII string, got {:?}", attrs["units"]);
         };
@@ -429,7 +430,7 @@ fn a_slot_read_back_can_be_rewritten_without_measuring_it() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(attr_width(&file, "d", "units"), 32);
-    let attrs = file.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(attrs["units"].as_str(), Some("feet"));
 }
 
@@ -457,11 +458,14 @@ fn a_group_attribute_keeps_a_declared_width_through_an_edit() {
     let group = file.group("run").unwrap();
     assert!(
         matches!(
-            group.attr_datatypes().unwrap().get("units"),
+            test_util_hdf5::attr::attr_datatypes_map(group.attrs().unwrap()).get("units"),
             Some(Datatype::String(string)) if string.size().get() == 48
         ),
         "a group attribute must keep its declared width, got {:?}",
-        group.attr_datatypes().unwrap().get("units")
+        test_util_hdf5::attr::attr_datatypes_map(group.attrs().unwrap()).get("units")
     );
-    assert_eq!(group.attrs().unwrap()["units"].as_str(), Some("ok"));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(group.attrs().unwrap())["units"].as_str(),
+        Some("ok")
+    );
 }

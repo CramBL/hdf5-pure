@@ -181,7 +181,10 @@ fn reading_a_staged_object_reports_that_it_is_not_committed() {
     grp.set_attr("kind", AttrValue::I64(3)).unwrap();
     session.commit().unwrap();
     assert_eq!(col.read::<i32>().unwrap(), vec![7, 8]);
-    assert_eq!(grp.attrs().unwrap()["kind"], AttrValue::I64(3));
+    assert_eq!(
+        test_util_hdf5::attr::attrs_map(grp.attrs().unwrap())["kind"],
+        AttrValue::I64(3)
+    );
     drop(col);
     drop(grp);
     session.close().unwrap();

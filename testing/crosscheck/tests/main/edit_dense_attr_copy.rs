@@ -95,10 +95,16 @@ fn same_file_copy_reproduces_dense_dataset_and_group_attrs() {
     let f = File::open(&path).unwrap();
     let ds_copy = f.dataset("payload_copy").unwrap();
     assert_eq!(ds_copy.read::<f64>().unwrap(), vec![1.5, 2.5, 3.5]);
-    assert_eq!(i64_attrs(&ds_copy.attrs().unwrap()), expected_attr_map());
+    assert_eq!(
+        i64_attrs(&test_util_hdf5::attr::attrs_map(ds_copy.attrs().unwrap())),
+        expected_attr_map()
+    );
 
     let grp_copy = f.group("bundle_copy").unwrap();
-    assert_eq!(i64_attrs(&grp_copy.attrs().unwrap()), expected_attr_map());
+    assert_eq!(
+        i64_attrs(&test_util_hdf5::attr::attrs_map(grp_copy.attrs().unwrap())),
+        expected_attr_map()
+    );
     assert_eq!(
         f.dataset("bundle_copy/inner")
             .unwrap()
@@ -151,7 +157,8 @@ fn copy_reproduces_a_multi_level_dense_name_index() {
     }
 
     let f = File::open(&path).unwrap();
-    let attrs = f.dataset("payload_copy").unwrap().attrs().unwrap();
+    let attrs =
+        test_util_hdf5::attr::attrs_map(f.dataset("payload_copy").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), COUNT);
     for i in 0..COUNT {
         let name = format!("attr_{i:04}");
@@ -215,7 +222,8 @@ fn copy_reproduces_huge_dense_attrs() {
     );
 
     let f = File::open(&path).unwrap();
-    let copied = f.dataset("payload_copy").unwrap().attrs().unwrap();
+    let copied =
+        test_util_hdf5::attr::attrs_map(f.dataset("payload_copy").unwrap().attrs().unwrap());
     assert_eq!(i64_attrs(&copied), expected_attr_map());
     match copied.get("big") {
         Some(AttrValue::I64Array(v)) => assert_eq!(*v, big),
@@ -260,11 +268,15 @@ fn cross_file_copy_reproduces_dense_attrs() {
         vec![1.5, 2.5, 3.5]
     );
     assert_eq!(
-        i64_attrs(&f.dataset("payload").unwrap().attrs().unwrap()),
+        i64_attrs(&test_util_hdf5::attr::attrs_map(
+            f.dataset("payload").unwrap().attrs().unwrap()
+        )),
         expected_attr_map()
     );
     assert_eq!(
-        i64_attrs(&f.group("bundle").unwrap().attrs().unwrap()),
+        i64_attrs(&test_util_hdf5::attr::attrs_map(
+            f.group("bundle").unwrap().attrs().unwrap()
+        )),
         expected_attr_map()
     );
 
@@ -322,7 +334,9 @@ fn c_written_dense_attr_dataset_copies_in_place() {
 
     let f = File::open(&path).unwrap();
     assert_eq!(
-        i64_attrs(&f.dataset("calibration_copy").unwrap().attrs().unwrap()),
+        i64_attrs(&test_util_hdf5::attr::attrs_map(
+            f.dataset("calibration_copy").unwrap().attrs().unwrap()
+        )),
         expected_attr_map()
     );
 

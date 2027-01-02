@@ -72,11 +72,11 @@ fn roundtrip_with_attributes() {
             .set_attr("unit", AttrValue::String("m/s".into()));
     });
 
-    let root_attrs = file.root().attrs().unwrap();
+    let root_attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     assert_eq!(root_attrs.get("version"), Some(&AttrValue::I64(2)));
 
     let ds = file.dataset("data").unwrap();
-    let ds_attrs = ds.attrs().unwrap();
+    let ds_attrs = test_util_hdf5::attr::attrs_map(ds.attrs().unwrap());
     assert_eq!(ds_attrs.get("unit"), Some(&AttrValue::String("m/s".into())));
 }
 
@@ -95,7 +95,7 @@ fn roundtrip_group_with_dataset() {
     let ds = file.dataset("sensors/temperature").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), vec![20.5, 21.0, 22.3]);
 
-    let grp_attrs = grp.attrs().unwrap();
+    let grp_attrs = test_util_hdf5::attr::attrs_map(grp.attrs().unwrap());
     assert_eq!(
         grp_attrs.get("location"),
         Some(&AttrValue::String("lab".into()))
@@ -811,7 +811,7 @@ fn roundtrip_nested_groups() {
 
     // Read inner group attrs
     let inner_grp = file.group("outer/inner").unwrap();
-    let attrs = inner_grp.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(inner_grp.attrs().unwrap());
     assert_eq!(attrs.get("depth"), Some(&AttrValue::I64(2)));
 
     // Verify group hierarchy
@@ -829,7 +829,7 @@ fn roundtrip_i32_u32_attributes() {
         builder.set_attr("MATLAB_empty", AttrValue::U32(1));
         builder.create_dataset("x").with_data::<f64>(&[0.0]);
     });
-    let attrs = file.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
 
     // Each reads back at the width it was written at (#350), which is what
     // MATLAB sees: `MATLAB_int_decode` is a 4-byte signed attribute in the file.
@@ -843,7 +843,7 @@ fn roundtrip_ascii_string_attribute() {
         builder.set_attr("MATLAB_class", AttrValue::AsciiString("double".into()));
         builder.create_dataset("x").with_data::<f64>(&[0.0]);
     });
-    let attrs = file.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     // The charset is what this test is about, so it asserts the variant: an
     // ASCII string reads back ASCII rather than as a UTF-8 `String`.
     assert_eq!(
@@ -970,7 +970,7 @@ fn roundtrip_varlen_ascii_array_attr() {
     assert_eq!(ds.read::<f64>().unwrap(), vec![1.0]);
 
     // Check that the MATLAB_fields attribute exists
-    let attrs = file.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap());
     assert!(attrs.contains_key("MATLAB_fields"));
 }
 

@@ -105,7 +105,7 @@ fn c_group_attr(file: &libhdf5::File, group: &str, name: &str) -> i64 {
 }
 
 fn i64_attr(f: &File, path: &str, name: &str) -> i64 {
-    match f.dataset(path).unwrap().attrs().unwrap().get(name) {
+    match test_util_hdf5::attr::attrs_map(f.dataset(path).unwrap().attrs().unwrap()).get(name) {
         Some(AttrValue::I64(v)) => *v,
         other => panic!("{name}: expected an i64 attribute, got {other:?}"),
     }
@@ -134,7 +134,7 @@ fn a_compact_edit_crossing_the_threshold_moves_the_set_to_a_heap() {
     let f = File::open(&p).unwrap();
     let d = f.dataset("d").unwrap();
     assert_eq!(d.read::<i32>().unwrap(), vec![1, 2, 3, 4], "data untouched");
-    let attrs = d.attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(d.attrs().unwrap());
     assert_eq!(attrs.len(), DENSE_COUNT);
     for i in 0..DENSE_COUNT {
         assert_eq!(
@@ -174,13 +174,13 @@ fn a_dense_object_takes_a_new_attribute() {
     }
 
     let f = File::open(&p).unwrap();
-    let attrs = f.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), DENSE_COUNT + 1);
     assert_eq!(attrs.get("added"), Some(&AttrValue::I64(99)));
     for (i, name) in dense_names().into_iter().enumerate() {
         assert_eq!(attrs.get(&name), Some(&AttrValue::I64(i as i64)));
     }
-    let g = f.group("g").unwrap().attrs().unwrap();
+    let g = test_util_hdf5::attr::attrs_map(f.group("g").unwrap().attrs().unwrap());
     assert_eq!(g.len(), DENSE_COUNT + 1);
     assert_eq!(g.get("added"), Some(&AttrValue::I64(98)));
 
@@ -206,7 +206,7 @@ fn a_dense_attribute_is_updated_in_place_and_keeps_its_position() {
     }
 
     let f = File::open(&p).unwrap();
-    let attrs = f.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), DENSE_COUNT, "an update must not add a member");
     assert_eq!(i64_attr(&f, "d", "attr_05"), -5);
     assert_eq!(i64_attr(&f, "d", "attr_11"), 11, "the rest are unchanged");
@@ -226,7 +226,7 @@ fn removing_one_dense_attribute_keeps_the_rest() {
     }
 
     let f = File::open(&p).unwrap();
-    let attrs = f.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), DENSE_COUNT - 1);
     assert!(!attrs.contains_key("attr_03"));
     assert_eq!(
@@ -308,7 +308,7 @@ fn an_attribute_too_large_for_the_object_header_goes_to_a_heap() {
         "an attribute the header cannot describe must go to a heap",
     );
     let f = File::open(&p).unwrap();
-    let attrs = f.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(attrs.get("big"), Some(&AttrValue::I64Array(big.clone())));
     assert_eq!(attrs.len(), 4, "the three compact ones came along");
 
@@ -350,7 +350,7 @@ fn a_variable_length_attribute_survives_a_dense_rebuild() {
         "the edit crossed the threshold, so the set is in a heap",
     );
     let f = File::open(&p).unwrap();
-    let attrs = f.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(
         attrs.get("names"),
         Some(&AttrValue::VarLenAsciiCharArray(strings.clone())),
@@ -369,7 +369,7 @@ fn a_variable_length_attribute_survives_a_dense_rebuild() {
         s.commit().unwrap();
     }
     let f = File::open(&p).unwrap();
-    let attrs = f.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(
         attrs.get("names"),
         Some(&AttrValue::VarLenAsciiCharArray(strings.clone())),
@@ -438,7 +438,7 @@ fn a_dataset_added_in_place_may_carry_a_dense_attribute_set() {
     );
     let f = File::open(&p).unwrap();
     for name in ["contig", "chunked"] {
-        let attrs = f.dataset(name).unwrap().attrs().unwrap();
+        let attrs = test_util_hdf5::attr::attrs_map(f.dataset(name).unwrap().attrs().unwrap());
         assert_eq!(attrs.len(), DENSE_COUNT, "{name}");
         for (i, attr) in dense_names().into_iter().enumerate() {
             assert_eq!(attrs.get(&attr), Some(&AttrValue::I64(i as i64)), "{name}");
@@ -487,7 +487,7 @@ fn a_group_created_in_place_may_carry_a_dense_attribute_set() {
         "a group created with more attributes than the header holds must get a heap",
     );
     let f = File::open(&p).unwrap();
-    let attrs = f.group("fresh").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.group("fresh").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), DENSE_COUNT);
     for (i, name) in dense_names().into_iter().enumerate() {
         assert_eq!(attrs.get(&name), Some(&AttrValue::I64(i as i64)));
@@ -516,7 +516,7 @@ fn the_root_group_takes_a_dense_attribute_set() {
         "the root group's set outgrew its header and must be in a heap",
     );
     let f = File::open(&p).unwrap();
-    let attrs = f.root().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.root().attrs().unwrap());
     assert_eq!(attrs.len(), DENSE_COUNT);
     assert_eq!(attrs.get("attr_04"), Some(&AttrValue::I64(4)));
     // The dataset's own compact attributes are a different object's storage and
@@ -587,7 +587,7 @@ fn an_on_close_session_edits_a_dense_attribute_set() {
     }
 
     let f = File::open(&p).unwrap();
-    let attrs = f.dataset("d").unwrap().attrs().unwrap();
+    let attrs = test_util_hdf5::attr::attrs_map(f.dataset("d").unwrap().attrs().unwrap());
     assert_eq!(attrs.len(), DENSE_COUNT);
     assert_eq!(attrs.get("added"), Some(&AttrValue::I64(42)));
     assert!(!attrs.contains_key("attr_00"));

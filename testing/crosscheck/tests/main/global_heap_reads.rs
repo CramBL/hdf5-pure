@@ -54,7 +54,7 @@ fn hdf5_pure_reads_the_strings_libhdf5_writes(
         ["contiguous", "chunked", "compact"].map(|name| (name, libhdf5_heap::strings()))
     );
     assert_eq!(
-        file.root().attrs().unwrap()["labels"],
+        test_util_hdf5::attr::attrs_map(file.root().attrs().unwrap())["labels"],
         AttrValue::VarLenStringArray(libhdf5_heap::strings())
     );
 }
