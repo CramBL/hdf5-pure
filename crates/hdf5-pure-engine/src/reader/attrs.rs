@@ -1078,13 +1078,69 @@ pub(crate) fn collect_attrs(attrs: Attrs) -> Result<BTreeMap<String, AttrValue>,
 }
 
 #[cfg(test)]
-#[cfg(feature = "std")]
 mod tests {
-    use super::Attrs;
+    use alloc::vec;
 
+    use hdf5_pure_core::{FormatError, MessageType};
+    use hdf5_pure_format::__private::{
+        HeaderMessage, MessageFlags, ObjectHeader, ObjectHeaderVersion,
+    };
+
+    #[cfg(feature = "std")]
+    use super::Attrs;
+    use super::{CompactAttrEntry, CompactInput};
+    use crate::reader::Resolution;
+    use crate::reader::dataset_state::DatasetState;
+    use crate::reader::sync::Shared;
+
+    #[cfg(feature = "std")]
     #[test]
     fn attrs_is_send_and_sync_under_std() {
         fn require_send_sync<T: Send + Sync>() {}
         require_send_sync::<Attrs>();
+    }
+
+    #[test]
+    fn compact_creation_order_rejects_entries_without_creation_index() {
+        let owned = CompactInput::Owned(vec![CompactAttrEntry {
+            bytes: vec![],
+            shared: false,
+            creation_order: None,
+        }]);
+        assert_eq!(
+            owned.into_creation_order_source().err(),
+            Some(FormatError::MissingAttributeCreationOrder)
+        );
+
+        let header = ObjectHeader {
+            version: ObjectHeaderVersion::Two,
+            prefix: None,
+            messages: vec![HeaderMessage {
+                msg_type: MessageType::ATTRIBUTE,
+                size: 0,
+                flags: MessageFlags::NONE,
+                creation_order: None,
+                data: vec![],
+            }],
+            reference_count: None,
+            flags: 0,
+            access_time: None,
+            modification_time: None,
+            change_time: None,
+            birth_time: None,
+        };
+        let state = Shared::new(DatasetState::new(
+            Resolution {
+                content_revision: 0,
+                address_revision: 0,
+                address: 0,
+            },
+            header,
+        ));
+        let dataset = CompactInput::Dataset { state, count: 1 };
+        assert_eq!(
+            dataset.into_creation_order_source().err(),
+            Some(FormatError::MissingAttributeCreationOrder)
+        );
     }
 }
