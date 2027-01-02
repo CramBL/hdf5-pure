@@ -728,9 +728,17 @@ pub use hdf5_pure_core::FileSpaceSettings;
 #[doc(inline)]
 pub use hdf5_pure_core::FileSpaceStrategy;
 #[doc(inline)]
+pub use hdf5_pure_core::LegacyModificationTime;
+#[doc(inline)]
+pub use hdf5_pure_core::LegacyUtcTimestamp;
+#[doc(inline)]
 pub use hdf5_pure_core::ManagedFileSpaceSettings;
 #[doc(inline)]
 pub use hdf5_pure_core::ObjectTimes;
+#[doc(inline)]
+pub use hdf5_pure_core::ObjectTimestamps;
+#[doc(inline)]
+pub use hdf5_pure_core::TimestampTracking;
 #[doc(inline)]
 pub use hdf5_pure_core::UserblockSize;
 #[doc(inline)]
