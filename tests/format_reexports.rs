@@ -142,6 +142,13 @@ fn core_types_keep_their_original_paths() {
     const _: Option<hdf5_pure::ExternalLink> = None::<hdf5_pure_core::ExternalLink>;
     const _: Option<hdf5_pure::UserDefinedLink> = None::<hdf5_pure_core::UserDefinedLink>;
     const _: Option<hdf5_pure::UserLinkKind> = None::<hdf5_pure_core::UserLinkKind>;
+    const _: Option<hdf5_pure::ObjectTimes> = None::<hdf5_pure_core::ObjectTimes>;
+    const _: Option<hdf5_pure::ObjectTimes> = None::<hdf5_pure_format::__private::ObjectTimes>;
+    const _: Option<hdf5_pure::LegacyUtcTimestamp> = None::<hdf5_pure_core::LegacyUtcTimestamp>;
+    const _: Option<hdf5_pure::LegacyModificationTime> =
+        None::<hdf5_pure_core::LegacyModificationTime>;
+    const _: Option<hdf5_pure::ObjectTimestamps> = None::<hdf5_pure_core::ObjectTimestamps>;
+    const _: Option<hdf5_pure::TimestampTracking> = None::<hdf5_pure_core::TimestampTracking>;
     const _: Option<hdf5_pure::PartialEdgeFiltering> =
         None::<hdf5_pure_engine::PartialEdgeFiltering>;
 
@@ -266,6 +273,14 @@ fn message_type_reexport_and_base_address_get_are_public() {
     }
     let _: fn(hdf5_pure::BaseAddress) -> u64 = get;
     assert_eq!(hdf5_pure::MessageType::DATATYPE.to_u16(), 3);
+    assert_eq!(
+        hdf5_pure::MessageType::OBJECT_MODIFICATION_TIME_OLD.to_u16(),
+        0x000E
+    );
+    assert_eq!(
+        hdf5_pure::MessageType::from_u16(0x000E),
+        hdf5_pure::MessageType::OBJECT_MODIFICATION_TIME_OLD
+    );
     assert_eq!(
         hdf5_pure::MessageType::from_u16(3),
         hdf5_pure::MessageType::DATATYPE
@@ -1119,5 +1134,98 @@ fn num_complex_feature_enables_mat_complex_element_in_memory() {
         In {
             samples: vec![Complex64::new(1.0, -2.0), Complex64::new(3.5, 4.25)],
         }
+    );
+}
+
+#[test]
+fn object_timestamp_types_and_errors_are_public() {
+    use core::hash::{Hash as _, Hasher as _};
+    use std::hash::DefaultHasher;
+
+    const TIMES: hdf5_pure::ObjectTimes = hdf5_pure::ObjectTimes::at(10)
+        .with_access(11)
+        .with_modification(12)
+        .with_change(13)
+        .with_birth(14);
+    const UTC: hdf5_pure::LegacyUtcTimestamp = hdf5_pure::LegacyUtcTimestamp::from_unix_seconds(0);
+    const LEGACY: hdf5_pure::LegacyModificationTime =
+        hdf5_pure::LegacyModificationTime::OldUtc(UTC);
+    const TIMESTAMPS: hdf5_pure::ObjectTimestamps = hdf5_pure::ObjectTimestamps::V2(TIMES);
+    const TRACKING: hdf5_pure::TimestampTracking = hdf5_pure::TimestampTracking::Fixed(TIMES);
+
+    const {
+        assert!(TIMES.access() == 11);
+        assert!(TIMES.modification() == 12);
+        assert!(TIMES.change() == 13);
+        assert!(TIMES.birth() == 14);
+        assert!(UTC.year() == 1970);
+        assert!(UTC.month() == 1);
+        assert!(UTC.day() == 1);
+        assert!(UTC.hour() == 0);
+        assert!(UTC.minute() == 0);
+        assert!(UTC.second() == 0);
+        assert!(matches!(LEGACY.unix_seconds(), Some(0)));
+        assert!(TIMESTAMPS.v2().is_some());
+        assert!(TIMESTAMPS.legacy().is_none());
+        assert!(TRACKING.is_tracked());
+    }
+
+    assert_eq!(
+        hdf5_pure::TimestampTracking::default(),
+        hdf5_pure::TimestampTracking::Untracked
+    );
+    assert!(UTC < hdf5_pure::LegacyUtcTimestamp::new(1970, 1, 1, 0, 0, 1).unwrap());
+
+    for tracking in [
+        hdf5_pure::TimestampTracking::Fixed(TIMES),
+        hdf5_pure::TimestampTracking::Tracked,
+        hdf5_pure::TimestampTracking::Untracked,
+    ] {
+        let copied = tracking;
+        let expected_tracked = match copied {
+            hdf5_pure::TimestampTracking::Fixed(_) | hdf5_pure::TimestampTracking::Tracked => true,
+            hdf5_pure::TimestampTracking::Untracked => false,
+        };
+        assert_eq!(copied.is_tracked(), expected_tracked);
+        let mut left = DefaultHasher::new();
+        tracking.hash(&mut left);
+        let mut right = DefaultHasher::new();
+        copied.hash(&mut right);
+        assert_eq!(left.finish(), right.finish());
+    }
+
+    for legacy in [
+        hdf5_pure::LegacyModificationTime::EpochSeconds(42),
+        hdf5_pure::LegacyModificationTime::OldUtc(UTC),
+    ] {
+        let wrapped = hdf5_pure::ObjectTimestamps::Legacy(legacy);
+        assert_eq!(wrapped.legacy(), Some(legacy));
+        assert_eq!(wrapped.v2(), None);
+        let mut left = DefaultHasher::new();
+        wrapped.hash(&mut left);
+        let mut right = DefaultHasher::new();
+        wrapped.hash(&mut right);
+        assert_eq!(left.finish(), right.finish());
+    }
+
+    assert_eq!(
+        hdf5_pure::FormatError::InvalidObjectModificationTimeVersion(2).to_string(),
+        "invalid Object Modification Time message version: 2"
+    );
+    assert_eq!(
+        hdf5_pure::FormatError::InvalidLegacyModificationTime.to_string(),
+        "invalid legacy Object Modification Time message"
+    );
+    assert_eq!(
+        hdf5_pure::FormatError::DuplicateObjectModificationTime.to_string(),
+        "duplicate Object Modification Time message"
+    );
+    assert_eq!(
+        hdf5_pure::FormatError::ConflictingObjectTimestamps.to_string(),
+        "object header stores both version 2 prefix timestamps and a legacy modification time message"
+    );
+    assert_eq!(
+        hdf5_pure::FormatError::TimestampClockUnavailable.to_string(),
+        "system clock is unavailable for tracked object timestamps"
     );
 }

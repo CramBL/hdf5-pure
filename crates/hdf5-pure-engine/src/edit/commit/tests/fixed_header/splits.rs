@@ -25,12 +25,9 @@ use crate::image::WriteBuffering;
 use crate::source::{BytesSource, MetadataCacheConfig, Source as _};
 use crate::{File, FileBuilder, LibVer, SyncPolicy};
 
-const SAMPLE_TIMES: ObjectTimes = ObjectTimes {
-    access: 1_600_000_000,
-    modification: 1_600_000_100,
-    change: 1_600_000_200,
-    birth: 1_600_000_000,
-};
+const SAMPLE_TIMES: ObjectTimes = ObjectTimes::at(1_600_000_000)
+    .with_modification(1_600_000_100)
+    .with_change(1_600_000_200);
 
 fn gather_messages(engine: &WriteEngine, addr: PhysicalAddress) -> OhRegion {
     WriteEngine::gather_oh_messages(
@@ -1206,16 +1203,16 @@ fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
     assert_eq!(after_split.len(), 2);
     let split_times = after_split[0].props().times.unwrap();
     assert_eq!(
-        (split_times.access, split_times.birth),
-        (SAMPLE_TIMES.access, SAMPLE_TIMES.birth)
+        (split_times.access(), split_times.birth()),
+        (SAMPLE_TIMES.access(), SAMPLE_TIMES.birth())
     );
     match timestamp_update {
         TimestampUpdate::Touch(t) => {
-            assert_eq!((split_times.modification, split_times.change), (t, t))
+            assert_eq!((split_times.modification(), split_times.change()), (t, t))
         }
         TimestampUpdate::CurrentTime => {
-            assert!(split_times.modification >= SAMPLE_TIMES.modification);
-            assert!(split_times.change >= SAMPLE_TIMES.change);
+            assert!(split_times.modification() >= SAMPLE_TIMES.modification());
+            assert!(split_times.change() >= SAMPLE_TIMES.change());
         }
         TimestampUpdate::Preserve => panic!("expected Touch or CurrentTime timestamp update"),
     }
@@ -1255,7 +1252,12 @@ fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
     let after_second = support::read_object_chunks(&engine, addr);
     assert_eq!(after_second.len(), 2);
     let second_times = after_second[0].props().times.unwrap();
-    assert_eq!(second_times, SAMPLE_TIMES.touched(1_800_000_000));
+    assert_eq!(
+        second_times,
+        SAMPLE_TIMES
+            .with_modification(1_800_000_000)
+            .with_change(1_800_000_000)
+    );
 
     if straddling {
         assert!(!took_option_a);
@@ -1341,7 +1343,7 @@ fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
                     "unexpected power-loss pair: tag={tag:?}, times={actual_times:?}"
                 ));
             }
-            observed.insert((tag, (actual_times.modification, actual_times.change)));
+            observed.insert((tag, (actual_times.modification(), actual_times.change())));
             Ok(())
         });
         report.assert_clean("single-sector-split-continuation-and-root-timestamp-in-place");
@@ -1350,15 +1352,15 @@ fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
             BTreeSet::from([
                 (
                     split_tag.clone(),
-                    (split_times.modification, split_times.change)
+                    (split_times.modification(), split_times.change())
                 ),
                 (
                     second_tag.clone(),
-                    (split_times.modification, split_times.change)
+                    (split_times.modification(), split_times.change())
                 ),
                 (
                     second_tag.clone(),
-                    (second_times.modification, second_times.change),
+                    (second_times.modification(), second_times.change()),
                 ),
             ])
         );
@@ -1382,7 +1384,11 @@ fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
         assert_ne!(after_growth[1].span, after_second[1].span);
         assert_eq!(
             after_growth[0].props().times,
-            Some(SAMPLE_TIMES.touched(1_850_000_000))
+            Some(
+                SAMPLE_TIMES
+                    .with_modification(1_850_000_000)
+                    .with_change(1_850_000_000)
+            )
         );
     }
 

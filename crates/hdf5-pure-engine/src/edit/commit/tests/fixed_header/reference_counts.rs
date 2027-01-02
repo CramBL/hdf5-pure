@@ -27,12 +27,9 @@ use crate::image::WriteBuffering;
 use crate::source::{BytesSource, MetadataCacheConfig};
 use crate::{File, FileBuilder, LibVer, SyncPolicy};
 
-const SAMPLE_TIMES: ObjectTimes = ObjectTimes {
-    access: 1_700_000_000,
-    modification: 1_700_000_100,
-    change: 1_700_000_200,
-    birth: 1_700_000_000,
-};
+const SAMPLE_TIMES: ObjectTimes = ObjectTimes::at(1_700_000_000)
+    .with_modification(1_700_000_100)
+    .with_change(1_700_000_200);
 
 fn read_stored_count(engine: &WriteEngine, addr: PhysicalAddress) -> (u32, bool) {
     let chunks = support::read_object_chunks(engine, addr);
@@ -485,7 +482,11 @@ fn single_stage_increment_continuation_chunk_and_timestamp_in_place_orders_conti
     let updated_chunks = support::read_object_chunks(&engine, addr);
     assert_eq!(
         updated_chunks[0].props().times,
-        Some(SAMPLE_TIMES.touched(1_700_005_000))
+        Some(
+            SAMPLE_TIMES
+                .with_modification(1_700_005_000)
+                .with_change(1_700_005_000),
+        )
     );
     engine.close_session(false).unwrap();
     drop(engine);
@@ -773,7 +774,11 @@ fn single_stage_decrement_continuation_chunk_and_timestamp_in_place_runs_continu
     assert_eq!(read_stored_count(&engine, addr), (1, false));
     assert_eq!(
         support::read_object_chunks(&engine, addr)[0].props().times,
-        Some(SAMPLE_TIMES.touched(1_700_009_000))
+        Some(
+            SAMPLE_TIMES
+                .with_modification(1_700_009_000)
+                .with_change(1_700_009_000),
+        )
     );
     engine.close_session(false).unwrap();
     drop(engine);

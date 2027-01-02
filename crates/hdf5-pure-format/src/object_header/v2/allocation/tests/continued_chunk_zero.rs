@@ -227,10 +227,10 @@ fn continued_chunk_zero_encoding_matches_independent_bytes_across_widths_prefix_
     let mut header = independent::Header::new().flags(flags).messages(records);
     if let Some(times) = times {
         header = header.timestamps(Timestamps {
-            access: times.access,
-            modification: times.modification,
-            change: times.change,
-            birth: times.birth,
+            access: times.access(),
+            modification: times.modification(),
+            change: times.change(),
+            birth: times.birth(),
         });
     }
     if let Some(phase) = phase {
@@ -424,10 +424,10 @@ fn continuation_only_switch_range_patches_existing_chunk_zero_byte_for_byte(
 }
 
 #[rstest]
-#[case::access_changed(ObjectTimes { access: 101, ..SAMPLE_TIMES }, 6)]
-#[case::touched_modification_and_change(SAMPLE_TIMES.touched(501), 10)]
-#[case::change_only(ObjectTimes { change: 501, ..SAMPLE_TIMES }, 14)]
-#[case::birth_only(ObjectTimes { birth: 501, ..SAMPLE_TIMES }, 18)]
+#[case::access_changed(SAMPLE_TIMES.with_access(101), 6)]
+#[case::touched_modification_and_change(SAMPLE_TIMES.with_modification(501).with_change(501), 10)]
+#[case::change_only(SAMPLE_TIMES.with_change(501), 14)]
+#[case::birth_only(SAMPLE_TIMES.with_birth(501), 18)]
 fn timestamp_update_switch_range_starts_at_first_mutated_time_byte(
     #[case] updated_times: ObjectTimes,
     #[case] expected_start: usize,
@@ -770,7 +770,7 @@ fn chunk_zero_switch_physical_range_checks_single_sector_containment() {
     assert!(cont_physical.within_single_physical_sector());
 
     let touched_prefix = ObjectHeaderPrefix {
-        times: Some(SAMPLE_TIMES.touched(999)),
+        times: Some(SAMPLE_TIMES.with_modification(999).with_change(999)),
         ..prefix
     };
     let timed = ObjectHeaderContinuedChunkZero::new(
@@ -897,12 +897,10 @@ fn assert_non_canonical_switch(
     ObjectHeaderRootChunk::parse_prefix(&patched).unwrap();
 }
 
-const SAMPLE_TIMES: ObjectTimes = ObjectTimes {
-    access: 100,
-    modification: 200,
-    change: 300,
-    birth: 400,
-};
+const SAMPLE_TIMES: ObjectTimes = ObjectTimes::at(100)
+    .with_modification(200)
+    .with_change(300)
+    .with_birth(400);
 
 const SAMPLE_PHASE: AttributePhaseChange = AttributePhaseChange {
     max_compact: 12,

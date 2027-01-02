@@ -263,7 +263,9 @@ fn libhdf5_reads_and_edits_continued_chunk_zero_after_targeted_switch_range_patc
     let (previous, previous_len) =
         ObjectHeaderRootChunk::parse_prefix(&image.bytes[dataset_addr..]).unwrap();
     let updated_prefix = ObjectHeaderPrefix {
-        times: initial_prefix.times.map(|times| times.touched(999)),
+        times: initial_prefix
+            .times
+            .map(|times| times.with_modification(999).with_change(999)),
         ..initial_prefix
     };
     let updated_chunk_zero = ObjectHeaderContinuedChunkZero::new(
@@ -602,12 +604,9 @@ fn append_u32_attr(
 
 const DATASET_VALUES: [u32; 4] = [10, 20, 30, 40];
 
-const INITIAL_TIMES: ObjectTimes = ObjectTimes {
-    access: 1_700_000_000,
-    modification: 1_700_000_100,
-    change: 1_700_000_200,
-    birth: 1_700_000_000,
-};
+const INITIAL_TIMES: ObjectTimes = ObjectTimes::at(1_700_000_000)
+    .with_modification(1_700_000_100)
+    .with_change(1_700_000_200);
 
 const TRACKED_LAYOUT: MessageRecordLayout = MessageRecordLayout::from_header_flags(
     HeaderFlags::TRACKS_CREATION_ORDER.0 | HeaderFlags::INDEXES_CREATION_ORDER.0,

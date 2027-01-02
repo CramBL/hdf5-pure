@@ -17,12 +17,12 @@ use test_util::object_header::{Message, MessageFlags as FixtureFlags, MessageTyp
 ))]
 fn chosen_page_chunks_preserve_prefix_properties(#[case] layout: MessageRecordLayout) {
     let prefix = ObjectHeaderPrefix {
-        times: Some(ObjectTimes {
-            access: 1,
-            modification: 2,
-            change: 3,
-            birth: 4,
-        }),
+        times: Some(
+            ObjectTimes::at(1)
+                .with_modification(2)
+                .with_change(3)
+                .with_birth(4),
+        ),
         attribute_phase_change: Some(AttributePhaseChange {
             max_compact: 8,
             min_dense: 6,

@@ -26,12 +26,10 @@ use crate::edit::object_header::{self, OhChunk, OhRegion, TimestampUpdate};
 use crate::error::Error;
 use crate::source::BytesSource;
 
-const SAMPLE_TIMES: ObjectTimes = ObjectTimes {
-    access: 100,
-    modification: 200,
-    change: 300,
-    birth: 400,
-};
+const SAMPLE_TIMES: ObjectTimes = ObjectTimes::at(100)
+    .with_modification(200)
+    .with_change(300)
+    .with_birth(400);
 
 fn build_chunks(
     root_rel: u64,
@@ -488,10 +486,10 @@ fn multi_stage_in_place_plan_keeps_all_three_stages_in_place_on_single_sector_ch
     let widths = FormatWidths::EIGHT;
     let root = independent::Header::new()
         .timestamps(Timestamps {
-            access: SAMPLE_TIMES.access,
-            modification: SAMPLE_TIMES.modification,
-            change: SAMPLE_TIMES.change,
-            birth: SAMPLE_TIMES.birth,
+            access: SAMPLE_TIMES.access(),
+            modification: SAMPLE_TIMES.modification(),
+            change: SAMPLE_TIMES.change(),
+            birth: SAMPLE_TIMES.birth(),
         })
         .message(Message::new(RecordType::DATATYPE, &[1; 16]))
         .message(Message::new(RecordType::ATTRIBUTE, &[2; 16]))
@@ -545,10 +543,10 @@ fn multi_stage_split_timestamped_header_updates_root_timestamp_once_and_keeps_al
     );
     let root = independent::Header::new()
         .timestamps(Timestamps {
-            access: SAMPLE_TIMES.access,
-            modification: SAMPLE_TIMES.modification,
-            change: SAMPLE_TIMES.change,
-            birth: SAMPLE_TIMES.birth,
+            access: SAMPLE_TIMES.access(),
+            modification: SAMPLE_TIMES.modification(),
+            change: SAMPLE_TIMES.change(),
+            birth: SAMPLE_TIMES.birth(),
         })
         .message(Message::continuation(
             continuation_rel,

@@ -1069,19 +1069,19 @@ fn a_rebuild_stamps_the_modification_and_change_times() {
     .unwrap();
     let times = read_back.times.expect("the header still stores times");
     assert_eq!(
-        (times.access, times.birth),
-        (FIXTURE_TIMES.access, FIXTURE_TIMES.birth),
+        (times.access(), times.birth()),
+        (FIXTURE_TIMES.access(), FIXTURE_TIMES.birth()),
         "a rewrite is not an access and not a birth",
     );
     assert!(
-        (before..=after).contains(&times.modification),
+        (before..=after).contains(&times.modification()),
         "the modification time {} is outside [{before}, {after}]",
-        times.modification,
+        times.modification(),
     );
     assert!(
-        (before..=after).contains(&times.change),
+        (before..=after).contains(&times.change()),
         "the change time {} is outside [{before}, {after}]",
-        times.change,
+        times.change(),
     );
 }
 
@@ -2128,12 +2128,10 @@ fn walk_attrs(region: &OhRegion) -> Vec<(String, Option<u16>)> {
 }
 
 /// Distinct timestamps used to detect swapped or omitted fields.
-const FIXTURE_TIMES: ObjectTimes = ObjectTimes {
-    access: 0x1111_1111,
-    modification: 0x2222_2222,
-    change: 0x3333_3333,
-    birth: 0x4444_4444,
-};
+const FIXTURE_TIMES: ObjectTimes = ObjectTimes::at(0x1111_1111)
+    .with_modification(0x2222_2222)
+    .with_change(0x3333_3333)
+    .with_birth(0x4444_4444);
 
 /// Attribute phase-change values used to detect omitted prefix fields.
 const FIXTURE_PHASE: AttributePhaseChange = AttributePhaseChange {
@@ -2163,7 +2161,12 @@ fn v2_header_bytes(props: ObjectHeaderPrefix, region: &OhRegion) -> Vec<u8> {
     }
     buf.push(flags.0); // size flags 0: a 1-byte length field
     if let Some(times) = props.times {
-        for time in [times.access, times.modification, times.change, times.birth] {
+        for time in [
+            times.access(),
+            times.modification(),
+            times.change(),
+            times.birth(),
+        ] {
             buf.extend_from_slice(&time.to_le_bytes());
         }
     }

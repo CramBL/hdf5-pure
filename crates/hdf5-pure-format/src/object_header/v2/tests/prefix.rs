@@ -198,14 +198,14 @@ fn root_chunk_encode_with_times_updates_timestamps_and_checksum_while_preserving
     encoding.write_into_exact(&mut original);
 
     let (root, _) = ObjectHeaderRootChunk::parse_prefix(&original).unwrap();
-    let updated_times = TIMES.touched(999);
+    let updated_times = TIMES.with_modification(999).with_change(999);
     let rewritten = root.encode_with_times(updated_times).unwrap();
 
     assert_eq!(rewritten.len(), original.len());
     assert_eq!(&rewritten[..FIXED_LEN], &original[..FIXED_LEN]);
     assert_eq!(
-        &rewritten[FIXED_LEN + ObjectTimes::LEN..rewritten.len() - CHECKSUM_LEN],
-        &original[FIXED_LEN + ObjectTimes::LEN..original.len() - CHECKSUM_LEN]
+        &rewritten[FIXED_LEN + OBJECT_TIMES_LEN..rewritten.len() - CHECKSUM_LEN],
+        &original[FIXED_LEN + OBJECT_TIMES_LEN..original.len() - CHECKSUM_LEN]
     );
 
     let (reparsed, consumed) = ObjectHeaderRootChunk::parse_prefix(&rewritten).unwrap();
@@ -238,12 +238,10 @@ const TRACKED: MessageRecordLayout = MessageRecordLayout::from_header_flags(
         | v2_bytes::HeaderFlags::INDEXES_CREATION_ORDER.0,
 );
 
-const TIMES: ObjectTimes = ObjectTimes {
-    access: 1,
-    modification: 2,
-    change: 3,
-    birth: 4,
-};
+const TIMES: ObjectTimes = ObjectTimes::at(1)
+    .with_modification(2)
+    .with_change(3)
+    .with_birth(4);
 
 const PHASE: AttributePhaseChange = AttributePhaseChange {
     max_compact: 32,

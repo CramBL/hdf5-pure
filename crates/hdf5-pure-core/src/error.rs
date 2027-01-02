@@ -193,6 +193,18 @@ pub enum FormatError {
     CompoundFieldTypeMismatch(String),
     /// More than one storage source is supplied, or unallocated storage is combined with data.
     ConflictingDatasetStorage,
+    /// An object header stores both version 2 prefix timestamps and an Object Modification Time
+    /// message.
+    ///
+    /// Prefix timestamps are defined in "Version 2 Data Object Header Prefix" of the
+    /// [format specification, version 4.0][prefix], and legacy modification times in "The Object
+    /// Modification Time Message" ([same version][new]) and "The Object Modification Time (Old)
+    /// Message" ([same version][old]).
+    ///
+    /// [prefix]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
+    /// [new]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_mod
+    /// [old]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_omodified
+    ConflictingObjectTimestamps,
     /// A soft link's target contains a missing path component.
     DanglingSoftLink {
         /// The root-relative path of the soft link.
@@ -408,6 +420,15 @@ pub enum FormatError {
     DuplicateLinkInfo,
     /// A group contains the same link name more than once.
     DuplicateLinkName(String),
+    /// An object header contains more than one Object Modification Time message.
+    ///
+    /// "The Object Modification Time Message" of the [format specification, version 4.0][new]
+    /// and "The Object Modification Time (Old) Message" of the [same version][old] state that
+    /// an object header may contain at most one modification time message.
+    ///
+    /// [new]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_mod
+    /// [old]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_omodified
+    DuplicateObjectModificationTime,
     /// A compound datatype contains no fields.
     EmptyCompoundType,
     /// An enumeration datatype contains an empty member name.
@@ -1141,6 +1162,14 @@ pub enum FormatError {
     InvalidLayoutClass(u8),
     /// Invalid data layout version.
     InvalidLayoutVersion(u8),
+    /// An Object Modification Time (Old) message or [`LegacyUtcTimestamp`](crate::LegacyUtcTimestamp)
+    /// contains bytes outside `'0'..='9'` or an invalid UTC calendar date or time.
+    ///
+    /// The 14-byte ASCII UTC format (`YYYYMMDDhhmmss`) is defined in "The Object Modification
+    /// Time (Old) Message" of the [format specification, version 4.0][spec].
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_omodified
+    InvalidLegacyModificationTime,
     /// Invalid length size (must be 2, 4, or 8).
     InvalidLengthSize(u8),
     /// A Link Info message stores a creation-order counter that exceeds the supported maximum.
@@ -1260,6 +1289,13 @@ pub enum FormatError {
     InvalidObjectHeaderSignature,
     /// Invalid object header version.
     InvalidObjectHeaderVersion(u8),
+    /// An Object Modification Time message stores a version byte other than `1`.
+    ///
+    /// Contains the stored version byte. Version 1 is defined in "The Object Modification Time
+    /// Message" of the [format specification, version 4.0][spec].
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_mod
+    InvalidObjectModificationTimeVersion(u8),
     /// An HDF5 object reference (`H5R_OBJECT`) is invalid or targets an unsupported object kind.
     ///
     /// Contains the stored base-relative address when it is zero, at or above the file's
@@ -1767,6 +1803,8 @@ pub enum FormatError {
         /// The flags that exceed the field width.
         bits: u32,
     },
+    /// The system clock is unavailable when recording tracked object timestamps.
+    TimestampClockUnavailable,
     /// A tiny object's payload exceeds the space after the ID prefix.
     TinyHeapIdPayloadExceedsCapacity {
         /// The supplied payload length in bytes.
@@ -2261,6 +2299,28 @@ impl fmt::Display for FormatError {
             }
             Self::InvalidObjectHeaderVersion(v) => {
                 write!(f, "invalid object header version: {v}")
+            }
+            Self::InvalidObjectModificationTimeVersion(v) => {
+                write!(f, "invalid Object Modification Time message version: {v}")
+            }
+            Self::InvalidLegacyModificationTime => {
+                write!(f, "invalid legacy Object Modification Time message")
+            }
+            Self::DuplicateObjectModificationTime => {
+                write!(f, "duplicate Object Modification Time message")
+            }
+            Self::ConflictingObjectTimestamps => {
+                write!(
+                    f,
+                    "object header stores both version 2 prefix timestamps and a legacy \
+                     modification time message"
+                )
+            }
+            Self::TimestampClockUnavailable => {
+                write!(
+                    f,
+                    "system clock is unavailable for tracked object timestamps"
+                )
             }
             Self::InvalidObjectHeaderMessageSize(size) => {
                 write!(
@@ -3900,6 +3960,7 @@ impl Error for FormatError {
             | Self::CompoundFieldOverlap { .. }
             | Self::CompoundFieldTypeMismatch(..)
             | Self::ConflictingDatasetStorage
+            | Self::ConflictingObjectTimestamps
             | Self::DanglingSoftLink { .. }
             | Self::DataSizeMismatch { .. }
             | Self::DatasetDimensionUnlimited { .. }
@@ -3942,6 +4003,7 @@ impl Error for FormatError {
             | Self::DuplicateGroupInfo
             | Self::DuplicateLinkInfo
             | Self::DuplicateLinkName(..)
+            | Self::DuplicateObjectModificationTime
             | Self::EmptyCompoundType
             | Self::EmptyEnumMemberName { .. }
             | Self::EmptyTinyHeapIdPayload
@@ -4076,6 +4138,7 @@ impl Error for FormatError {
             | Self::InlineLinksWithDenseStorage { .. }
             | Self::InvalidLayoutClass(..)
             | Self::InvalidLayoutVersion(..)
+            | Self::InvalidLegacyModificationTime
             | Self::InvalidLengthSize(..)
             | Self::InvalidLinkCreationOrderCounter { .. }
             | Self::InvalidLinkFlags(..)
@@ -4101,6 +4164,7 @@ impl Error for FormatError {
             | Self::InvalidObjectHeaderMessageSize(..)
             | Self::InvalidObjectHeaderSignature
             | Self::InvalidObjectHeaderVersion(..)
+            | Self::InvalidObjectModificationTimeVersion(..)
             | Self::InvalidObjectReference(..)
             | Self::InvalidOffsetSize(..)
             | Self::InvalidOpaqueReservedBits { .. }
@@ -4184,6 +4248,7 @@ impl Error for FormatError {
             | Self::Source(..)
             | Self::StridedRegionOutOfBounds { .. }
             | Self::SuperblockStatusFlagsTooWide { .. }
+            | Self::TimestampClockUnavailable
             | Self::TinyHeapIdPayloadExceedsCapacity { .. }
             | Self::TinyHeapIdPayloadLengthTooLarge { .. }
             | Self::TinyHeapIdWidthTooSmall(..)

@@ -416,6 +416,7 @@ impl WriteEngine {
                 }
                 MessageType::NIL
                 | MessageType::ATTRIBUTE
+                | MessageType::OBJECT_MODIFICATION_TIME_OLD
                 | MessageType::OBJECT_HEADER_CONTINUATION
                 | MessageType::OBJECT_MODIFICATION_TIME
                 | MessageType::OBJECT_REFERENCE_COUNT => {}

@@ -27,12 +27,10 @@ use crate::edit::object_header::fixed_v2::{
 use crate::edit::object_header::{self, OhChunkKind, OhRegion, TimestampUpdate};
 use crate::source::BytesSource;
 
-const SAMPLE_TIMES: ObjectTimes = ObjectTimes {
-    access: 100,
-    modification: 200,
-    change: 300,
-    birth: 400,
-};
+const SAMPLE_TIMES: ObjectTimes = ObjectTimes::at(100)
+    .with_modification(200)
+    .with_change(300)
+    .with_birth(400);
 
 const SAMPLE_PHASE: AttributePhaseChange = AttributePhaseChange {
     max_compact: 12,
@@ -111,10 +109,10 @@ fn single_sector_root_block_rewrites_with_gap_nil_timestamps_and_widths(
         .phase_change(SAMPLE_PHASE.max_compact, SAMPLE_PHASE.min_dense);
     if let Some(times) = times {
         builder = builder.timestamps(Timestamps {
-            access: times.access,
-            modification: times.modification,
-            change: times.change,
-            birth: times.birth,
+            access: times.access(),
+            modification: times.modification(),
+            change: times.change(),
+            birth: times.birth(),
         });
     }
     let header_bytes = builder.build();
@@ -165,7 +163,7 @@ fn single_sector_root_block_rewrites_with_gap_nil_timestamps_and_widths(
     );
     assert_eq!(
         parsed.prefix().prefix().times,
-        times.map(|t| t.touched(999))
+        times.map(|t| t.with_modification(999).with_change(999))
     );
 
     let entries = parsed
@@ -205,7 +203,10 @@ fn single_sector_root_block_rewrites_with_gap_nil_timestamps_and_widths(
 
 #[rstest]
 #[case::preserve(TimestampUpdate::Preserve, SAMPLE_TIMES)]
-#[case::touch(TimestampUpdate::Touch(777), SAMPLE_TIMES.touched(777))]
+#[case::touch(
+    TimestampUpdate::Touch(777),
+    SAMPLE_TIMES.with_modification(777).with_change(777)
+)]
 fn root_block_timestamp_update_preserves_or_touches_times(
     #[case] update: TimestampUpdate,
     #[case] expected: ObjectTimes,
@@ -213,10 +214,10 @@ fn root_block_timestamp_update_preserves_or_touches_times(
     let widths = FormatWidths::EIGHT;
     let header_bytes = independent::Header::new()
         .timestamps(Timestamps {
-            access: SAMPLE_TIMES.access,
-            modification: SAMPLE_TIMES.modification,
-            change: SAMPLE_TIMES.change,
-            birth: SAMPLE_TIMES.birth,
+            access: SAMPLE_TIMES.access(),
+            modification: SAMPLE_TIMES.modification(),
+            change: SAMPLE_TIMES.change(),
+            birth: SAMPLE_TIMES.birth(),
         })
         .message(Message::new(RecordType::DATATYPE, &[1, 2, 3, 4]))
         .build();
@@ -266,9 +267,9 @@ fn root_block_current_time_updates_modification_and_change_without_altering_acce
     };
     let (parsed, _) = ObjectHeaderRootChunk::parse_prefix(write.bytes()).unwrap();
     let times = parsed.prefix().prefix().times.unwrap();
-    assert_eq!((times.access, times.birth), (11, 14));
-    assert!(times.modification >= 12);
-    assert!(times.change >= 13);
+    assert_eq!((times.access(), times.birth()), (11, 14));
+    assert!(times.modification() >= 12);
+    assert!(times.change() >= 13);
 }
 
 #[rstest]
@@ -430,12 +431,12 @@ fn batch_merges_multiple_edits_to_same_block_including_intermediate_overflow_int
     let (parsed, _) = ObjectHeaderRootChunk::parse_prefix(write.bytes()).unwrap();
     assert_eq!(
         parsed.prefix().prefix().times,
-        Some(ObjectTimes {
-            access: 10,
-            modification: 600,
-            change: 600,
-            birth: 40,
-        })
+        Some(
+            ObjectTimes::at(10)
+                .with_modification(600)
+                .with_change(600)
+                .with_birth(40)
+        )
     );
     let non_nil: Vec<_> = parsed
         .frame()
