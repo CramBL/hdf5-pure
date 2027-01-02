@@ -61,10 +61,10 @@ impl DenseAttributeCursor {
         heap_address: RelativeAddress,
         order: DenseAttributeOrder,
     ) -> Result<Self, FormatError> {
-        let (btree_address, expected_tree_type) = select_index(attr_info, order)?;
         let heap_source = HeapSource::new(source);
         let (heap_header, _) =
             fractal_heap::read_header_and_range_from_source(&heap_source, heap_address, widths)?;
+        let (btree_address, expected_tree_type) = select_index(attr_info, order)?;
         let btree_header =
             BTreeV2Header::parse_from_source(&BTreeV2Source::new(source), btree_address, widths)?;
         Self::load(
@@ -92,10 +92,10 @@ impl DenseAttributeCursor {
         heap_address: RelativeAddress,
         order: DenseAttributeOrder,
     ) -> Result<Self, FormatError> {
-        let (btree_address, expected_tree_type) = select_index(attr_info, order)?;
         let heap_source = HeapSource::resident(source);
         let (heap_header, _) =
             fractal_heap::read_header_and_range_from_source(&heap_source, heap_address, widths)?;
+        let (btree_address, expected_tree_type) = select_index(attr_info, order)?;
         let btree_header = BTreeV2Header::parse_at(
             source.metadata_frame().bytes(),
             btree_address.get().to_usize()?,
