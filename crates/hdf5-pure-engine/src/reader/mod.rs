@@ -166,6 +166,7 @@ mod dataset_state;
 #[cfg(feature = "fs")]
 mod fs;
 mod header_messages;
+mod iter_epoch;
 mod links;
 mod parsed_header;
 mod read_section;
