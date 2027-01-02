@@ -360,7 +360,7 @@ impl<'a> ReadSection<'a> {
         attr_name: &str,
     ) -> Result<Option<AttributeMessage>, FormatError> {
         let physical = self.source.physical_view();
-        match physical.resident() {
+        let found = match physical.resident() {
             Some(bytes) => attribute::find_attribute_from_bytes(
                 bytes.stored()?,
                 self.access_mode,
@@ -368,15 +368,16 @@ impl<'a> ReadSection<'a> {
                 self.format_widths(),
                 self.sohm_table,
                 attr_name,
-            ),
+            )?,
             None => attribute::find_attribute(
                 physical,
                 self.access_mode,
                 header,
                 self.sohm_table,
                 attr_name,
-            ),
-        }
+            )?,
+        };
+        Ok(found.map(|stored| stored.message))
     }
 
     /// Reads an object's compact and dense attributes, resolving shared messages.

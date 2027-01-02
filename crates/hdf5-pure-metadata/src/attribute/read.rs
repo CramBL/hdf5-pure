@@ -247,15 +247,19 @@ pub fn collect_dense_attribute_index_storage_extents(
 /// Checks compact attribute messages in `header` by name without decoding non-matching messages.
 /// When absent from compact storage and dense storage is present, searches the version 2 B-tree
 /// name index by hash and compares raw name bytes on hash matches, falling back to a full index
-/// scan when `name` contains the Unicode replacement character.
+/// scan when `name` contains the Unicode replacement character. Returns the decoded message with
+/// its optional `creation_index` from the object-header or name-index record in a
+/// [`StoredAttribute`].
 ///
 /// Borrows heap and index metadata from the resident image. Read-write access requires full
 /// direct-block checksum validation when reading a checksummed managed heap object.
 ///
 /// # Errors
 ///
-/// Returns [`FormatError`] if attribute-name inspection, Attribute Info parsing, dense index
-/// traversal, heap reading, shared-message resolution, or decoding the matched attribute fails.
+/// Returns [`FormatError::AttributeCreationOrderOutOfRange`] if creation order is tracked and the
+/// matched dense record stores a creation order above [`u16::MAX`], or another [`FormatError`] if
+/// attribute-name inspection, Attribute Info parsing, dense index traversal, heap reading,
+/// shared-message resolution, or decoding the matched attribute fails.
 pub fn find_attribute_from_bytes(
     source: StoredBytes<'_>,
     access_mode: AccessMode,
@@ -263,7 +267,7 @@ pub fn find_attribute_from_bytes(
     widths: FormatWidths,
     sohm: Option<&SohmTable>,
     name: &str,
-) -> Result<Option<AttributeMessage>, FormatError> {
+) -> Result<Option<StoredAttribute>, FormatError> {
     let resolver = StoredResolver::new(source, access_mode, widths, sohm);
     if let Some(attr) = find_compact_attribute(header, widths, &resolver, name)? {
         return Ok(Some(attr));
@@ -294,7 +298,7 @@ pub fn find_attribute_from_bytes(
     let heap_id_length = fh.heap_id_length;
     let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths);
     let btree_source = BTreeV2Source::resident(source);
-    let Some(attr_data) = search_dense_attribute_bytes(
+    let Some((attr_data, creation_order)) = search_dense_attribute_bytes(
         &btree_source,
         &btree_hdr,
         widths.offsets,
@@ -315,30 +319,35 @@ pub fn find_attribute_from_bytes(
     else {
         return Ok(None);
     };
-    decode_attribute(
+    let creation_index = validated_dense_creation_index(&info, creation_order)?;
+    let message = decode_attribute(
         BorrowedBody::exact_object(&attr_data),
         AttributeContext::new(widths, &resolver),
-    )
-    .map(Some)
+    )?;
+    Ok(Some(StoredAttribute {
+        message,
+        creation_index,
+    }))
 }
 
 /// Finds and decodes the attribute named `name` in compact or dense storage through `source`.
 ///
 /// Resolves heap, index, and shared-message addresses using the address map of `source`. Searches
 /// compact messages and the dense name index using the same rules as
-/// [`find_attribute_from_bytes`].
+/// [`find_attribute_from_bytes`], returning [`StoredAttribute`] with `creation_index`.
 ///
 /// # Errors
 ///
-/// Returns [`FormatError`] if reading from `source` or parsing the inspected metadata or matched
-/// attribute fails.
+/// Returns [`FormatError::AttributeCreationOrderOutOfRange`] if creation order is tracked and the
+/// matched dense record stores a creation order above [`u16::MAX`], or another [`FormatError`] if
+/// reading from `source` or parsing the inspected metadata or matched attribute fails.
 pub fn find_attribute(
     source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     access_mode: AccessMode,
     header: &ObjectHeader,
     sohm: Option<&SohmTable>,
     name: &str,
-) -> Result<Option<AttributeMessage>, FormatError> {
+) -> Result<Option<StoredAttribute>, FormatError> {
     let widths = source.widths();
     let resolver = SourceResolver::new(source, access_mode, sohm);
     if let Some(attr) = find_compact_attribute(header, widths, &resolver, name)? {
@@ -367,7 +376,7 @@ pub fn find_attribute(
     let heap_id_length = fh.heap_id_length;
     let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths);
     let btree_source = BTreeV2Source::new(&stored);
-    let Some(attr_data) = search_dense_attribute_bytes(
+    let Some((attr_data, creation_order)) = search_dense_attribute_bytes(
         &btree_source,
         &btree_hdr,
         widths.offsets,
@@ -388,11 +397,15 @@ pub fn find_attribute(
     else {
         return Ok(None);
     };
-    decode_attribute(
+    let creation_index = validated_dense_creation_index(&info, creation_order)?;
+    let message = decode_attribute(
         BorrowedBody::exact_object(&attr_data),
         AttributeContext::new(widths, &resolver),
-    )
-    .map(Some)
+    )?;
+    Ok(Some(StoredAttribute {
+        message,
+        creation_index,
+    }))
 }
 
 fn find_compact_attribute(
@@ -400,7 +413,7 @@ fn find_compact_attribute(
     widths: FormatWidths,
     resolver: &dyn SharedResolver,
     name: &str,
-) -> Result<Option<AttributeMessage>, FormatError> {
+) -> Result<Option<StoredAttribute>, FormatError> {
     for (msg, body) in header.message_bodies() {
         if msg.msg_type != MessageType::ATTRIBUTE {
             continue;
@@ -408,17 +421,34 @@ fn find_compact_attribute(
         if msg.flags.is_shared() {
             let resolved = resolver.resolve_body(body, widths, MessageType::ATTRIBUTE)?;
             if attribute_matches_name(resolved.as_body().bytes(), name)? {
-                return decode_attribute(
-                    resolved.as_body(),
-                    AttributeContext::new(widths, resolver),
-                )
-                .map(Some);
+                let message =
+                    decode_attribute(resolved.as_body(), AttributeContext::new(widths, resolver))?;
+                return Ok(Some(StoredAttribute {
+                    message,
+                    creation_index: msg.creation_order,
+                }));
             }
         } else if attribute_matches_name(body.bytes(), name)? {
-            return decode_attribute(body, AttributeContext::new(widths, resolver)).map(Some);
+            let message = decode_attribute(body, AttributeContext::new(widths, resolver))?;
+            return Ok(Some(StoredAttribute {
+                message,
+                creation_index: msg.creation_order,
+            }));
         }
     }
     Ok(None)
+}
+
+fn validated_dense_creation_index(
+    info: &AttributeInfoMessage,
+    creation_order: u32,
+) -> Result<Option<u16>, FormatError> {
+    if info.max_creation_index().is_none() {
+        return Ok(None);
+    }
+    u16::try_from(creation_order)
+        .map(Some)
+        .map_err(|_error| FormatError::AttributeCreationOrderOutOfRange(creation_order))
 }
 
 fn attribute_matches_name(bytes: &[u8], target: &str) -> Result<bool, FormatError> {
@@ -436,7 +466,7 @@ fn search_dense_attribute_bytes(
     heap_id_length: u16,
     name: &str,
     mut read_record: impl FnMut(DenseAttributeRecord<'_>) -> Result<Vec<u8>, FormatError>,
-) -> Result<Option<Vec<u8>>, FormatError> {
+) -> Result<Option<(Vec<u8>, u32)>, FormatError> {
     let layout = BTreeV2Layout::for_collection(btree_hdr, offset_width)?;
     if matches!(
         layout.collection_root(),
@@ -461,7 +491,7 @@ fn search_dense_attribute_bytes(
             let data = read_record(record)?;
             let order = AttributeMessage::name_bytes(&data)?.cmp(name.as_bytes());
             if order == Ordering::Equal {
-                matched = Some(data);
+                matched = Some((data, record.creation_order()));
             }
             Ok(order)
         })?;
@@ -481,7 +511,7 @@ fn search_dense_attribute_bytes(
             DenseAttributeRecord::parse(&raw_record.data, BTREE_V2_ATTRIBUTE_NAME, heap_id_length)?;
         let data = read_record(record)?;
         if AttributeMessage::parse_name(&data)?.value() == name {
-            return Ok(Some(data));
+            return Ok(Some((data, record.creation_order())));
         }
     }
     Ok(None)
@@ -554,7 +584,7 @@ pub fn extract_attributes_full(
 
 /// An attribute as its object stores it, with the creation index the storage
 /// records for it.
-#[derive(Debug, Clone)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoredAttribute {
     /// The attribute itself.
     pub message: AttributeMessage,
