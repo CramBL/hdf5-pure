@@ -999,7 +999,7 @@ fn assert_links_invalidated_and_fused(links: &mut Links) {
     require_fused(links);
     let next = links.next();
     assert!(
-        matches!(next, Some(Err(Error::LinksInvalidated))),
+        matches!(next, Some(Err(Error::IteratorInvalidated))),
         "{next:?}"
     );
     assert!(links.next().is_none());

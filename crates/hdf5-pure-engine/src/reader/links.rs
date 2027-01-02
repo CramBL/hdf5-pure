@@ -45,7 +45,7 @@ use crate::error::Error;
 /// Each call to [`Iterator::next`] returns `Some(Err(...))` if reading or decoding the next link
 /// fails, if the file was closed with [`File::close`](crate::File::close) ([`Error::FileClosed`]),
 /// or if staging, committing, or discarding staged edits invalidated the group snapshot
-/// ([`Error::LinksInvalidated`]). Immediate [`Dataset::append`](crate::Dataset::append) calls do
+/// ([`Error::IteratorInvalidated`]). Immediate [`Dataset::append`](crate::Dataset::append) calls do
 /// not invalidate active iterators.
 ///
 /// # Examples
@@ -330,7 +330,7 @@ impl LinkEpoch {
         if section.revisions().address != self.address_revision
             || (self.expect_staged_edits && !section.has_staged_edits())
         {
-            return Err(Error::LinksInvalidated);
+            return Err(Error::IteratorInvalidated);
         }
         Ok(())
     }
@@ -343,7 +343,7 @@ impl LinkEpoch {
             if file.is_read_closed() {
                 return Err(Error::FileClosed);
             }
-            return Err(Error::LinksInvalidated);
+            return Err(Error::IteratorInvalidated);
         }
         if self.expect_staged_edits {
             file.with_read_section(|section| self.require_in_section(section))?;

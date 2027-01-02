@@ -4520,7 +4520,7 @@ impl Group {
     /// [`Error::NotAGroup`] if the resolved object is not a group.
     ///
     /// Returns [`Error::Format`] if resolving the group or reading its link storage metadata
-    /// fails. Individual iterator steps may also return [`Error::LinksInvalidated`],
+    /// fails. Individual iterator steps may also return [`Error::IteratorInvalidated`],
     /// [`Error::FileClosed`], or [`Error::Format`].
     ///
     /// # Examples
@@ -4573,7 +4573,7 @@ impl Group {
     /// Returns [`Error::Format`] if resolving the group or reading or validating its Link Info,
     /// B-tree, or link metadata fails (including [`FormatError::MissingLinkCreationOrder`] when
     /// creation-order iteration encounters a link without a creation-order field). Individual
-    /// iterator steps may also return [`Error::LinksInvalidated`], [`Error::FileClosed`], or
+    /// iterator steps may also return [`Error::IteratorInvalidated`], [`Error::FileClosed`], or
     /// [`Error::Format`].
     ///
     /// # Examples
